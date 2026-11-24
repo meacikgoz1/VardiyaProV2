@@ -1,0 +1,5170 @@
+﻿
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\calendar.ts =====
+import { addDays, daysInMonth, dow, inRange, isWeekend, iso } from './dates';
+import type {
+  BlockReason,
+  DayDemand,
+  DayKind,
+  Holiday,
+  ISODate,
+  MonthCalendar,
+  PrevMonthInfo,
+  Settings,
+  Staff,
+  StaffBlocks,
+} from './types';
+
+/**
+ * Ay takvimini kurar. `holidays`: o yılı (ve komşu yılları) kapsayan tatil listesi
+ * (bkz. holidays.ts → getHolidays). Hafta sonuna denk gelen tatilde gün türü
+ * 'holiday' olur (tam tatil); yarım tatil hafta sonuna denk gelirse hafta sonu sayılır.
+ */
+export function buildMonthCalendar(
+  year: number,
+  month: number,
+  holidays: Holiday[],
+  settings: Settings,
+  demandOverrides: Record<number, DayDemand> = {},
+): MonthCalendar {
+  const n = daysInMonth(year, month);
+  const byDate = new Map<ISODate, Holiday>();
+  for (const h of holidays) {
+    const ex = byDate.get(h.date);
+    // Aynı güne tam + yarım denk gelirse tam tatil kazanır
+    if (!ex || (ex.half && !h.half)) byDate.set(h.date, h);
+  }
+  const days = [];
+  for (let d = 1; d <= n; d++) {
+    const date = iso(year, month, d);
+    const w = dow(date);
+    const hol = byDate.get(date);
+    let kind: DayKind;
+    if (hol && !hol.half) kind = 'holiday';
+    else if (w === 6) kind = 'saturday';
+    else if (w === 0) kind = 'sunday';
+    else if (hol && hol.half) kind = 'halfHoliday';
+    else kind = 'weekday';
+    const targetHours =
+      kind === 'weekday' ? settings.dailyNormalHours : kind === 'halfHoliday' ? settings.halfDayHours : 0;
+    const byDow = kind === 'weekday' || kind === 'saturday' || kind === 'sunday' ? settings.dowDemand?.[w] : undefined;
+    const demand = demandOverrides[d] ?? byDow ?? settings.demandDefaults[kind];
+    days.push({ day: d, date, dow: w, kind, holiday: hol, demand: { ...demand }, targetHours });
+  }
+  return { year, month, daysInMonth: n, days };
+}
+
+/** Bir izin döneminin öncesindeki ve sonrasındaki hafta sonu günleri (izin süresine dahil değildir). */
+export function leaveAdjacentWeekendDates(leave: { start: ISODate; end: ISODate }): ISODate[] {
+  const out: ISODate[] = [];
+  // Öncesi: başlangıçtan geriye doğru ilk Pazar'ı bul → o Pazar ve bir önceki Cumartesi
+  let p = addDays(leave.start, -1);
+  // izin hafta sonu günüyle başlıyorsa o günler zaten izin aralığında; yine de önceki hafta sonunu boşalt
+  while (dow(p) !== 0 && dow(p) !== 6) p = addDays(p, -1);
+  if (dow(p) === 0) out.push(addDays(p, -1), p);
+  else out.push(p); // p Cumartesi: izin Pazar başlıyor
+  // Sonrası: bitişten ileri doğru ilk Cumartesi → o Cumartesi ve Pazar
+  let q = addDays(leave.end, 1);
+  while (dow(q) !== 0 && dow(q) !== 6) q = addDays(q, 1);
+  if (dow(q) === 6) out.push(q, addDays(q, 1));
+  else out.push(q); // q Pazar: izin Cumartesi bitiyor
+  return out;
+}
+
+/** Bir tarihin personel için engel nedeni (önceki ay dinlenmesi hariç). */
+export function blockReasonForDate(staff: Staff, date: ISODate): BlockReason | undefined {
+  for (const l of staff.leaves) if (inRange(date, l)) return 'IZIN';
+  if (staff.requestsEnabled) for (const r of staff.requests) if (inRange(date, r)) return 'ISTEK';
+  if (isWeekend(date)) {
+    for (const l of staff.leaves) if (leaveAdjacentWeekendDates(l).includes(date)) return 'IZIN_HS';
+  }
+  return undefined;
+}
+
+/**
+ * Personelin ay içindeki kesin engelleri.
+ * - IZIN: yıllık izin günü
+ * - IZIN_HS: izin öncesi/sonrası hafta sonu
+ * - ISTEK: boş gün talebi
+ * - DINLENME_PREV: önceki ayın son günündeki nöbetin dinlenmesi (ayın 1'i)
+ */
+export function computeBlocks(staff: Staff, cal: MonthCalendar, prev: PrevMonthInfo): StaffBlocks {
+  const byDay: Record<number, BlockReason> = {};
+  for (const di of cal.days) {
+    const r = blockReasonForDate(staff, di.date);
+    if (r) byDay[di.day] = r;
+  }
+  if (!byDay[1] && prev.nobetOnLastDay.includes(staff.id)) byDay[1] = 'DINLENME_PREV';
+  const nextFirst = addDays(cal.days[cal.daysInMonth - 1].date, 1);
+  return { byDay, nextMonthFirstDayBlocked: !!blockReasonForDate(staff, nextFirst) };
+}
+
+/** Hedeften düşen yıllık izin günleri: izin aralığındaki, hedefe katkısı > 0 olan günler. */
+export function leaveTargetDays(staff: Staff, cal: MonthCalendar): number[] {
+  const out: number[] = [];
+  for (const di of cal.days) {
+    if (di.targetHours <= 0) continue;
+    if (staff.leaves.some((l) => inRange(di.date, l))) out.push(di.day);
+  }
+  return out;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\dates.ts =====
+import type { DateRange, ISODate } from './types';
+
+const pad = (n: number) => (n < 10 ? '0' + n : '' + n);
+
+export function iso(y: number, m: number, d: number): ISODate {
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+
+/** UTC tabanlı: saat dilimi/yaz saati kaymalarından etkilenmez. */
+export function toUTC(date: ISODate): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+export function fromUTC(t: number): ISODate {
+  const d = new Date(t);
+  return iso(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
+
+export function addDays(date: ISODate, n: number): ISODate {
+  return fromUTC(toUTC(date) + n * 86400000);
+}
+
+/** 0 = Pazar ... 6 = Cumartesi */
+export function dow(date: ISODate): number {
+  return new Date(toUTC(date)).getUTCDay();
+}
+
+export function isWeekend(date: ISODate): boolean {
+  const w = dow(date);
+  return w === 0 || w === 6;
+}
+
+export function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function inRange(date: ISODate, r: DateRange): boolean {
+  return date >= r.start && date <= r.end;
+}
+
+export function monthId(year: number, month: number): string {
+  return `${year}-${pad(month)}`;
+}
+
+export function prevMonth(year: number, month: number): { year: number; month: number } {
+  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+}
+
+export function nextMonth(year: number, month: number): { year: number; month: number } {
+  return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+}
+
+/** 'HH:MM' → saat (ondalık) */
+export function parseHM(hm: string): number {
+  const [h, m] = hm.split(':').map(Number);
+  return h + (m || 0) / 60;
+}
+
+/** Başlangıç-bitiş arası gerçek süre (saat). Bitiş başlangıçtan küçük/eşitse ertesi güne taşar. */
+export function durationHours(start: string, end: string): number {
+  const d = parseHM(end) - parseHM(start);
+  return d > 0 ? d : d + 24;
+}
+
+/** 'HH:MM' + saat → 'HH:MM' */
+export function addHours(hm: string, hours: number): string {
+  const total = Math.round(((parseHM(hm) + hours) % 24) * 60);
+  return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\gaps.ts =====
+/**
+ * Boşluk (ardışık görevsiz gün) hesabı — çözücü, doğrulayıcı, istatistik ve arayüz ortak kullanır.
+ *
+ * Tanım (kişi başına):
+ * - Boşluk, kişinin ne NÖBET ne MESAİ tuttuğu ardışık günlerden oluşan en uzun dizidir.
+ * - Nöbet sonrası dinlenme (DİNLENME, önceki aydan taşan dahil) boşluk günü SAYILIR.
+ * - Yıllık izin, izne bitişik hafta sonu, onaylı boş gün isteği ve kullanıcının görevsiz olarak
+ *   kilitlediği gün diziyi KESER (istenen/zorunlu boş günlerdir, sayılmaz).
+ * - Kişiye hiçbir görev yazılamayacak gün (ör. yalnız-mesai personel için mesai ihtiyacı 0 olan ve
+ *   ek mesai yazılamayan hafta sonu/tatil) tamamen ATLANIR: ne sayılır ne diziyi keser.
+ * - Önceki ay: sondan bir önceki gün nöbet tutup son gün tutmayan kişinin önceki ayın son günü
+ *   dinlenmedir → ayın 1'inden başlayan diziye +1 eklenir. Ay sonuna değen dizi ay içi uzunluğuyla sayılır.
+ */
+import { computeBlocks } from './calendar';
+import type { Cells, MonthCalendar, NobetOverrides, PrevMonthInfo, Settings, Staff, StaffBlocks } from './types';
+
+export const G_FREE = 0; // görev yoksa boşluk günü
+export const G_WORK = 1;
+export const G_BREAK = 2;
+export const G_SKIP = 3;
+
+export interface GapRun {
+  /** ay içindeki ilk boşluk günü */
+  from: number;
+  /** ay içindeki son boşluk günü */
+  to: number;
+  /** önceki aydan taşan gün dahil uzunluk */
+  length: number;
+}
+
+export interface GapConfig {
+  /** 0 = kural kapalı */
+  maxGap: number;
+  hard: boolean;
+}
+
+export function gapConfig(s: Settings): GapConfig {
+  const raw = typeof s.maxGap === 'number' ? s.maxGap : 4;
+  return { maxGap: raw > 0 ? Math.floor(raw) : 0, hard: (s.gapMode ?? 'hard') === 'hard' };
+}
+
+/** cls[d] (d = 1..D) sınıflarından boşluk dizileri. carry: ayın 1'inden önce süregelen boşluk günü. */
+export function gapRunsFromClasses(cls: ArrayLike<number>, D: number, carry: number, offset = 0): GapRun[] {
+  const out: GapRun[] = [];
+  let len = carry;
+  let inMonth = 0;
+  let from = 0;
+  let to = 0;
+  const close = () => {
+    if (inMonth > 0) out.push({ from, to, length: len });
+    len = 0;
+    inMonth = 0;
+  };
+  for (let d = 1; d <= D; d++) {
+    const c = cls[offset + d];
+    if (c === G_SKIP) continue;
+    if (c === G_FREE) {
+      if (inMonth === 0) from = d;
+      to = d;
+      inMonth++;
+      len++;
+    } else close();
+  }
+  close();
+  return out;
+}
+
+/** Önceki aydan taşan boşluk günü (bilinen kadarıyla). */
+export function gapCarry(staffId: string, prev: PrevMonthInfo): number {
+  return prev.nobetOnSecondLastDay.includes(staffId) && !prev.nobetOnLastDay.includes(staffId) ? 1 : 0;
+}
+
+/** Kişinin o ay nöbet tutabilir sayılıp sayılmadığı (çözücüyle aynı kural). */
+export function canNobetThisMonth(st: Staff, ov: NobetOverrides[string] | undefined): boolean {
+  return st.canNobet || (!!ov && ((typeof ov.count === 'number' && ov.count > 0) || !!ov.days?.length));
+}
+
+/**
+ * Hücrelerden bağımsız (statik) gün sınıfı: G_BREAK / G_SKIP / G_FREE.
+ * lockedOff(d): kullanıcı o günü görevsiz kilitlemiş mi.
+ */
+export function staticGapClass(
+  cal: MonthCalendar,
+  settings: Settings,
+  blocks: StaffBlocks,
+  canNobet: boolean,
+  d: number,
+  lockedOff: boolean,
+): number {
+  const r = blocks.byDay[d];
+  if (r === 'IZIN' || r === 'IZIN_HS' || r === 'ISTEK') return G_BREAK;
+  if (lockedOff) return G_BREAK;
+  const di = cal.days[d - 1];
+  const nOK = canNobet && di.demand.nobet > 0;
+  const mOK = di.demand.mesai > 0 || (settings.mesaiDemandMode === 'min' && di.targetHours > 0);
+  return nOK || mOK ? G_FREE : G_SKIP;
+}
+
+/** Hücre tablosundan bir kişinin boşluk dizileri. */
+export function staffGapRuns(
+  cal: MonthCalendar,
+  st: Staff,
+  cells: Cells,
+  settings: Settings,
+  prev: PrevMonthInfo,
+  nobetOverrides: NobetOverrides = {},
+  blocks?: StaffBlocks,
+): GapRun[] {
+  const D = cal.daysInMonth;
+  const b = blocks ?? computeBlocks(st, cal, prev);
+  const can = canNobetThisMonth(st, nobetOverrides[st.id]);
+  const row = cells[st.id] ?? {};
+  const cls = new Uint8Array(D + 1);
+  for (let d = 1; d <= D; d++) {
+    const c = row[d];
+    if (c?.t === 'NOBET' || c?.t === 'MESAI') cls[d] = G_WORK;
+    else cls[d] = staticGapClass(cal, settings, b, can, d, !!c?.locked);
+  }
+  return gapRunsFromClasses(cls, D, gapCarry(st.id, prev));
+}
+
+export interface LongGapItem {
+  staffId: string;
+  name: string;
+  from: number;
+  to: number;
+  length: number;
+}
+
+/** maxGap'ten uzun tüm boşluklar (maxGap = 0 ise boş liste). */
+export function findLongGaps(
+  cal: MonthCalendar,
+  staff: Staff[],
+  cells: Cells,
+  settings: Settings,
+  prev: PrevMonthInfo,
+  nobetOverrides: NobetOverrides = {},
+): LongGapItem[] {
+  const { maxGap } = gapConfig(settings);
+  if (maxGap <= 0) return [];
+  const out: LongGapItem[] = [];
+  for (const st of staff) {
+    if (st.active === false) continue;
+    for (const r of staffGapRuns(cal, st, cells, settings, prev, nobetOverrides)) {
+      if (r.length > maxGap) out.push({ staffId: st.id, name: st.name, from: r.from, to: r.to, length: r.length });
+    }
+  }
+  return out;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\history.ts =====
+/**
+ * Kayıtlar (geçmiş): kayıtlı ay planlarından aylık → yıllık → tüm zamanlar personel toplamları.
+ * Saf TypeScript; React / Firebase import etmez.
+ */
+import { buildMonthCalendar } from './calendar';
+import { daysInMonth, monthId, prevMonth } from './dates';
+import { getHolidays } from './holidays';
+import { computeStats } from './hours';
+import type { HolidayEdits, MonthPlan, PrevMonthInfo, Settings, Staff } from './types';
+
+export interface HistoryRow {
+  staffId: string;
+  name: string;
+  canNobet: boolean;
+  /** Bu satırın kapsadığı (çizelgesi olan) ay sayısı */
+  months: number;
+  nobetCount: number;
+  nobetHours: number;
+  mesaiCount: number;
+  mesaiHours: number;
+  totalHours: number;
+  /** Düzeltilmiş hedef (izin düşülmüş) toplamı */
+  target: number;
+  /** totalHours - target toplamı (fazla mesai pozitif, eksik negatif) */
+  net: number;
+  overtime: number;
+  deficit: number;
+  leaveDays: number;
+  weekendNobetCount: number;
+  holidayDutyCount: number;
+  weekendHours: number;
+  holidayHours: number;
+  gunAsiriCount: number;
+}
+
+export interface MonthHistory {
+  id: string; // 'YYYY-MM'
+  year: number;
+  month: number;
+  rows: HistoryRow[];
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+const SUM_KEYS = [
+  'nobetCount',
+  'nobetHours',
+  'mesaiCount',
+  'mesaiHours',
+  'totalHours',
+  'target',
+  'net',
+  'overtime',
+  'deficit',
+  'leaveDays',
+  'weekendNobetCount',
+  'holidayDutyCount',
+  'weekendHours',
+  'holidayHours',
+  'gunAsiriCount',
+] as const;
+
+export function prevInfoOf(p: MonthPlan | null | undefined): PrevMonthInfo {
+  const info: PrevMonthInfo = { nobetOnLastDay: [], nobetOnSecondLastDay: [] };
+  if (!p || !p.cells) return info;
+  const n = daysInMonth(p.year, p.month);
+  for (const [sid, row] of Object.entries(p.cells)) {
+    if (row[n]?.t === 'NOBET') info.nobetOnLastDay.push(sid);
+    if (row[n - 1]?.t === 'NOBET') info.nobetOnSecondLastDay.push(sid);
+  }
+  return info;
+}
+
+/** Çizelgenin personeli: anlık görüntü + (görüntüde olmayan) hücre anahtarları. Pasif/silinmiş personel dahil. */
+function planStaffOf(plan: MonthPlan): Staff[] {
+  const cells = plan.cells ?? {};
+  const seen = new Set<string>();
+  const out: Staff[] = [];
+  for (const s of plan.staffSnapshot ?? []) {
+    if (!cells[s.id] || seen.has(s.id)) continue;
+    seen.add(s.id);
+    out.push(s);
+  }
+  for (const id of Object.keys(cells)) {
+    if (seen.has(id)) continue;
+    out.push({ id, name: id, active: false, canNobet: true, leaves: [], requestsEnabled: false, requests: [], createdAt: '' });
+  }
+  return out;
+}
+
+/** Tek ayın personel satırları; çizelgesi olmayan ay için null. */
+export function computeMonthHistory(
+  plan: MonthPlan,
+  prevPlan: MonthPlan | null | undefined,
+  settings: Settings,
+  holidayEdits?: HolidayEdits | null,
+): MonthHistory | null {
+  if (!plan.cells) return null;
+  const staff = planStaffOf(plan);
+  if (!staff.length) return null;
+  let eff: Settings = plan.allowGunAsiri ? { ...settings, gunAsiriMode: 'soft' } : settings;
+  if (plan.allowLongGap) eff = { ...eff, gapMode: 'soft' };
+  const cal = buildMonthCalendar(plan.year, plan.month, getHolidays(plan.year, holidayEdits), eff, plan.demandOverrides);
+  const stats = computeStats(cal, staff, plan.cells, eff, prevInfoOf(prevPlan), plan.nobetOverrides ?? {});
+  const canMap = new Map(staff.map((s) => [s.id, s]));
+  const rows: HistoryRow[] = stats.persons.map((p) => ({
+    staffId: p.staffId,
+    name: canMap.get(p.staffId)?.name ?? p.name,
+    canNobet: p.canNobet,
+    months: 1,
+    nobetCount: p.nobetCount,
+    nobetHours: p.nobetHours,
+    mesaiCount: p.mesaiCount,
+    mesaiHours: p.mesaiHours,
+    totalHours: p.totalHours,
+    target: p.target,
+    net: p.net,
+    overtime: p.overtime,
+    deficit: p.deficit,
+    leaveDays: p.leaveDays,
+    weekendNobetCount: p.weekendNobetCount,
+    holidayDutyCount: p.holidayDutyCount,
+    weekendHours: p.weekendHours,
+    holidayHours: p.holidayHours,
+    gunAsiriCount: p.gunAsiriCount,
+  }));
+  return { id: plan.id || monthId(plan.year, plan.month), year: plan.year, month: plan.month, rows };
+}
+
+/** Kayıtlı tüm planlardan (sırasız) aylık geçmiş; ardışık ay varsa önceki ay etkisi dikkate alınır. */
+export function buildHistory(
+  plans: MonthPlan[],
+  settings: Settings,
+  holidayEdits?: HolidayEdits | null,
+): MonthHistory[] {
+  const byId = new Map<string, MonthPlan>();
+  for (const p of plans) byId.set(monthId(p.year, p.month), p);
+  const out: MonthHistory[] = [];
+  for (const p of byId.values()) {
+    const pm = prevMonth(p.year, p.month);
+    const h = computeMonthHistory(p, byId.get(monthId(pm.year, pm.month)), settings, holidayEdits);
+    if (h) out.push(h);
+  }
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Aylık satır kümelerini personel ID'sine göre toplar. Ad: en son aydaki ad. Girdi kronolojik olmalı. */
+export function aggregateRows(monthsList: MonthHistory[]): HistoryRow[] {
+  const acc = new Map<string, HistoryRow>();
+  for (const m of monthsList) {
+    for (const r of m.rows) {
+      const cur = acc.get(r.staffId);
+      if (!cur) {
+        acc.set(r.staffId, { ...r });
+        continue;
+      }
+      cur.name = r.name;
+      cur.canNobet = r.canNobet;
+      cur.months += r.months;
+      for (const k of SUM_KEYS) cur[k] += r[k];
+    }
+  }
+  const rows = [...acc.values()];
+  for (const r of rows) for (const k of SUM_KEYS) r[k] = r2(r[k]);
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+}
+
+/** Belirli yılın toplamı. */
+export function aggregateYear(history: MonthHistory[], year: number): HistoryRow[] {
+  return aggregateRows(history.filter((m) => m.year === year));
+}
+
+/** Tüm zamanlar toplamı. */
+export function aggregateAll(history: MonthHistory[]): HistoryRow[] {
+  return aggregateRows(history);
+}
+
+/** Geçmişte bulunan yıllar (artan). */
+export function historyYears(history: MonthHistory[]): number[] {
+  return [...new Set(history.map((m) => m.year))].sort((a, b) => a - b);
+}
+
+/** Tüm kayıtlı ayların girdisiyle tek adımda yıllık + tüm zamanlar. */
+export function aggregateHistory(
+  plans: MonthPlan[],
+  settings: Settings,
+  holidayEdits?: HolidayEdits | null,
+): { months: MonthHistory[]; years: number[]; byYear: Record<number, HistoryRow[]>; all: HistoryRow[] } {
+  const months = buildHistory(plans, settings, holidayEdits);
+  const years = historyYears(months);
+  const byYear: Record<number, HistoryRow[]> = {};
+  for (const y of years) byYear[y] = aggregateYear(months, y);
+  return { months, years, byYear, all: aggregateAll(months) };
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\holidays.ts =====
+import { addDays } from './dates';
+import type { Holiday, HolidayEdits, ISODate } from './types';
+
+/**
+ * Türkiye resmî tatilleri.
+ *
+ * Sabit tatiller her yıl aynı tarihtedir. Dinî bayramlar (Hicrî takvim) tablo olarak tutulur.
+ * Tablodaki değerler 1. bayram gününü (arife bir gün öncesidir) gösterir.
+ */
+
+export const HOLIDAY_SOURCE_NOTE =
+  'Sabit tatiller 2429 sayılı Kanun ve 2859 sayılı Kanun uyarınca alınmıştır. Dinî bayram tarihleri: ' +
+  '2024–2027 için Diyanet İşleri Başkanlığı dinî günler takvimi ve Resmî Gazete/basında yayımlanan ' +
+  'resmî tatil listeleri (2027 için Diyanet\'in Ağustos 2026\'da duyurduğu 2027 takvimi), ' +
+  'Vikipedi "Ramazan Bayramı" ve timeanddate.com ile karşılaştırılarak doğrulanmıştır. ' +
+  '2028 ve sonrası için Diyanet henüz kesin takvim yayımlamamıştır; tarihler astronomik hesap ve ' +
+  'timeanddate.com / Diyanet kaynaklı yayınlarla çapraz kontrol edilmiş TAHMİNİ değerlerdir ' +
+  've kesinleşince değişebilir (bu yıllar "tahmini" olarak işaretlenir).';
+
+/** Bu yıla kadar (dahil) Diyanet/Resmî Gazete ile kesinleşmiş sayılır; sonrası tahminidir. */
+export const HOLIDAY_FINAL_UNTIL_YEAR = 2027;
+
+/** Ramazan Bayramı 1. gün (3 gün sürer; arife bir gün önce). Bir takvim yılında iki kez olabilir. */
+const RAMAZAN_FIRST_DAYS: ISODate[] = [
+  '2024-04-10',
+  '2025-03-30',
+  '2026-03-20',
+  '2027-03-09',
+  '2028-02-26',
+  '2029-02-14',
+  '2030-02-04',
+  '2031-01-24',
+  '2032-01-14',
+  '2033-01-02',
+  '2033-12-23',
+  '2034-12-12',
+  '2035-12-01',
+];
+
+/** Kurban Bayramı 1. gün (4 gün sürer; arife bir gün önce). */
+const KURBAN_FIRST_DAYS: ISODate[] = [
+  '2024-06-16',
+  '2025-06-06',
+  '2026-05-27',
+  '2027-05-16',
+  '2028-05-05',
+  '2029-04-24',
+  '2030-04-13',
+  '2031-04-02',
+  '2032-03-22',
+  '2033-03-11',
+  '2034-03-01',
+  '2035-02-18',
+];
+
+const TABLE_MIN_YEAR = 2024;
+const TABLE_MAX_YEAR = 2035;
+
+function fixedHolidays(year: number): Holiday[] {
+  const mk = (md: string, name: string, half = false): Holiday => ({
+    date: `${year}-${md}`,
+    name,
+    half,
+    kind: 'official',
+    tentative: false,
+  });
+  return [
+    mk('01-01', 'Yılbaşı'),
+    mk('04-23', 'Ulusal Egemenlik ve Çocuk Bayramı'),
+    mk('05-01', 'Emek ve Dayanışma Günü'),
+    mk('05-19', "Atatürk'ü Anma, Gençlik ve Spor Bayramı"),
+    mk('07-15', 'Demokrasi ve Millî Birlik Günü'),
+    mk('08-30', 'Zafer Bayramı'),
+    mk('10-28', 'Cumhuriyet Bayramı Arifesi', true),
+    mk('10-29', 'Cumhuriyet Bayramı'),
+  ];
+}
+
+function bayram(
+  first: ISODate,
+  label: string,
+  days: number,
+  tentative: boolean,
+): Holiday[] {
+  const out: Holiday[] = [
+    { date: addDays(first, -1), name: `${label} Arifesi`, half: true, kind: 'arife', tentative },
+  ];
+  for (let i = 0; i < days; i++) {
+    out.push({
+      date: addDays(first, i),
+      name: `${label} ${i + 1}. Gün`,
+      half: false,
+      kind: 'religious',
+      tentative,
+    });
+  }
+  return out;
+}
+
+function religiousHolidays(year: number): Holiday[] {
+  if (year < TABLE_MIN_YEAR || year > TABLE_MAX_YEAR) return [];
+  const all: Holiday[] = [];
+  for (const f of RAMAZAN_FIRST_DAYS) {
+    const tentative = Number(f.slice(0, 4)) > HOLIDAY_FINAL_UNTIL_YEAR;
+    all.push(...bayram(f, 'Ramazan Bayramı', 3, tentative));
+  }
+  for (const f of KURBAN_FIRST_DAYS) {
+    const tentative = Number(f.slice(0, 4)) > HOLIDAY_FINAL_UNTIL_YEAR;
+    all.push(...bayram(f, 'Kurban Bayramı', 4, tentative));
+  }
+  const prefix = `${year}-`;
+  return all.filter((h) => h.date.startsWith(prefix));
+}
+
+/** Aynı tarihe düşen tatilleri birleştirir: tam gün kazanır, adlar ' / ' ile birleşir. */
+function mergeSameDate(list: Holiday[]): Holiday[] {
+  const byDate = new Map<ISODate, Holiday>();
+  for (const h of list) {
+    const ex = byDate.get(h.date);
+    if (!ex) {
+      byDate.set(h.date, { ...h });
+      continue;
+    }
+    const names = ex.name === h.name ? ex.name : `${ex.name} / ${h.name}`;
+    if (ex.half && !h.half) {
+      byDate.set(h.date, { ...h, name: `${h.name} / ${ex.name}` });
+    } else {
+      byDate.set(h.date, { ...ex, name: names, tentative: ex.tentative || h.tentative });
+    }
+  }
+  return [...byDate.values()];
+}
+
+export function getHolidays(year: number, edits?: HolidayEdits | null): Holiday[] {
+  let list = mergeSameDate([...fixedHolidays(year), ...religiousHolidays(year)]);
+  if (edits) {
+    const removed = new Set(edits.removed);
+    list = list.filter((h) => !removed.has(h.date));
+    const map = new Map<ISODate, Holiday>(list.map((h) => [h.date, h]));
+    for (const a of edits.added) map.set(a.date, { ...a });
+    list = [...map.values()];
+  }
+  return list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\hours.ts =====
+/**
+ * Saat hesapları ve hücre türetme.
+ *
+ * Tüm iç hesaplar TAM SAYI DAKİKA ile yapılır (kayan nokta gürültüsü olmaz);
+ * dışarıya saat olarak (en fazla 2 ondalık) verilir.
+ *
+ * Kurallar:
+ * - Mesai saati = mesaiStart→mesaiEnd gerçek süresi; yarım tatil gününde min(süre, halfDayHours).
+ * - Nöbet kredisi = nobetCreditHours. 'startMonth': tamamı başladığı aya yazılır (önceki ayın son
+ *   gününde başlayan nöbet bu aya hiçbir şey katmaz). 'split': kredi, nöbet başlangıcından gece
+ *   yarısına kadarki süre oranında d gününe, kalanı d+1'e bölünür; ayın son günündeki nöbetin d+1
+ *   kısmı sonraki aya aittir, önceki ayın son günü nöbet tutanlara bu ayın 1'inde taşan kısım yazılır.
+ * - Hafta sonu / tatil saatleri: sayılan her saat gerçekte düştüğü takvim gününe yazılır (nöbet
+ *   saat kadranına göre d / d+1'e bölünür; kredi 24'ten farklıysa aynı oranla ölçeklenir). Ay dışı
+ *   günler (0 ve N+1) için hafta sonu gerçek tarihten bulunur; ay dışı tatil bilgisi bilinmediğinden
+ *   tatil saatine katılmaz. Yarım tatil gününde tatil saati = o takvim gününde çalışılan saat −
+ *   halfDayHours (en az 0).
+ * - Hedef = Σ günlerin targetHours'u − yıllık izin günlerinin targetHours'u. Nöbet sonrası dinlenme,
+ *   istek günleri ve izne bitişik hafta sonları hedefi DÜŞÜRMEZ.
+ */
+import { computeBlocks, leaveTargetDays } from './calendar';
+import { addDays, durationHours, isWeekend, parseHM } from './dates';
+import { gapConfig, staffGapRuns } from './gaps';
+import type {
+  Cell,
+  Cells,
+  DayInfo,
+  Locks,
+  MonthCalendar,
+  NobetOverrides,
+  PersonStats,
+  PrevMonthInfo,
+  ScheduleStats,
+  Settings,
+  Staff,
+  StaffBlocks,
+} from './types';
+
+/** Ham atama: yalnızca NÖBET / MESAİ günleri. assign[staffId][gün] */
+export type Assignment = Record<string, Record<number, 'NOBET' | 'MESAI'>>;
+
+const toMin = (h: number) => Math.round(h * 60);
+/** dakika → saat, en fazla 2 ondalık */
+export const minToHours = (m: number) => Math.round((m / 60) * 100) / 100;
+
+/** Bir günün mesai süresi (dakika). Yarım tatilde halfDayHours ile sınırlanır. */
+export function mesaiMinutes(di: DayInfo, s: Settings): number {
+  const full = toMin(durationHours(s.mesaiStart, s.mesaiEnd));
+  return di.kind === 'halfHoliday' ? Math.min(full, toMin(s.halfDayHours)) : full;
+}
+
+export function mesaiHours(di: DayInfo, s: Settings): number {
+  return minToHours(mesaiMinutes(di, s));
+}
+
+export interface NobetParts {
+  /** toplam kredi (dakika) */
+  total: number;
+  /** başladığı takvim gününe düşen kısım (dakika) */
+  first: number;
+  /** ertesi takvim gününe düşen kısım (dakika) */
+  second: number;
+}
+
+/** Nöbet kredisinin saat kadranına göre d / d+1 bölünmesi (dakika). first + second === total. */
+export function nobetParts(s: Settings): NobetParts {
+  const total = toMin(s.nobetCreditHours);
+  const startMin = toMin(parseHM(s.nobetStart)) % 1440;
+  const first = Math.round((total * (1440 - startMin)) / 1440);
+  return { total, first, second: total - first };
+}
+
+export interface HourModel {
+  /** nobet[d]: d gününde başlayan bir nöbetin BU AYA katkısı (dakika), d = 1..N */
+  nobet: number[];
+  /** mesai[d]: d günündeki mesainin katkısı (dakika) */
+  mesai: number[];
+  /** 'split' modunda önceki ayın son günü nöbet tutanlara bu aya taşan kısım (dakika) */
+  prevSpill: number;
+  parts: NobetParts;
+}
+
+export function hourModel(cal: MonthCalendar, s: Settings): HourModel {
+  const n = cal.daysInMonth;
+  const parts = nobetParts(s);
+  const split = s.nobetAttribution === 'split';
+  const nobet = [0];
+  const mesai = [0];
+  for (let d = 1; d <= n; d++) {
+    nobet.push(split ? parts.first + (d < n ? parts.second : 0) : parts.total);
+    mesai.push(mesaiMinutes(cal.days[d - 1], s));
+  }
+  return { nobet, mesai, prevSpill: split ? parts.second : 0, parts };
+}
+
+export interface TargetInfo {
+  baseTargetMin: number;
+  leaveDays: number;
+  leaveMin: number;
+  targetMin: number;
+}
+
+export function targetInfo(staff: Staff, cal: MonthCalendar): TargetInfo {
+  let base = 0;
+  for (const di of cal.days) base += toMin(di.targetHours);
+  const ld = leaveTargetDays(staff, cal);
+  let leave = 0;
+  for (const d of ld) leave += toMin(cal.days[d - 1].targetHours);
+  return { baseTargetMin: base, leaveDays: ld.length, leaveMin: leave, targetMin: base - leave };
+}
+
+function rangeOf(xs: number[]): number {
+  if (!xs.length) return 0;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const x of xs) {
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+  }
+  return hi - lo;
+}
+
+/** Kişi başı ve toplu istatistikler. */
+export function computeStats(
+  cal: MonthCalendar,
+  staff: Staff[],
+  cells: Cells,
+  settings: Settings,
+  prev: PrevMonthInfo,
+  nobetOverrides: NobetOverrides = {},
+): ScheduleStats {
+  const n = cal.daysInMonth;
+  const hm = hourModel(cal, settings);
+  const { parts } = hm;
+  const split = settings.nobetAttribution === 'split';
+  const halfMin = toMin(settings.halfDayHours);
+  const mesaiStartMin = toMin(parseHM(settings.mesaiStart)) % 1440;
+  const firstDate = cal.days[0].date;
+  const lastDate = cal.days[n - 1].date;
+  const weekendDay: boolean[] = [];
+  for (let c = 0; c <= n + 1; c++) {
+    const date = c === 0 ? addDays(firstDate, -1) : c === n + 1 ? addDays(lastDate, 1) : cal.days[c - 1].date;
+    weekendDay.push(isWeekend(date));
+  }
+
+  const gc = gapConfig(settings);
+  const persons: PersonStats[] = [];
+  const netsMin: number[] = [];
+  for (const st of staff) {
+    const row = cells[st.id] ?? {};
+    const t = (d: number) => row[d]?.t;
+    let nobetCount = 0;
+    let nobetMin = 0;
+    let mesaiCount = 0;
+    let mesaiMin = 0;
+    let freeDays = 0;
+    let freeWeekendDays = 0;
+    let gunAsiri = 0;
+    let restThenMesai = 0;
+    let weekendNobet = 0;
+    let holidayDuty = 0;
+    // dayWork[c]: takvim günü c'ye (0..n+1) düşen ve bu ayın toplamında sayılan dakika
+    const dayWork = new Array<number>(n + 2).fill(0);
+    if (split && prev.nobetOnLastDay.includes(st.id)) {
+      nobetMin += hm.prevSpill;
+      dayWork[1] += parts.second;
+    }
+    const isN = (d: number): boolean => {
+      if (d >= 1 && d <= n) return t(d) === 'NOBET';
+      if (d === 0) return prev.nobetOnLastDay.includes(st.id);
+      if (d === -1) return prev.nobetOnSecondLastDay.includes(st.id);
+      return false;
+    };
+    for (let d = 1; d <= n; d++) {
+      const di = cal.days[d - 1];
+      const ct = t(d);
+      if (ct === 'NOBET') {
+        nobetCount++;
+        nobetMin += hm.nobet[d];
+        dayWork[d] += parts.first;
+        if (!split || d < n) dayWork[d + 1] += parts.second;
+        if (di.dow === 0 || di.dow === 6) weekendNobet++;
+        if (isN(d - 2)) gunAsiri++;
+      } else if (ct === 'MESAI') {
+        mesaiCount++;
+        if (isN(d - 2)) restThenMesai++;
+        const mm = hm.mesai[d];
+        mesaiMin += mm;
+        const onD = Math.min(mm, 1440 - mesaiStartMin);
+        dayWork[d] += onD;
+        dayWork[d + 1] += mm - onD;
+      }
+      if (ct === 'NOBET' || ct === 'MESAI') {
+        if (di.kind === 'holiday') holidayDuty++;
+      } else if (ct !== 'IZIN') {
+        freeDays++;
+        if (di.dow === 0 || di.dow === 6) freeWeekendDays++;
+      }
+    }
+    let weekendMin = 0;
+    for (let c = 0; c <= n + 1; c++) if (weekendDay[c]) weekendMin += dayWork[c];
+    let holidayMin = 0;
+    for (let c = 1; c <= n; c++) {
+      const k = cal.days[c - 1].kind;
+      if (k === 'holiday') holidayMin += dayWork[c];
+      else if (k === 'halfHoliday') holidayMin += Math.max(0, dayWork[c] - halfMin);
+    }
+    const runs = staffGapRuns(cal, st, cells, settings, prev, nobetOverrides);
+    let maxGap = 0;
+    let longGapCount = 0;
+    for (const r of runs) {
+      if (r.length > maxGap) maxGap = r.length;
+      if (gc.maxGap > 0 && r.length > gc.maxGap) longGapCount++;
+    }
+    const ti = targetInfo(st, cal);
+    const totalMin = nobetMin + mesaiMin;
+    const netMin = totalMin - ti.targetMin;
+    netsMin.push(netMin);
+    persons.push({
+      staffId: st.id,
+      name: st.name,
+      canNobet: st.canNobet,
+      nobetCount,
+      nobetHours: minToHours(nobetMin),
+      mesaiCount,
+      mesaiHours: minToHours(mesaiMin),
+      weekendHours: minToHours(weekendMin),
+      holidayHours: minToHours(holidayMin),
+      totalHours: minToHours(totalMin),
+      baseTarget: minToHours(ti.baseTargetMin),
+      leaveDays: ti.leaveDays,
+      leaveHours: minToHours(ti.leaveMin),
+      target: minToHours(ti.targetMin),
+      net: minToHours(netMin),
+      overtime: minToHours(Math.max(netMin, 0)),
+      deficit: minToHours(Math.max(-netMin, 0)),
+      freeDays,
+      freeWeekendDays,
+      gunAsiriCount: gunAsiri,
+      restThenMesaiCount: restThenMesai,
+      weekendNobetCount: weekendNobet,
+      holidayDutyCount: holidayDuty,
+      maxGap,
+      longGapCount,
+    });
+  }
+
+  const P = netsMin.length;
+  let sum = 0;
+  for (const x of netsMin) sum += x;
+  const mean = P ? sum / P : 0;
+  let sq = 0;
+  for (const x of netsMin) sq += (x - mean) * (x - mean);
+  const std = P ? Math.sqrt(sq / P) : 0;
+  return {
+    persons,
+    overtimeMin: P ? minToHours(Math.min(...netsMin)) : 0,
+    overtimeMax: P ? minToHours(Math.max(...netsMin)) : 0,
+    overtimeRange: minToHours(rangeOf(netsMin)),
+    overtimeMean: minToHours(mean),
+    overtimeStd: minToHours(std),
+    // nöbet eşitliği: nöbet tutabilen ve bu ay için nöbet sayısı istenmemiş (override) personel
+    nobetRange: rangeOf(
+      persons.filter((p) => p.canNobet && typeof nobetOverrides[p.staffId]?.count !== 'number').map((p) => p.nobetCount),
+    ),
+    mesaiRange: rangeOf(persons.map((p) => p.mesaiCount)),
+    freeRange: rangeOf(persons.map((p) => p.freeDays)),
+    gunAsiriTotal: persons.reduce((a, p) => a + p.gunAsiriCount, 0),
+    restThenMesaiTotal: persons.reduce((a, p) => a + p.restThenMesaiCount, 0),
+    longGapTotal: persons.reduce((a, p) => a + p.longGapCount, 0),
+    totalNobet: persons.reduce((a, p) => a + p.nobetCount, 0),
+    totalMesai: persons.reduce((a, p) => a + p.mesaiCount, 0),
+    totalOvertime: minToHours(netsMin.reduce((a, x) => a + Math.max(x, 0), 0)),
+  };
+}
+
+function buildCellsCore(
+  cal: MonthCalendar,
+  staff: Staff[],
+  assign: Assignment,
+  blocksByStaff: Record<string, StaffBlocks>,
+  isLocked: (staffId: string, day: number) => boolean,
+): Cells {
+  const out: Cells = {};
+  for (const st of staff) {
+    const row: Record<number, Cell> = {};
+    const as = assign[st.id] ?? {};
+    const byDay = blocksByStaff[st.id]?.byDay ?? {};
+    for (const di of cal.days) {
+      const d = di.day;
+      const a = as[d];
+      let cell: Cell;
+      if (a) cell = { t: a };
+      else {
+        const b = byDay[d];
+        if (b === 'IZIN') cell = { t: 'IZIN' };
+        else if (b === 'ISTEK') cell = { t: 'ISTEK' };
+        else if (b === 'IZIN_HS') cell = { t: 'BOS', leaveWeekend: true };
+        else if (b === 'DINLENME_PREV' || as[d - 1] === 'NOBET') cell = { t: 'DINLENME' };
+        else if (di.kind === 'holiday') cell = { t: 'TATIL' };
+        else cell = { t: 'BOS' };
+      }
+      if (isLocked(st.id, d)) cell.locked = true;
+      row[d] = cell;
+    }
+    out[st.id] = row;
+  }
+  return out;
+}
+
+/**
+ * Ham NÖBET/MESAİ atamasından tam hücre tablosu üretir:
+ * izin → IZIN, izne bitişik hafta sonu → BOS + leaveWeekend, istek → ISTEK,
+ * nöbet ertesi (ve önceki aydan taşan dinlenme) → DINLENME, görevsiz tam tatil → TATIL, aksi → BOS.
+ * Kilitli günler `locked: true` taşır.
+ */
+export function buildCells(
+  cal: MonthCalendar,
+  staff: Staff[],
+  assign: Assignment,
+  blocksByStaff: Record<string, StaffBlocks>,
+  locks: Locks = {},
+): Cells {
+  return buildCellsCore(cal, staff, assign, blocksByStaff, (id, d) => locks[id]?.[d] !== undefined);
+}
+
+/**
+ * Elle düzenleme sonrası türetilmiş hücreleri (DINLENME/TATIL/BOS/IZIN/ISTEK) yeniden hesaplar;
+ * NÖBET/MESAİ hücreleri ve `locked` bayrakları korunur.
+ */
+export function recomputeDerivedCells(
+  cal: MonthCalendar,
+  staff: Staff[],
+  cells: Cells,
+  prev: PrevMonthInfo,
+): Cells {
+  const assign: Assignment = {};
+  const blocks: Record<string, StaffBlocks> = {};
+  for (const st of staff) {
+    const row = cells[st.id] ?? {};
+    const as: Record<number, 'NOBET' | 'MESAI'> = {};
+    for (const di of cal.days) {
+      const t = row[di.day]?.t;
+      if (t === 'NOBET' || t === 'MESAI') as[di.day] = t;
+    }
+    assign[st.id] = as;
+    blocks[st.id] = computeBlocks(st, cal, prev);
+  }
+  return buildCellsCore(cal, staff, assign, blocks, (id, d) => !!cells[id]?.[d]?.locked);
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\solver.ts =====
+/**
+ * VardiyaPro optimizasyon motoru — saf TypeScript (tarayıcı + Hermes).
+ *
+ * Akış:
+ *  1. Ön kontrol: kilit çelişkileri ve kapasite (Hall koşulu) kontrolleri → Diagnosis[].
+ *  2. Kurucu arama: gün gün nöbet seçimi, ileri bakışlı geri izleme + rastgele yeniden başlatma.
+ *     Ardından mesai, en düşük net saate sahip kişilere dağıtılır. (Gün aşırı 'hard' ise önce sert
+ *     denenir; olmazsa otomatik 'soft'a düşülür.)
+ *  3. Yerel arama (benzetimli tavlama): tüm hamleler kesin kuralları YAPISAL olarak korur
+ *     (her hamleden sonra etkilenen hücreler doğrulanır, aksi hâlde geri alınır).
+ *     Amaç sözlük sıralı bir demettir (T1 > T2 > ... > T7); tavlama bu demetin büyük ağırlıklı
+ *     skalerleştirmesini kullanır, en iyi çözüm ise TAM sözlük sıralı karşılaştırmayla tutulur.
+ *  4. Cilalama: sözlük sıralı katı iyileşme / eşit-değer gezinme ile yerel optimuma iner.
+ *
+ * Belirlenimcilik: aynı tohum → aynı sonuç. Bütçe, solverTimeMs'ten türetilen sabit bir İTERASYON
+ * sayısıdır; duvar saati yalnızca güvenlik sınırıdır (bütçenin ~1,5 katı aşılırsa durur).
+ */
+import { computeBlocks } from './calendar';
+import { findLongGaps, gapCarry, gapConfig, G_BREAK, G_SKIP, staticGapClass } from './gaps';
+import { buildCells, computeStats, hourModel, targetInfo, type Assignment } from './hours';
+import type {
+  Diagnosis,
+  LockValue,
+  MonthCalendar,
+  SolveInput,
+  SolveResult,
+  Staff,
+  StaffBlocks,
+} from './types';
+
+const NB = 1; // nöbet
+const MS = 2; // mesai
+const L_N = 1;
+const L_M = 2;
+const L_B = 3;
+
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const DOWS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+
+/** Bilgisayar hızına göre ayarlanmış iterasyon/ms oranı (V8'de bütçeye yakın süre). */
+const ITERS_PER_MS = 1500;
+
+function fmtDay(cal: MonthCalendar, d: number): string {
+  const di = cal.days[d - 1];
+  return `${d} ${MONTHS[cal.month - 1]} ${cal.year} ${DOWS[di.dow]}`;
+}
+
+function fmtRange(cal: MonthCalendar, a: number, b: number): string {
+  return a === b ? `${a} ${MONTHS[cal.month - 1]}` : `${a}–${b} ${MONTHS[cal.month - 1]}`;
+}
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+
+interface Model {
+  cal: MonthCalendar;
+  staff: Staff[];
+  P: number;
+  D: number;
+  S: number; // satır adımı: gün -1..D+2 → indeks p*S + d + 1
+  avail: Uint8Array;
+  nAllowed: Uint8Array;
+  lock: Uint8Array;
+  izin: Uint8Array;
+  nDem: Int32Array;
+  mDem: Int32Array;
+  extraOK: Uint8Array;
+  cN: Int32Array; // dakika
+  cM: Int32Array;
+  baseNet: Float64Array; // sabit kısım: önceki aydan taşan − hedef
+  canNobet: Uint8Array;
+  prevLast: Uint8Array;
+  prevSecond: Uint8Array;
+  weekend: Uint8Array; // gün d hafta sonu (Cmt/Paz)
+  holidayKind: Uint8Array;
+  blocks: Record<string, StaffBlocks>;
+  nobetIdx: number[]; // nöbet tutabilenler (canNobet veya bu ay için sayı/gün isteği olan)
+  /** eşitlik grubu: nöbet tutabilen ve nöbet sayısı isteği (override) OLMAYANLAR */
+  eqIdx: number[];
+  /** fixedCount[p] = istenen tam nöbet sayısı, yoksa -1 */
+  fixedCount: Int32Array;
+  equalizeWeekend: boolean;
+  equalizeHoliday: boolean;
+  /** Boşluk kuralı: 0 = kapalı */
+  maxGap: number;
+  gapHard: boolean;
+  /** statik boşluk sınıfı (G_FREE / G_BREAK / G_SKIP), görev atanmamış günler için */
+  gcls: Uint8Array;
+  /** önceki aydan taşan boşluk günü */
+  gCarry: Int32Array;
+}
+
+function buildModel(input: SolveInput, staff: Staff[]): Model {
+  const cal = input.calendar;
+  const s = input.settings;
+  const P = staff.length;
+  const D = cal.daysInMonth;
+  const S = D + 4;
+  const avail = new Uint8Array(P * S);
+  const nAllowed = new Uint8Array(P * S);
+  const lock = new Uint8Array(P * S);
+  const izin = new Uint8Array(P * S);
+  const nDem = new Int32Array(D + 3);
+  const mDem = new Int32Array(D + 3);
+  const extraOK = new Uint8Array(D + 3);
+  const cN = new Int32Array(D + 3);
+  const cM = new Int32Array(D + 3);
+  const weekend = new Uint8Array(D + 3);
+  const holidayKind = new Uint8Array(D + 3);
+  const hm = hourModel(cal, s);
+  for (let d = 1; d <= D; d++) {
+    const di = cal.days[d - 1];
+    nDem[d] = Math.max(0, Math.floor(di.demand.nobet));
+    mDem[d] = Math.max(0, Math.floor(di.demand.mesai));
+    extraOK[d] = s.mesaiDemandMode === 'min' && di.targetHours > 0 ? 1 : 0;
+    cN[d] = hm.nobet[d];
+    cM[d] = hm.mesai[d];
+    weekend[d] = di.dow === 0 || di.dow === 6 ? 1 : 0;
+    holidayKind[d] = di.kind === 'holiday' ? 1 : 0;
+  }
+  const baseNet = new Float64Array(P);
+  const canNobet = new Uint8Array(P);
+  const prevLast = new Uint8Array(P);
+  const prevSecond = new Uint8Array(P);
+  const blocks: Record<string, StaffBlocks> = {};
+  const nobetIdx: number[] = [];
+  const eqIdx: number[] = [];
+  const fixedCount = new Int32Array(P).fill(-1);
+  const gc = gapConfig(s);
+  const gcls = new Uint8Array(P * S).fill(G_SKIP);
+  const gCarry = new Int32Array(P);
+  const ov = input.nobetOverrides ?? {};
+  for (let p = 0; p < P; p++) {
+    const st = staff[p];
+    const b = computeBlocks(st, cal, input.prev);
+    blocks[st.id] = b;
+    const o = ov[st.id];
+    const cnt = o && typeof o.count === 'number' && o.count >= 0 ? Math.floor(o.count) : -1;
+    fixedCount[p] = cnt;
+    const lkRow = input.locks[st.id] ?? {};
+    const hasLockedN = Object.values(lkRow).some((v) => v === 'NOBET');
+    const can = st.canNobet || cnt > 0 || (!!o?.days?.length && hasLockedN);
+    canNobet[p] = can ? 1 : 0;
+    if (can) nobetIdx.push(p);
+    if (can && cnt < 0 && st.canNobet) eqIdx.push(p);
+    prevLast[p] = input.prev.nobetOnLastDay.includes(st.id) ? 1 : 0;
+    prevSecond[p] = input.prev.nobetOnSecondLastDay.includes(st.id) ? 1 : 0;
+    baseNet[p] = (prevLast[p] ? hm.prevSpill : 0) - targetInfo(st, cal).targetMin;
+    const lk = input.locks[st.id] ?? {};
+    for (let d = 1; d <= D; d++) {
+      const i = p * S + d + 1;
+      const r = b.byDay[d];
+      avail[i] = r ? 0 : 1;
+      izin[i] = r === 'IZIN' ? 1 : 0;
+      let ok = avail[i] === 1 && canNobet[p] === 1;
+      if (ok) {
+        if (d < D) {
+          const rn = b.byDay[d + 1];
+          if (rn === 'IZIN' || rn === 'IZIN_HS' || rn === 'ISTEK') ok = false;
+        } else if (b.nextMonthFirstDayBlocked) ok = false;
+      }
+      nAllowed[i] = ok ? 1 : 0;
+      const lv: LockValue | undefined = lk[d];
+      lock[i] = lv === 'NOBET' ? L_N : lv === 'MESAI' ? L_M : lv === 'BOS' ? L_B : 0;
+      gcls[i] = staticGapClass(cal, s, b, can, d, lv === 'BOS');
+    }
+    gCarry[p] = gapCarry(st.id, input.prev);
+  }
+  return {
+    cal, staff, P, D, S, avail, nAllowed, lock, izin, nDem, mDem, extraOK, cN, cM, baseNet,
+    canNobet, prevLast, prevSecond, weekend, holidayKind, blocks, nobetIdx, eqIdx, fixedCount,
+    equalizeWeekend: !!s.equalizeWeekend, equalizeHoliday: !!s.equalizeHoliday,
+    maxGap: gc.maxGap, gapHard: gc.hard, gcls, gCarry,
+  };
+}
+
+function initialArray(m: Model): Int8Array {
+  const a = new Int8Array(m.P * m.S);
+  for (let p = 0; p < m.P; p++) {
+    if (m.prevSecond[p]) a[p * m.S + 0] = NB; // gün -1
+    if (m.prevLast[p]) a[p * m.S + 1] = NB; // gün 0
+  }
+  return a;
+}
+
+/** Kişi p, gün d (1..D) için tüm kesin kurallar (günlük sayılar hariç). */
+function validCell(m: Model, a: Int8Array, hardGA: boolean, p: number, d: number): boolean {
+  const i = p * m.S + d + 1;
+  const s = a[i];
+  const lk = m.lock[i];
+  if (s === NB) {
+    if (!m.nAllowed[i]) return false;
+    if (lk && lk !== L_N) return false;
+    if (a[i - 1] === NB) return false;
+    if (d < m.D && a[i + 1] !== 0) return false;
+    if (hardGA && (a[i - 2] === NB || a[i + 2] === NB)) return false;
+    return true;
+  }
+  if (s === MS) {
+    if (!m.avail[i]) return false;
+    if (lk && lk !== L_M) return false;
+    if (a[i - 1] === NB) return false;
+    return true;
+  }
+  return lk !== L_N && lk !== L_M;
+}
+
+function dayCountOK(m: Model, nC: number, mC: number, d: number): boolean {
+  if (nC !== m.nDem[d]) return false;
+  return m.extraOK[d] ? mC >= m.mDem[d] : mC === m.mDem[d];
+}
+
+/** Bağımsız tam doğrulama (son güvenlik ağı). */
+function verifyAll(m: Model, a: Int8Array, hardGA: boolean): boolean {
+  for (let d = 1; d <= m.D; d++) {
+    let nC = 0;
+    let mC = 0;
+    for (let p = 0; p < m.P; p++) {
+      if (!validCell(m, a, hardGA, p, d)) return false;
+      const s = a[p * m.S + d + 1];
+      if (s === NB) nC++;
+      else if (s === MS) mC++;
+    }
+    if (!dayCountOK(m, nC, mC, d)) return false;
+  }
+  for (let p = 0; p < m.P; p++) if (m.fixedCount[p] >= 0 && countN(m, a, p) !== m.fixedCount[p]) return false;
+  return true;
+}
+
+function countN(m: Model, a: Int8Array, p: number): number {
+  let c = 0;
+  const base = p * m.S + 1;
+  for (let d = 1; d <= m.D; d++) if (a[base + d] === NB) c++;
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// Ön kontrol
+// ---------------------------------------------------------------------------
+
+const GA_SUGGESTION =
+  'Nöbet tutabilen personel ekleyin, nöbet ihtiyacını azaltın veya izin/istekleri kaydırın; son çare olarak Ayarlar\'da gün aşırı kuralını "yalnızca azalt" olarak değiştirin.';
+
+const BLOCK_TR: Record<string, string> = {
+  IZIN: 'yıllık izinde',
+  IZIN_HS: 'izne bitişik hafta sonunda',
+  ISTEK: 'boş gün isteğinde',
+  DINLENME_PREV: 'önceki ayın son günündeki nöbetin dinlenmesinde',
+};
+
+interface PreResult {
+  fatal: Diagnosis[];
+}
+
+function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
+  const { P, D, S, cal, staff } = m;
+  const fatal: Diagnosis[] = [];
+  const lockAt = (p: number, d: number) => (d >= 1 && d <= D ? m.lock[p * S + d + 1] : 0);
+
+  // Kişiye özel nöbet sayısı (override)
+  for (let p = 0; p < P; p++) {
+    const fc = m.fixedCount[p];
+    if (fc < 0) continue;
+    const st = staff[p];
+    let locked = 0;
+    let allowed = 0;
+    for (let d = 1; d <= D; d++) {
+      const i = p * S + d + 1;
+      if (m.lock[i] === L_N) locked++;
+      if (m.nAllowed[i] && (m.lock[i] === 0 || m.lock[i] === L_N)) allowed++;
+    }
+    const gap = hardGA ? 3 : 2;
+    const ub = Math.min(allowed, Math.ceil(D / gap));
+    if (locked > fc) {
+      fatal.push({
+        staffId: st.id,
+        message: ` için bu ay ${fc} nöbet istenmiş, ancak ${locked} güne NÖBET kilidi konmuş.`,
+        suggestion: 'İstenen nöbet sayısını artırın veya bazı kilitleri kaldırın.',
+      });
+    } else if (fc > ub) {
+      fatal.push({
+        staffId: st.id,
+        message: ` için bu ay ${fc} nöbet istenmiş, ancak izin/istek ve dinlenme kuralları nedeniyle en fazla ${ub} nöbet yazılabilir.`,
+        suggestion: 'İstenen nöbet sayısını azaltın veya izin/istek günlerini gözden geçirin.',
+      });
+    }
+  }
+
+  // Kilit çelişkileri
+  for (let p = 0; p < P; p++) {
+    const st = staff[p];
+    const b = m.blocks[st.id];
+    for (let d = 1; d <= D; d++) {
+      const i = p * S + d + 1;
+      const lk = m.lock[i];
+      if (!lk || lk === L_B) continue;
+      const what = lk === L_N ? 'NÖBET' : 'MESAİ';
+      if (lk === L_N && !m.canNobet[p]) {
+        fatal.push({
+          day: d, staffId: st.id,
+          message: `${st.name} için ${fmtDay(cal, d)} gününe NÖBET kilidi konmuş, ancak bu personel nöbet tutamaz.`,
+          suggestion: 'Kilidi kaldırın ya da personelin "Nöbet tutabilir" ayarını açın.',
+        });
+        continue;
+      }
+      if (!m.avail[i]) {
+        fatal.push({
+          day: d, staffId: st.id,
+          message: `${st.name} ${fmtDay(cal, d)} günü ${BLOCK_TR[b.byDay[d]] ?? 'engelli'}; bu güne ${what} kilidi konamaz.`,
+          suggestion: 'Kilidi kaldırın veya izin/istek tarihlerini düzenleyin.',
+        });
+        continue;
+      }
+      if (lk === L_N) {
+        if (!m.nAllowed[i]) {
+          const nextTxt = d < D ? `ertesi gün (${fmtDay(cal, d + 1)}) ${BLOCK_TR[b.byDay[d + 1]] ?? 'engelli'}` : 'sonraki ayın 1\'i izin/istek günü';
+          fatal.push({
+            day: d, staffId: st.id,
+            message: `${st.name} için ${fmtDay(cal, d)} NÖBET kilidi çelişkili: nöbet 24 saat sürer ve ${nextTxt}.`,
+            suggestion: 'Kilidi başka bir güne taşıyın veya izin/istek tarihini değiştirin.',
+          });
+          continue;
+        }
+        const ln = lockAt(p, d + 1);
+        if (ln === L_N || ln === L_M) {
+          fatal.push({
+            day: d + 1, staffId: st.id,
+            message: `${st.name}: ${fmtDay(cal, d)} NÖBET kilidinin ertesi günü zorunlu dinlenmedir, ancak ${fmtDay(cal, d + 1)} gününe ${ln === L_N ? 'NÖBET' : 'MESAİ'} kilidi konmuş.`,
+            suggestion: 'Kilitlerden birini kaldırın.',
+          });
+        }
+        if (hardGA) {
+          let other: string | null = null;
+          if (lockAt(p, d + 2) === L_N) other = `${fmtDay(cal, d + 2)} NÖBET kilidi`;
+          else if (d === 1 && m.prevSecond[p]) other = 'önceki ayın sondan bir önceki günündeki nöbet';
+          else if (d === 2 && m.prevLast[p]) other = 'önceki ayın son günündeki nöbet';
+          if (other) {
+            fatal.push({
+              day: d, staffId: st.id,
+              message: `${st.name}: ${fmtDay(cal, d)} NÖBET kilidi ile ${other} arasında yalnızca bir boş gün var (nöbet – boş – nöbet). Gün aşırı nöbet yasağı nedeniyle bu kilit çelişkilidir.`,
+              suggestion: 'Kilitlerden birini kaldırın veya başka bir güne taşıyın.',
+            });
+          }
+        }
+      }
+    }
+  }
+  for (let d = 1; d <= D; d++) {
+    let ln = 0;
+    let lm = 0;
+    for (let p = 0; p < P; p++) {
+      const lk = m.lock[p * S + d + 1];
+      if (lk === L_N) ln++;
+      else if (lk === L_M) lm++;
+    }
+    if (ln > m.nDem[d]) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)}: ${ln} kişiye NÖBET kilidi konmuş, ancak o gün nöbet ihtiyacı ${m.nDem[d]}.`,
+        suggestion: 'Fazla kilitleri kaldırın veya o günün nöbet ihtiyacını artırın.',
+      });
+    }
+    if (lm > m.mDem[d] && !m.extraOK[d]) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)}: ${lm} kişiye MESAİ kilidi konmuş, ancak o gün mesai ihtiyacı ${m.mDem[d]}${mode === 'exact' ? ' (kesin)' : ' (hafta sonu/tatilde fazladan mesai yazılmaz)'}.`,
+        suggestion: 'Fazla kilitleri kaldırın veya o günün mesai ihtiyacını artırın.',
+      });
+    }
+  }
+  if (fatal.length) return { fatal };
+
+  // Kapasite: E_d = o gün nöbete yazılabilecekler, A_d = o gün çalışabilecekler
+  const E: number[][] = [[]];
+  const A: number[][] = [[]];
+  for (let d = 1; d <= D; d++) {
+    const e: number[] = [];
+    const w: number[] = [];
+    for (let p = 0; p < P; p++) {
+      const i = p * S + d + 1;
+      const lk = m.lock[i];
+      const nx = lockAt(p, d + 1);
+      if (m.nAllowed[i] && (lk === 0 || lk === L_N) && nx !== L_N && nx !== L_M) e.push(p);
+      if (m.avail[i] && lk !== L_B) w.push(p);
+    }
+    E.push(e);
+    A.push(w);
+  }
+  const unionSize = (...sets: number[][]) => new Set(sets.flat()).size;
+  const nobetCapable = m.nobetIdx.length;
+  for (let d = 1; d <= D; d++) {
+    const n = m.nDem[d];
+    const mm = m.mDem[d];
+    if (E[d].length < n) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)}: ${n} nöbetçi gerekiyor, ancak o gün nöbete yazılabilecek yalnızca ${E[d].length} kişi var (nöbet tutabilen toplam ${nobetCapable} kişi; diğerleri izin/istek/dinlenme nedeniyle uygun değil).`,
+        suggestion: 'Bu günün nöbet ihtiyacını azaltın, izin/istek tarihlerini kaydırın veya bir personelin "Nöbet tutabilir" ayarını açın.',
+      });
+      continue;
+    }
+    if (A[d].length < n + mm) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)}: ${n} nöbet + ${mm} mesai = ${n + mm} kişi gerekiyor, ancak o gün çalışabilecek yalnızca ${A[d].length} kişi var.`,
+        suggestion: 'Bu günün mesai/nöbet ihtiyacını azaltın veya izin/istek tarihlerini kaydırın.',
+      });
+      continue;
+    }
+    if (d < D && unionSize(E[d], E[d + 1]) < n + m.nDem[d + 1]) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)} ve ertesi gün toplam ${n + m.nDem[d + 1]} nöbet gerekiyor; nöbet sonrası zorunlu dinlenme nedeniyle aynı kişi iki gün üst üste nöbet tutamaz ve iki güne yazılabilecek farklı kişi sayısı yalnızca ${unionSize(E[d], E[d + 1])}.`,
+        suggestion: 'Bu iki günden birinin nöbet ihtiyacını azaltın veya nöbet tutabilen personel sayısını artırın.',
+      });
+      continue;
+    }
+    if (d > 1 && unionSize(E[d - 1], A[d]) < m.nDem[d - 1] + n + mm) {
+      fatal.push({
+        day: d,
+        message: `${fmtDay(cal, d)}: önceki günün ${m.nDem[d - 1]} nöbetçisi dinlenmede olacağından, bu günkü ${n} nöbet + ${mm} mesai ihtiyacı karşılanamıyor (uygun kişi sayısı yetersiz).`,
+        suggestion: 'Bu günün mesai ihtiyacını veya önceki günün nöbet ihtiyacını azaltın.',
+      });
+      continue;
+    }
+    if (hardGA && d + 2 <= D && unionSize(E[d], E[d + 1], E[d + 2]) < n + m.nDem[d + 1] + m.nDem[d + 2]) {
+      const need3 = n + m.nDem[d + 1] + m.nDem[d + 2];
+      fatal.push({
+        day: d,
+        message: `Gün aşırı nöbet yasağı (nöbet – boş – nöbet) bu personel ve ihtiyaçla sağlanamıyor: ${fmtDay(cal, d)} ile başlayan 3 günde toplam ${need3} nöbet gerekiyor; bir kişi bu 3 günde en fazla bir nöbet tutabildiğinden ${need3} farklı kişi gerekir, ancak uygun kişi sayısı ${unionSize(E[d], E[d + 1], E[d + 2])}.`,
+        suggestion: GA_SUGGESTION,
+      });
+      continue;
+    }
+  }
+  if (P > 0 && nobetCapable === 0) {
+    let tot = 0;
+    for (let d = 1; d <= D; d++) tot += m.nDem[d];
+    if (tot > 0 && !fatal.length) {
+      fatal.push({
+        message: 'Nöbet tutabilen hiçbir personel yok, ancak nöbet ihtiyacı tanımlı.',
+        suggestion: 'En az bir personelin "Nöbet tutabilir" ayarını açın veya nöbet ihtiyacını sıfırlayın.',
+      });
+    }
+  }
+  return { fatal };
+}
+
+// ---------------------------------------------------------------------------
+// Kurucu arama (geri izlemeli)
+// ---------------------------------------------------------------------------
+
+interface ConstructResult {
+  a: Int8Array | null;
+  failCount: Int32Array;
+  aborted: boolean;
+}
+
+function constructNobet(m: Model, hardGA: boolean, rng: () => number, nodeLimit: number): ConstructResult {
+  const { P, D, S } = m;
+  const a = initialArray(m);
+  const failCount = new Int32Array(D + 2);
+  let nodes = 0;
+  let aborted = false;
+  // Beklenen nöbet payı (uygun gün sayısına orantılı)
+  const avDays = new Float64Array(P);
+  let totAv = 0;
+  let totDem = 0;
+  for (let d = 1; d <= D; d++) totDem += m.nDem[d];
+  for (const p of m.nobetIdx) {
+    if (m.fixedCount[p] >= 0) {
+      totDem -= m.fixedCount[p];
+      continue;
+    }
+    for (let d = 1; d <= D; d++) if (m.nAllowed[p * S + d + 1]) avDays[p]++;
+    totAv += avDays[p];
+  }
+  const share = new Float64Array(P);
+  for (const p of m.nobetIdx) share[p] = m.fixedCount[p] >= 0 ? m.fixedCount[p] : totAv > 0 ? (Math.max(0, totDem) * avDays[p]) / totAv : 0;
+  // locksFrom[p*S+d]: d..D arasındaki NÖBET kilidi sayısı; allowFrom: d..D arasında nöbete uygun gün sayısı
+  const locksFrom = new Int32Array(P * S + 2);
+  const allowFrom = new Int32Array(P * S + 2);
+  for (let p = 0; p < P; p++) {
+    for (let d = D; d >= 1; d--) {
+      const i = p * S + d + 1;
+      locksFrom[i] = locksFrom[i + 1] + (m.lock[i] === L_N ? 1 : 0);
+      allowFrom[i] = allowFrom[i + 1] + (m.nAllowed[i] && (m.lock[i] === 0 || m.lock[i] === L_N) ? 1 : 0);
+    }
+  }
+  const fixedOK = (d: number): boolean => {
+    // d gününe kadar (d dahil) seçimler yapıldı: kalan günlerde istenen sayıya ulaşılabilir mi?
+    for (const p of m.nobetIdx) {
+      const fc = m.fixedCount[p];
+      if (fc < 0) continue;
+      const need = fc - cnt[p];
+      if (need < 0) return false;
+      if (d >= D) {
+        if (need !== 0) return false;
+      } else if (need > allowFrom[p * S + d + 2]) return false;
+    }
+    return true;
+  };
+  const cnt = new Float64Array(P);
+  const noise = new Float64Array(P);
+
+  const lockAt = (p: number, d: number) => (d >= 1 && d <= D ? m.lock[p * S + d + 1] : 0);
+  const isN = (p: number, d: number) => a[p * S + d + 1] === NB;
+
+  const candN = (p: number, d: number): boolean => {
+    const i = p * S + d + 1;
+    if (!m.nAllowed[i]) return false;
+    const lk = m.lock[i];
+    if (lk && lk !== L_N) return false;
+    if (a[i - 1] === NB) return false;
+    if (hardGA && a[i - 2] === NB) return false;
+    const nx = lockAt(p, d + 1);
+    if (nx === L_N || nx === L_M) return false;
+    if (hardGA && lockAt(p, d + 2) === L_N) return false;
+    const fc = m.fixedCount[p];
+    if (fc >= 0 && lk !== L_N && cnt[p] + locksFrom[i] >= fc) return false;
+    return true;
+  };
+  const canWork = (p: number, d: number) => {
+    const i = p * S + d + 1;
+    return m.avail[i] === 1 && m.lock[i] !== L_B;
+  };
+
+  /** d gününün seçimi yapılmışken d ve sonrası için ileri bakış */
+  const lookahead = (d: number): boolean => {
+    // d günü mesai kapasitesi
+    let mAv = 0;
+    for (let p = 0; p < P; p++) {
+      if (canWork(p, d) && !isN(p, d) && !isN(p, d - 1)) mAv++;
+    }
+    if (mAv < m.mDem[d]) return false;
+    if (d + 1 > D) return true;
+    const d1 = d + 1;
+    let e1 = 0;
+    let w1 = 0;
+    const inE1 = new Uint8Array(P);
+    for (let p = 0; p < P; p++) {
+      if (lockAt(p, d1) === L_N && !candN(p, d1)) return false;
+      if (candN(p, d1)) {
+        e1++;
+        inE1[p] = 1;
+      }
+      if (canWork(p, d1) && !isN(p, d)) w1++;
+    }
+    if (e1 < m.nDem[d1] || w1 < m.nDem[d1] + m.mDem[d1]) return false;
+    if (d + 2 > D) return true;
+    const d2 = d + 2;
+    let u = e1;
+    for (let p = 0; p < P; p++) {
+      if (inE1[p]) continue;
+      const i = p * S + d2 + 1;
+      if (m.nAllowed[i] && (m.lock[i] === 0 || m.lock[i] === L_N) && !(hardGA && isN(p, d))) u++;
+    }
+    return u >= m.nDem[d1] + m.nDem[d2];
+  };
+
+  const dfs = (d: number): boolean => {
+    if (d > D) return true;
+    if (++nodes > nodeLimit) {
+      aborted = true;
+      return false;
+    }
+    const need = m.nDem[d];
+    const req: number[] = [];
+    const opt: number[] = [];
+    for (let p = 0; p < P; p++) {
+      const c = candN(p, d);
+      if (lockAt(p, d) === L_N) {
+        if (!c) {
+          failCount[d]++;
+          return false;
+        }
+        req.push(p);
+      } else if (c) opt.push(p);
+    }
+    const k = need - req.length;
+    if (k < 0 || opt.length < k) {
+      failCount[d]++;
+      return false;
+    }
+    const frac = d / D;
+    for (const p of opt) noise[p] = rng() * 0.9;
+    opt.sort((x, y) => cnt[x] - share[x] * frac + noise[x] - (cnt[y] - share[y] * frac + noise[y]));
+    for (const p of req) {
+      a[p * S + d + 1] = NB;
+      cnt[p]++;
+    }
+    let tried = 0;
+    const chosen: number[] = [];
+    const MAX_TRY = 24;
+    const rec = (start: number): boolean => {
+      if (aborted) return false;
+      if (chosen.length === k) {
+        tried++;
+        if (lookahead(d) && fixedOK(d) && dfs(d + 1)) return true;
+        return false;
+      }
+      for (let j = start; j <= opt.length - (k - chosen.length); j++) {
+        if (tried >= MAX_TRY || aborted) return false;
+        const p = opt[j];
+        chosen.push(p);
+        a[p * S + d + 1] = NB;
+        cnt[p]++;
+        if (rec(j + 1)) return true;
+        chosen.pop();
+        a[p * S + d + 1] = 0;
+        cnt[p]--;
+      }
+      return false;
+    };
+    if (rec(0)) return true;
+    for (const p of req) {
+      a[p * S + d + 1] = 0;
+      cnt[p]--;
+    }
+    failCount[d]++;
+    return false;
+  };
+
+  const ok = dfs(1);
+  return { a: ok ? a : null, failCount, aborted };
+}
+
+/**
+ * İkinci kurucu strateji: nöbet katmanı için "min-conflicts" onarımı (tabu + gürültü).
+ * Her gün tam ihtiyaç kadar uygun kişi yazılır; ihlaller (nöbet ertesi nöbet, gün aşırı,
+ * ertesi gün kilidi, istenen nöbet sayısı sapması, dinlenme yüzünden mesai kapasitesi açığı)
+ * sıfırlanana kadar bir gündeki nöbetçi başka bir uygun kişiyle değiştirilir.
+ */
+function repairNobet(m: Model, hardGA: boolean, rng: () => number, maxSteps: number): Int8Array | null {
+  const { P, D, S } = m;
+  const a = initialArray(m);
+  const lockAt = (p: number, d: number) => (d >= 1 && d <= D ? m.lock[p * S + d + 1] : 0);
+  const req: number[][] = [[]];
+  const cand: number[][] = [[]];
+  const cnt = new Int32Array(P);
+  for (let d = 1; d <= D; d++) {
+    const r: number[] = [];
+    const c: number[] = [];
+    for (let p = 0; p < P; p++) {
+      const i = p * S + d + 1;
+      if (m.lock[i] === L_N) r.push(p);
+      else if (m.nAllowed[i] && m.lock[i] === 0) c.push(p);
+    }
+    req.push(r);
+    cand.push(c);
+    if (r.length > m.nDem[d] || r.length + c.length < m.nDem[d]) return null;
+  }
+  // başlangıç: dengeli doldurma (en az nöbetli / istenen sayıya en uzak olan önce)
+  const want = (p: number) => (m.fixedCount[p] >= 0 ? m.fixedCount[p] : 99);
+  for (let d = 1; d <= D; d++) {
+    for (const p of req[d]) {
+      a[p * S + d + 1] = NB;
+      cnt[p]++;
+    }
+    const pool = cand[d].slice();
+    for (let k = req[d].length; k < m.nDem[d]; k++) {
+      let best = -1;
+      let bv = Infinity;
+      for (let j = 0; j < pool.length; j++) {
+        const p = pool[j];
+        if (a[p * S + d + 1] === NB) continue;
+        const i = p * S + d + 1;
+        let v = cnt[p] - (want(p) - cnt[p] > 0 && want(p) < 99 ? 5 : 0) + rng() * 0.5;
+        if (a[i - 1] === NB) v += 10;
+        if (a[i - 2] === NB) v += hardGA ? 10 : 1;
+        if (cnt[p] >= want(p)) v += 20;
+        if (v < bv) {
+          bv = v;
+          best = p;
+        }
+      }
+      a[best * S + d + 1] = NB;
+      cnt[best]++;
+    }
+  }
+  const personConf = (p: number): number => {
+    const base = p * S + 1;
+    let c = 0;
+    let n = 0;
+    for (let d = 1; d <= D; d++) {
+      if (a[base + d] !== NB) continue;
+      n++;
+      if (a[base + d - 1] === NB) c++; // önceki gün nöbet (önceki ay dahil)
+      if (hardGA && a[base + d - 2] === NB) c++;
+      const nx = lockAt(p, d + 1);
+      if (nx === L_N || nx === L_M) c++;
+    }
+    if (m.fixedCount[p] >= 0) c += Math.abs(n - m.fixedCount[p]);
+    return c;
+  };
+  const dayConf = (d: number): number => {
+    if (d < 1 || d > D) return 0;
+    let av = 0;
+    for (let p = 0; p < P; p++) {
+      const i = p * S + d + 1;
+      if (m.avail[i] && m.lock[i] !== L_B && a[i] !== NB && a[i - 1] !== NB) av++;
+    }
+    return Math.max(0, m.mDem[d] - av);
+  };
+  const pc = new Int32Array(P);
+  let total = 0;
+  for (let p = 0; p < P; p++) total += pc[p] = personConf(p);
+  const dc = new Int32Array(D + 2);
+  for (let d = 1; d <= D; d++) total += dc[d] = dayConf(d);
+  const tabu = new Int32Array(P * S);
+  const isN = (p: number, d: number) => a[p * S + d + 1] === NB;
+  const tenure = 6 + Math.floor(P / 2);
+
+  /** gün e'de x yerine y: delta'yı hesapla, uygula (kalıcı) */
+  const swapDelta = (e: number, x: number, y: number): number => {
+    a[x * S + e + 1] = 0;
+    a[y * S + e + 1] = NB;
+    cnt[x]--;
+    cnt[y]++;
+    const nx = personConf(x);
+    const ny = personConf(y);
+    const n0 = dayConf(e);
+    const n1 = dayConf(e + 1);
+    return nx - pc[x] + ny - pc[y] + n0 - dc[e] + n1 - dc[e + 1];
+  };
+  const undoSwap = (e: number, x: number, y: number) => {
+    a[x * S + e + 1] = NB;
+    a[y * S + e + 1] = 0;
+    cnt[x]++;
+    cnt[y]--;
+  };
+  const commit = (e: number, x: number, y: number) => {
+    total -= pc[x] + pc[y] + dc[e] + (e + 1 <= D ? dc[e + 1] : 0);
+    pc[x] = personConf(x);
+    pc[y] = personConf(y);
+    dc[e] = dayConf(e);
+    if (e + 1 <= D) dc[e + 1] = dayConf(e + 1);
+    total += pc[x] + pc[y] + dc[e] + (e + 1 <= D ? dc[e + 1] : 0);
+  };
+  /** gün e'de x'i (nöbetçi, kilitsiz) en iyi y ile değiştir */
+  const bestReplace = (e: number, x: number, step: number): boolean => {
+    let best = -1;
+    let bd = Infinity;
+    for (const y of cand[e]) {
+      if (isN(y, e) || y === x) continue;
+      const dlt = swapDelta(e, x, y) + rng() * 0.3;
+      undoSwap(e, x, y);
+      const isTabu = tabu[y * S + e] > step;
+      if (isTabu && dlt >= 0) continue;
+      if (dlt < bd) {
+        bd = dlt;
+        best = y;
+      }
+    }
+    if (best < 0) return false;
+    if (rng() < 0.08) {
+      const opts = cand[e].filter((y) => !isN(y, e));
+      if (opts.length) best = opts[Math.floor(rng() * opts.length)];
+    }
+    swapDelta(e, x, best);
+    commit(e, x, best);
+    tabu[x * S + e] = step + tenure;
+    return true;
+  };
+  /** gün e'de y'yi içeri al, en iyi x'i çıkar */
+  const bestEject = (e: number, y: number, step: number): boolean => {
+    let best = -1;
+    let bd = Infinity;
+    for (let x = 0; x < P; x++) {
+      if (!isN(x, e) || m.lock[x * S + e + 1] === L_N) continue;
+      const dlt = swapDelta(e, x, y) + rng() * 0.3;
+      undoSwap(e, x, y);
+      if (dlt < bd) {
+        bd = dlt;
+        best = x;
+      }
+    }
+    if (best < 0) return false;
+    swapDelta(e, best, y);
+    commit(e, best, y);
+    tabu[best * S + e] = step + tenure;
+    return true;
+  };
+
+  const confl: number[] = [];
+  for (let step = 0; step < maxSteps; step++) {
+    if (total === 0) return a;
+    // ihlalli bir öğe seç
+    confl.length = 0;
+    for (let p = 0; p < P; p++) if (pc[p] > 0) confl.push(p);
+    const dayList: number[] = [];
+    for (let d = 1; d <= D; d++) if (dc[d] > 0) dayList.push(d);
+    const pickDay = dayList.length && (!confl.length || rng() < 0.5);
+    if (pickDay) {
+      const d = dayList[Math.floor(rng() * dayList.length)];
+      // d günü veya d-1 nöbetçilerinden birini değiştir
+      const opts: [number, number][] = [];
+      for (const e of [d, d - 1]) {
+        if (e < 1) continue;
+        for (let x = 0; x < P; x++) if (isN(x, e) && m.lock[x * S + e + 1] !== L_N) opts.push([e, x]);
+      }
+      if (!opts.length) continue;
+      const [e, x] = opts[Math.floor(rng() * opts.length)];
+      bestReplace(e, x, step);
+      continue;
+    }
+    const p = confl[Math.floor(rng() * confl.length)];
+    const fc = m.fixedCount[p];
+    if (fc >= 0 && cnt[p] < fc && rng() < 0.5) {
+      const days = cand.map((c, e) => (e > 0 && c.includes(p) && !isN(p, e) ? e : 0)).filter((e) => e > 0);
+      if (days.length) bestEject(days[Math.floor(rng() * days.length)], p, step);
+      continue;
+    }
+    // p'nin ihlalli nöbetlerinden birini başkasına ver
+    const bad: number[] = [];
+    const base = p * S + 1;
+    for (let d = 1; d <= D; d++) {
+      if (a[base + d] !== NB || m.lock[base + d] === L_N) continue;
+      const nx = lockAt(p, d + 1);
+      if (
+        a[base + d - 1] === NB || a[base + d + 1] === NB || (hardGA && (a[base + d - 2] === NB || a[base + d + 2] === NB)) ||
+        nx === L_N || nx === L_M || (fc >= 0 && cnt[p] > fc)
+      ) bad.push(d);
+    }
+    if (!bad.length) {
+      // ihlal yalnızca komşu kilitli nöbetten kaynaklanıyor olabilir: rastgele bir nöbetini taşı
+      const mine: number[] = [];
+      for (let d = 1; d <= D; d++) if (a[base + d] === NB && m.lock[base + d] !== L_N) mine.push(d);
+      if (mine.length) bestReplace(mine[Math.floor(rng() * mine.length)], p, step);
+      continue;
+    }
+    bestReplace(bad[Math.floor(rng() * bad.length)], p, step);
+  }
+  return total === 0 ? a : null;
+}
+
+/** Nöbetler yerleştikten sonra mesai: kilitliler + en düşük net saatliler; 'min' modda dengeleyici ek mesai. */
+function fillMesai(m: Model, a: Int8Array, rng: () => number): boolean {
+  const { P, D, S } = m;
+  const net = new Float64Array(P);
+  for (let p = 0; p < P; p++) {
+    net[p] = m.baseNet[p];
+    for (let d = 1; d <= D; d++) if (a[p * S + d + 1] === NB) net[p] += m.cN[d];
+  }
+  const order: number[] = [];
+  for (let d = 1; d <= D; d++) order.push(d);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const canM = (p: number, d: number) => {
+    const i = p * S + d + 1;
+    return m.avail[i] === 1 && a[i] === 0 && a[i - 1] !== NB && m.lock[i] !== L_B && m.lock[i] !== L_N;
+  };
+  for (const d of order) {
+    let c = 0;
+    for (let p = 0; p < P; p++) {
+      const i = p * S + d + 1;
+      if (m.lock[i] === L_M) {
+        if (!canM(p, d)) return false;
+        a[i] = MS;
+        net[p] += m.cM[d];
+        c++;
+      }
+    }
+    const cands: number[] = [];
+    for (let p = 0; p < P; p++) if (canM(p, d)) cands.push(p);
+    cands.sort((x, y) => net[x] - net[y] || x - y);
+    for (const p of cands) {
+      if (c >= m.mDem[d]) break;
+      a[p * S + d + 1] = MS;
+      net[p] += m.cM[d];
+      c++;
+    }
+    if (c < m.mDem[d]) return false;
+  }
+  // 'min' modu: en düşük net saatliye ek mesai (aralığı daraltıyorsa)
+  for (let guard = 0; guard < P * D; guard++) {
+    let lo = 0;
+    let hi = 0;
+    for (let p = 1; p < P; p++) {
+      if (net[p] < net[lo]) lo = p;
+      if (net[p] > net[hi]) hi = p;
+    }
+    let best = -1;
+    for (let d = 1; d <= D; d++) {
+      if (!m.extraOK[d] || !canM(lo, d)) continue;
+      if (net[lo] + m.cM[d] > net[hi]) continue;
+      best = d;
+      if (rng() < 0.3) break;
+    }
+    if (best < 0) break;
+    a[lo * S + best + 1] = MS;
+    net[lo] += m.cM[best];
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Amaç ve yerel arama
+// ---------------------------------------------------------------------------
+
+const TL = 25;
+/**
+ * Amaç demeti (küçük daha iyi), sözlük sıralı. GÜNCEL indeksler (computeTuple):
+ *  0 uzun boşluk aşımı Σ max(0, uzunluk − maxGap)² (her iki modda en üst; 'hard'da sonuç 0 olmalı;
+ *    kare: uzun boşluklar da kendi aralarında eşitlenir)
+ *  1-4 net fazla mesai eşitliği, 5-6 nöbet sayısı eşitliği, 7-10 hafta sonu / tatil nöbet eşitliği
+ * 11 gün aşırı sayısı (yalnız 'soft'/onaylı modda > 0)
+ * 12 en uzun boşlukların en büyüğü  13 en uzun boşluk aralığı (kişiler arası)  14 Σ boşluk²
+ * 15-19 mesai sayısı / boş gün eşitliği, 20 nöbet–boş–mesai, 21-22 hafta sonu/tatil kare sapma,
+ * 23 yayılım, 24 ek mesai (aşağıdaki eski açıklamadaki T3..T7; indeksler kaydırılmıştır).
+ *
+ * Eski açıklama (indeksler kaydırılmadan önceki sıra):
+ *  T1 (net fazla mesai eşitliği):
+ *  0 tüm personel net aralığı (dk)
+ *  1 nöbet tutabilenler arasında net aralığı   2 nöbet tutabilenler net kare sapma
+ *  3 tüm personel net kare sapma (P·Σx²−(Σx)²)
+ *    (Herkes nöbet tutabiliyorsa 1 = 0 ve 2 = 3 olur → davranış tek anahtarlı T1 ile aynıdır.
+ *     Yalnız-mesai personel genel aralığı yapısal olarak sabitlediğinde, 1-2 nöbetçi grubunu kendi
+ *     içinde eşitler; ör. 'min' modda düşük kalanlara ek mesai yazılır.)
+ *  4 T2 nöbet sayısı aralığı    5 T2 kare sapma           (yalnız nöbet tutabilenler)
+ *  6 T3 mesai sayısı aralığı    7 T3 kare sapma
+ *  8 T4 boş gün aralığı         9 T4 kare sapma          10 boş hafta sonu kare sapma
+ * 11 T5 gün aşırı (nöbet–boş–nöbet) sayısı ('hard' modda daima 0)
+ * 12 T5 nöbet–boş–mesai sayısı (serbest ama istenmez)
+ * 13 T6 hafta sonu nöbet kare sapma  14 tatil görevi kare sapma  15 nöbet yayılım cezası
+ * 16 T7 toplam ek mesai
+ */
+function lexLess(x: Float64Array, y: Float64Array): boolean {
+  for (let k = 0; k < TL; k++) {
+    const dx = x[k] - y[k];
+    if (dx < -1e-7) return true;
+    if (dx > 1e-7) return false;
+  }
+  return false;
+}
+function lexCmp(x: Float64Array, y: Float64Array): number {
+  for (let k = 0; k < TL; k++) {
+    const dx = x[k] - y[k];
+    if (dx < -1e-7) return -1;
+    if (dx > 1e-7) return 1;
+  }
+  return 0;
+}
+
+class Engine {
+  m: Model;
+  hardGA: boolean;
+  a: Int8Array;
+  nCnt: Int32Array;
+  mCnt: Int32Array;
+  extras = 0;
+  net: Float64Array;
+  nb: Int32Array;
+  ms: Int32Array;
+  free: Int32Array;
+  freeWE: Int32Array;
+  ga: Int32Array;
+  rtm: Int32Array;
+  weN: Int32Array;
+  hol: Int32Array;
+  holN: Int32Array;
+  spread: Float64Array;
+  /** boşluk: aşım, en uzun, kareler toplamı */
+  gEx: Int32Array;
+  gMax: Int32Array;
+  gSq: Int32Array;
+  tuple = new Float64Array(TL);
+  energy = 0;
+  // değişiklik günlüğü
+  chP: number[] = [];
+  chD: number[] = [];
+  chOld: number[] = [];
+  // kişi geri alma
+  savedP: number[] = [];
+  savedVals: number[][] = [];
+  touched: Uint8Array;
+  P: number;
+  D: number;
+  S: number;
+  P2: number;
+  NP2: number;
+
+  useRtm: boolean;
+
+  constructor(m: Model, a: Int8Array, hardGA: boolean, useRtm = true) {
+    this.m = m;
+    this.useRtm = useRtm;
+    this.hardGA = hardGA;
+    this.a = a;
+    this.P = m.P;
+    this.D = m.D;
+    this.S = m.S;
+    this.P2 = Math.max(1, m.P * m.P);
+    this.NP2 = Math.max(1, m.eqIdx.length * m.eqIdx.length);
+    const P = m.P;
+    this.nCnt = new Int32Array(m.D + 3);
+    this.mCnt = new Int32Array(m.D + 3);
+    this.net = new Float64Array(P);
+    this.nb = new Int32Array(P);
+    this.ms = new Int32Array(P);
+    this.free = new Int32Array(P);
+    this.freeWE = new Int32Array(P);
+    this.ga = new Int32Array(P);
+    this.rtm = new Int32Array(P);
+    this.weN = new Int32Array(P);
+    this.hol = new Int32Array(P);
+    this.holN = new Int32Array(P);
+    this.spread = new Float64Array(P);
+    this.gEx = new Int32Array(P);
+    this.gMax = new Int32Array(P);
+    this.gSq = new Int32Array(P);
+    this.touched = new Uint8Array(P);
+    this.recomputeAll();
+  }
+
+  recomputeAll() {
+    const { P, D, S, m, a } = this;
+    this.nCnt.fill(0);
+    this.mCnt.fill(0);
+    for (let d = 1; d <= D; d++) {
+      for (let p = 0; p < P; p++) {
+        const s = a[p * S + d + 1];
+        if (s === NB) this.nCnt[d]++;
+        else if (s === MS) this.mCnt[d]++;
+      }
+    }
+    this.extras = 0;
+    for (let d = 1; d <= D; d++) this.extras += Math.max(0, this.mCnt[d] - m.mDem[d]);
+    for (let p = 0; p < P; p++) this.recomputePerson(p);
+    this.computeTuple();
+  }
+
+  recomputePerson(p: number) {
+    const { D, S, m, a } = this;
+    const base = p * S + 1;
+    let net = m.baseNet[p];
+    let nb = 0;
+    let ms = 0;
+    let free = 0;
+    let fwe = 0;
+    let ga = 0;
+    let rtm = 0;
+    let weN = 0;
+    let hol = 0;
+    let holN = 0;
+    let last = -1;
+    let first = -1;
+    let sumG = 0;
+    let sumG2 = 0;
+    for (let d = 1; d <= D; d++) {
+      const i = base + d;
+      const s = a[i];
+      if (s === NB) {
+        nb++;
+        net += m.cN[d];
+        if (m.weekend[d]) weN++;
+        if (m.holidayKind[d]) {
+          hol++;
+          holN++;
+        }
+        if (a[i - 2] === NB) ga++;
+        if (last >= 0) {
+          const g = d - last;
+          sumG += g;
+          sumG2 += g * g;
+        } else first = d;
+        last = d;
+      } else if (s === MS) {
+        ms++;
+        net += m.cM[d];
+        if (m.holidayKind[d]) hol++;
+        if (a[i - 2] === NB) rtm++;
+      } else if (!m.izin[i]) {
+        free++;
+        if (m.weekend[d]) fwe++;
+      }
+    }
+    this.net[p] = net;
+    this.nb[p] = nb;
+    this.ms[p] = ms;
+    this.free[p] = free;
+    this.freeWE[p] = fwe;
+    this.ga[p] = ga;
+    this.rtm[p] = rtm;
+    this.weN[p] = weN;
+    this.hol[p] = hol;
+    this.holN[p] = holN;
+    // yayılım: ardışık nöbet aralıklarının ideal aralıktan (D/nb) kare sapması
+    if (nb >= 2) {
+      const ideal = D / nb;
+      const k = nb - 1;
+      // Σ(g-ideal)² = Σg² − 2·ideal·Σg + k·ideal²
+      this.spread[p] = sumG2 - 2 * ideal * sumG + k * ideal * ideal;
+      void first;
+    } else this.spread[p] = 0;
+    // boşluklar (gaps.ts ile aynı tanım)
+    let gEx = 0;
+    let gMax = 0;
+    let gSq = 0;
+    const mg = m.maxGap;
+    if (mg > 0) {
+      let len = m.gCarry[p];
+      let inM = 0;
+      for (let d = 1; d <= D; d++) {
+        const i = base + d;
+        const s = a[i];
+        let close = false;
+        if (s === NB || s === MS) close = true;
+        else {
+          const c = m.gcls[i];
+          if (c === G_SKIP) continue;
+          if (c === G_BREAK) close = true;
+          else {
+            len++;
+            inM++;
+          }
+        }
+        if (close) {
+          if (inM > 0) {
+            if (len > gMax) gMax = len;
+            gSq += len * len;
+            if (len > mg) gEx += (len - mg) * (len - mg);
+          }
+          len = 0;
+          inM = 0;
+        }
+      }
+      if (inM > 0) {
+        if (len > gMax) gMax = len;
+        gSq += len * len;
+        if (len > mg) gEx += (len - mg) * (len - mg);
+      }
+    }
+    this.gEx[p] = gEx;
+    this.gMax[p] = gMax;
+    this.gSq[p] = gSq;
+  }
+
+  computeTuple() {
+    const { P, m } = this;
+    const t = this.tuple;
+    let nMin = Infinity, nMax = -Infinity, nS = 0, nS2 = 0;
+    let mMin = Infinity, mMax = -Infinity, mS = 0, mS2 = 0;
+    let fMin = Infinity, fMax = -Infinity, fS = 0, fS2 = 0;
+    let wS = 0, wS2 = 0, hS = 0, hS2 = 0, gaT = 0, rtmT = 0, spr = 0;
+    for (let p = 0; p < P; p++) {
+      const x = this.net[p];
+      if (x < nMin) nMin = x;
+      if (x > nMax) nMax = x;
+      nS += x;
+      nS2 += x * x;
+      const y = this.ms[p];
+      if (y < mMin) mMin = y;
+      if (y > mMax) mMax = y;
+      mS += y;
+      mS2 += y * y;
+      const f = this.free[p];
+      if (f < fMin) fMin = f;
+      if (f > fMax) fMax = f;
+      fS += f;
+      fS2 += f * f;
+      const w = this.freeWE[p];
+      wS += w;
+      wS2 += w * w;
+      const h = this.hol[p];
+      hS += h;
+      hS2 += h * h;
+      gaT += this.ga[p];
+      rtmT += this.rtm[p];
+    }
+    let bMin = Infinity, bMax = -Infinity, bS = 0, bS2 = 0, eS = 0, eS2 = 0;
+    let gMin = Infinity, gMax = -Infinity, gS = 0, gS2 = 0;
+    let wkMin = Infinity, wkMax = -Infinity, hnMin = Infinity, hnMax = -Infinity, hnS = 0, hnS2 = 0;
+    // eşitlik grubu: nöbet tutabilen ve kişiye özel nöbet sayısı istenmemiş olanlar
+    const NI = m.eqIdx;
+    for (let j = 0; j < NI.length; j++) {
+      const p = NI[j];
+      const x = this.net[p];
+      if (x < gMin) gMin = x;
+      if (x > gMax) gMax = x;
+      gS += x;
+      gS2 += x * x;
+      const b = this.nb[p];
+      if (b < bMin) bMin = b;
+      if (b > bMax) bMax = b;
+      bS += b;
+      bS2 += b * b;
+      const e = this.weN[p];
+      if (e < wkMin) wkMin = e;
+      if (e > wkMax) wkMax = e;
+      eS += e;
+      eS2 += e * e;
+      const h = this.holN[p];
+      if (h < hnMin) hnMin = h;
+      if (h > hnMax) hnMax = h;
+      hnS += h;
+      hnS2 += h * h;
+    }
+    for (const p of m.nobetIdx) spr += this.spread[p];
+    const NP = NI.length;
+    const eqW = m.equalizeWeekend && NP > 0;
+    const eqH = m.equalizeHoliday && NP > 0;
+    // boşluklar
+    let xT = 0, xgMax = 0, xgMin = Infinity, xgSq = 0;
+    if (m.maxGap > 0) {
+      for (let p = 0; p < P; p++) {
+        xT += this.gEx[p];
+        const g = this.gMax[p];
+        if (g > xgMax) xgMax = g;
+        if (g < xgMin) xgMin = g;
+        xgSq += this.gSq[p];
+      }
+    }
+    if (xgMin === Infinity) xgMin = 0;
+    t[0] = xT;
+    t[1] = P ? nMax - nMin : 0;
+    t[2] = NP ? gMax - gMin : 0;
+    t[3] = NP * gS2 - gS * gS;
+    t[4] = P * nS2 - nS * nS;
+    t[5] = NP ? bMax - bMin : 0;
+    t[6] = NP * bS2 - bS * bS;
+    // T2b (isteğe bağlı): hafta sonu / resmî tatil nöbet sayısı eşitliği
+    t[7] = eqW ? wkMax - wkMin : 0;
+    t[8] = eqW ? NP * eS2 - eS * eS : 0;
+    t[9] = eqH ? hnMax - hnMin : 0;
+    t[10] = eqH ? NP * hnS2 - hnS * hnS : 0;
+    // gün aşırı ('soft'/onaylı modda; 'hard'da daima 0) — boşluk eşitliği onu artırmasın diye önce
+    t[11] = gaT;
+    // Boşluk eşitliği: en uzun boşluk, kişiler arası en uzun boşluk aralığı, Σ boşluk²
+    t[12] = xgMax;
+    t[13] = xgMax - xgMin;
+    t[14] = xgSq;
+    t[15] = P ? mMax - mMin : 0;
+    t[16] = P * mS2 - mS * mS;
+    t[17] = P ? fMax - fMin : 0;
+    t[18] = P * fS2 - fS * fS;
+    t[19] = P * wS2 - wS * wS;
+    t[20] = this.useRtm ? rtmT : 0;
+    t[21] = NP * eS2 - eS * eS;
+    t[22] = P * hS2 - hS * hS;
+    t[23] = Math.round(spr * 1000) / 1000;
+    t[24] = this.extras;
+    // Skaler enerji (tavlama için): kademeler büyük ağırlıklarla; saat cinsinden
+    const P2 = this.P2;
+    const NP2 = this.NP2;
+    // T1: eşitlik grubu herkesi kapsıyorsa eski tek anahtarlı biçim (aralık + genel varyans) aynen korunur
+    const t1 =
+      NP === P
+        ? 1000 * (t[1] / 60) + 40 * (t[4] / (P2 * 3600))
+        : 1000 * (t[1] / 60) + 600 * (t[2] / 60) + 40 * (t[3] / (NP2 * 3600)) + 4 * (t[4] / (P2 * 3600));
+    this.energy =
+      20000 * t[0] +
+      t1 +
+      400 * t[5] +
+      60 * (t[6] / NP2) +
+      200 * t[7] +
+      30 * (t[8] / NP2) +
+      200 * t[9] +
+      30 * (t[10] / NP2) +
+      80 * t[11] +
+      60 * t[12] +
+      30 * t[13] +
+      (1.5 * t[14]) / Math.max(1, P) +
+      40 * t[15] +
+      8 * (t[16] / P2) +
+      6 * t[17] +
+      1.5 * (t[18] / P2) +
+      1 * (t[19] / P2) +
+      2 * t[20] +
+      0.8 * (t[21] / NP2) +
+      0.5 * (t[22] / P2) +
+      0.05 * t[23] +
+      0.3 * t[24];
+  }
+  // --- değişiklik uygulama ---
+  setCell(p: number, d: number, v: number) {
+    const i = p * this.S + d + 1;
+    const old = this.a[i];
+    if (old === v) return;
+    this.chP.push(p);
+    this.chD.push(d);
+    this.chOld.push(old);
+    this.applyRaw(i, d, old, v);
+  }
+
+  private applyRaw(i: number, d: number, old: number, v: number) {
+    const m = this.m;
+    const before = Math.max(0, this.mCnt[d] - m.mDem[d]);
+    if (old === NB) this.nCnt[d]--;
+    else if (old === MS) this.mCnt[d]--;
+    if (v === NB) this.nCnt[d]++;
+    else if (v === MS) this.mCnt[d]++;
+    this.a[i] = v;
+    this.extras += Math.max(0, this.mCnt[d] - m.mDem[d]) - before;
+  }
+
+  /** değişiklikleri sondan başa geri al */
+  rollback() {
+    for (let k = this.chP.length - 1; k >= 0; k--) {
+      const p = this.chP[k];
+      const d = this.chD[k];
+      const i = p * this.S + d + 1;
+      this.applyRaw(i, d, this.a[i], this.chOld[k]);
+    }
+    this.clearLog();
+  }
+
+  clearLog() {
+    this.chP.length = 0;
+    this.chD.length = 0;
+    this.chOld.length = 0;
+  }
+
+  /** Bekleyen değişiklikler kesin kuralları sağlıyor mu? */
+  feasible(): boolean {
+    const { m, D } = this;
+    for (let k = 0; k < this.chP.length; k++) {
+      const p = this.chP[k];
+      const d = this.chD[k];
+      const lo = Math.max(1, d - 2);
+      const hi = Math.min(D, d + 2);
+      for (let e = lo; e <= hi; e++) if (!validCell(m, this.a, this.hardGA, p, e)) return false;
+      if (!dayCountOK(m, this.nCnt[d], this.mCnt[d], d)) return false;
+      if (m.fixedCount[p] >= 0 && countN(m, this.a, p) !== m.fixedCount[p]) return false;
+    }
+    return true;
+  }
+
+  /** Değişen kişileri yeniden hesapla (eski değerleri sakla), demeti güncelle. */
+  evaluate() {
+    for (let k = 0; k < this.chP.length; k++) {
+      const p = this.chP[k];
+      if (this.touched[p]) continue;
+      this.touched[p] = 1;
+      this.savedP.push(p);
+      this.savedVals.push([
+        this.net[p], this.nb[p], this.ms[p], this.free[p], this.freeWE[p], this.ga[p], this.weN[p], this.hol[p], this.spread[p], this.rtm[p], this.holN[p],
+        this.gEx[p], this.gMax[p], this.gSq[p],
+      ]);
+      this.recomputePerson(p);
+    }
+    this.computeTuple();
+  }
+
+  commitEval() {
+    for (const p of this.savedP) this.touched[p] = 0;
+    this.savedP.length = 0;
+    this.savedVals.length = 0;
+    this.clearLog();
+  }
+
+  revertEval(oldTuple: Float64Array, oldEnergy: number) {
+    for (let j = 0; j < this.savedP.length; j++) {
+      const p = this.savedP[j];
+      const v = this.savedVals[j];
+      this.net[p] = v[0];
+      this.nb[p] = v[1];
+      this.ms[p] = v[2];
+      this.free[p] = v[3];
+      this.freeWE[p] = v[4];
+      this.ga[p] = v[5];
+      this.weN[p] = v[6];
+      this.hol[p] = v[7];
+      this.spread[p] = v[8];
+      this.rtm[p] = v[9];
+      this.holN[p] = v[10];
+      this.gEx[p] = v[11];
+      this.gMax[p] = v[12];
+      this.gSq[p] = v[13];
+      this.touched[p] = 0;
+    }
+    this.savedP.length = 0;
+    this.savedVals.length = 0;
+    this.tuple.set(oldTuple);
+    this.energy = oldEnergy;
+    this.rollback();
+  }
+
+  get(p: number, d: number) {
+    return this.a[p * this.S + d + 1];
+  }
+}
+
+// --- hamle üreticileri (değişiklikleri günlüğe yazar; uygulanabilirlik ayrıca denetlenir) ---
+
+type Rng = () => number;
+const ri = (rng: Rng, n: number) => Math.floor(rng() * n);
+
+/** A ile B'nin d günündeki durumlarını değiştir */
+function mvDaySwap(E: Engine, rng: Rng): boolean {
+  const d = 1 + ri(rng, E.D);
+  const A = ri(rng, E.P);
+  let B = ri(rng, E.P - 1);
+  if (B >= A) B++;
+  const sa = E.get(A, d);
+  const sb = E.get(B, d);
+  if (sa === sb) return false;
+  E.setCell(A, d, sb);
+  E.setCell(B, d, sa);
+  return true;
+}
+
+/** ek mesai ekle/çıkar ('min' modunda hafta içi) */
+function mvToggle(E: Engine, rng: Rng): boolean {
+  const d = 1 + ri(rng, E.D);
+  if (!E.m.extraOK[d]) return false;
+  const p = ri(rng, E.P);
+  const s = E.get(p, d);
+  if (s === NB) return false;
+  E.setCell(p, d, s === MS ? 0 : MS);
+  return true;
+}
+
+function nobetDays(E: Engine, p: number, out: number[]) {
+  out.length = 0;
+  for (let d = 1; d <= E.D; d++) if (E.get(p, d) === NB) out.push(d);
+}
+const tmpA: number[] = [];
+const tmpB: number[] = [];
+const tmpC: number[] = [];
+
+/** A'nın d1 nöbeti ↔ B'nin d2 nöbeti (sayılar korunur) */
+function mvDoubleSwap(E: Engine, rng: Rng): boolean {
+  const NI = E.m.nobetIdx;
+  if (NI.length < 2) return false;
+  const A = NI[ri(rng, NI.length)];
+  let B = NI[ri(rng, NI.length - 1)];
+  if (B === A) B = NI[NI.length - 1];
+  nobetDays(E, A, tmpA);
+  nobetDays(E, B, tmpB);
+  if (!tmpA.length || !tmpB.length) return false;
+  const d1 = tmpA[ri(rng, tmpA.length)];
+  const d2 = tmpB[ri(rng, tmpB.length)];
+  if (d1 === d2) return false;
+  const b1 = E.get(B, d1);
+  const a2 = E.get(A, d2);
+  if (b1 === NB || a2 === NB) return false;
+  E.setCell(A, d1, b1);
+  E.setCell(B, d1, NB);
+  E.setCell(B, d2, a2);
+  E.setCell(A, d2, NB);
+  return true;
+}
+
+/** A ve B'nin [d, d+k) bloğunu takas et */
+function mvBlockSwap(E: Engine, rng: Rng): boolean {
+  const k = 2 + ri(rng, 3);
+  if (E.D < k) return false;
+  const d = 1 + ri(rng, E.D - k + 1);
+  const A = ri(rng, E.P);
+  let B = ri(rng, E.P - 1);
+  if (B >= A) B++;
+  let diff = false;
+  for (let e = d; e < d + k; e++) if (E.get(A, e) !== E.get(B, e)) diff = true;
+  if (!diff) return false;
+  for (let e = d; e < d + k; e++) {
+    const sa = E.get(A, e);
+    const sb = E.get(B, e);
+    E.setCell(A, e, sb);
+    E.setCell(B, e, sa);
+  }
+  return true;
+}
+
+/** Nöbet devri + mesai dengeleme zinciri: A'nın nöbeti B'ye, B'nin k mesaisi A'ya */
+function mvTransfer(E: Engine, rng: Rng): boolean {
+  const d = 1 + ri(rng, E.D);
+  tmpC.length = 0;
+  for (let p = 0; p < E.P; p++) if (E.get(p, d) === NB) tmpC.push(p);
+  if (!tmpC.length) return false;
+  const A = tmpC[ri(rng, tmpC.length)];
+  const NI = E.m.nobetIdx;
+  const B = NI[ri(rng, NI.length)];
+  if (B === A || E.get(B, d) === NB) return false;
+  const sb = E.get(B, d);
+  E.setCell(A, d, sb);
+  E.setCell(B, d, NB);
+  // B'nin mesailerinden A'nın boş olduğu günler
+  tmpA.length = 0;
+  for (let e = 1; e <= E.D; e++) if (e !== d && E.get(B, e) === MS && E.get(A, e) === 0) tmpA.push(e);
+  const want = Math.max(0, Math.round(E.m.cN[d] / 480) - (sb === MS ? 1 : 0) + ri(rng, 3) - 1);
+  for (let j = 0; j < want && tmpA.length; j++) {
+    const idx = ri(rng, tmpA.length);
+    const e = tmpA[idx];
+    tmpA[idx] = tmpA[tmpA.length - 1];
+    tmpA.pop();
+    E.setCell(B, e, 0);
+    E.setCell(A, e, MS);
+  }
+  return true;
+}
+
+/** Hedefli: en yüksek netli kişiden en düşüğe mesai kaydır / ek mesai ekle-çıkar */
+function mvTargeted(E: Engine, rng: Rng): boolean {
+  const { P } = E;
+  let hi = -1;
+  let lo = -1;
+  let hv = -Infinity;
+  let lv = Infinity;
+  for (let p = 0; p < P; p++) {
+    const x = E.net[p] + rng() * 1e-3;
+    if (x > hv) {
+      hv = x;
+      hi = p;
+    }
+    if (x < lv) {
+      lv = x;
+      lo = p;
+    }
+  }
+  // rastgele olarak uç kişi yerine rastgele kişi
+  if (rng() < 0.35) hi = ri(rng, P);
+  else if (rng() < 0.35) lo = ri(rng, P);
+  if (hi === lo) return false;
+  const r = rng();
+  const D = E.D;
+  tmpA.length = 0;
+  if (r < 0.6) {
+    for (let e = 1; e <= D; e++) if (E.get(hi, e) === MS && E.get(lo, e) === 0) tmpA.push(e);
+    if (!tmpA.length) return false;
+    const e = tmpA[ri(rng, tmpA.length)];
+    E.setCell(hi, e, 0);
+    E.setCell(lo, e, MS);
+    return true;
+  }
+  if (r < 0.8) {
+    for (let e = 1; e <= D; e++) if (E.m.extraOK[e] && E.get(lo, e) === 0) tmpA.push(e);
+    if (!tmpA.length) return false;
+    E.setCell(lo, tmpA[ri(rng, tmpA.length)], MS);
+    return true;
+  }
+  for (let e = 1; e <= D; e++) if (E.get(hi, e) === MS && E.mCnt[e] > E.m.mDem[e]) tmpA.push(e);
+  if (!tmpA.length) return false;
+  E.setCell(hi, tmpA[ri(rng, tmpA.length)], 0);
+  return true;
+}
+
+/** Nöbeti aynı kişinin başka gününe taşı + o günün nöbetçisiyle değiştir (B'nin d2 nöbeti A'ya) — mvDoubleSwap ile aynı ailede; ayrıca
+ *  nöbet + mesai üçlü döngü: A(d1:N) B(d1:M) C(d1:0) → A:M, B:0... */
+function mvTriCycle(E: Engine, rng: Rng): boolean {
+  const d = 1 + ri(rng, E.D);
+  const P = E.P;
+  if (P < 3) return false;
+  const A = ri(rng, P);
+  let B = ri(rng, P);
+  let C = ri(rng, P);
+  if (A === B || B === C || A === C) return false;
+  const sa = E.get(A, d);
+  const sb = E.get(B, d);
+  const sc = E.get(C, d);
+  if (sa === sb && sb === sc) return false;
+  E.setCell(A, d, sb);
+  E.setCell(B, d, sc);
+  E.setCell(C, d, sa);
+  return true;
+}
+
+/**
+ * Nöbet–boş–mesai onarımı: p'nin nöbetten iki gün sonraki mesaisini (e) başka birine (B) devret,
+ * karşılığında p'ye başka bir gün (f) mesai ver (gerekirse o günün bir mesaisini C'den al).
+ * Rastgele dallar: B/C eklenmeyebilir ('min' modda ek mesai ile sayılar korunabildiğinde).
+ */
+function mvFixRTM(E: Engine, rng: Rng): boolean {
+  const { P, D, S } = E;
+  const start = ri(rng, P);
+  for (let k = 0; k < P; k++) {
+    const p = (start + k) % P;
+    if (!E.rtm[p]) continue;
+    tmpA.length = 0;
+    const base = p * S + 1;
+    for (let e = 1; e <= D; e++) if (E.a[base + e] === MS && E.a[base + e - 2] === NB) tmpA.push(e);
+    if (!tmpA.length) continue;
+    const e = tmpA[ri(rng, tmpA.length)];
+    E.setCell(p, e, 0);
+    if (rng() < 0.8) {
+      tmpB.length = 0;
+      for (let q = 0; q < P; q++) if (q !== p && E.get(q, e) === 0) tmpB.push(q);
+      if (tmpB.length) E.setCell(tmpB[ri(rng, tmpB.length)], e, MS);
+    }
+    if (rng() < 0.9) {
+      tmpB.length = 0;
+      for (let f = 1; f <= D; f++) if (f !== e && E.get(p, f) === 0) tmpB.push(f);
+      if (tmpB.length) {
+        const f = tmpB[ri(rng, tmpB.length)];
+        E.setCell(p, f, MS);
+        if (rng() < 0.8) {
+          tmpC.length = 0;
+          for (let q = 0; q < P; q++) if (q !== p && E.get(q, f) === MS) tmpC.push(q);
+          if (tmpC.length) E.setCell(tmpC[ri(rng, tmpC.length)], f, 0);
+        }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Boşluk onarımı: uzun boşluğu olan (yoksa en uzun boşluklu / rastgele) kişinin en uzun boşluğunun
+ * ortasına görev koy. Seçenekler: (a) ek mesai ('min' modunda), (b) o günün mesaisini başka kişiden
+ * al ve karşılığında kişinin başka bir mesaisini ona ver (net saat korunur), (c) o günün nöbetini
+ * al, karşılığında kişinin başka bir nöbetini ver (nöbet sayısı korunur).
+ */
+function mvFixGap(E: Engine, rng: Rng): boolean {
+  const { m, P, D, S } = E;
+  if (m.maxGap <= 0) return false;
+  let p = -1;
+  const start = ri(rng, P);
+  if (rng() < 0.75) {
+    for (let k = 0; k < P; k++) {
+      const q = (start + k) % P;
+      if (E.gEx[q] > 0) {
+        p = q;
+        break;
+      }
+    }
+  }
+  if (p < 0) {
+    if (rng() < 0.5) {
+      let bv = -1;
+      for (let k = 0; k < P; k++) {
+        const q = (start + k) % P;
+        if (E.gMax[q] > bv) {
+          bv = E.gMax[q];
+          p = q;
+        }
+      }
+    } else p = start;
+  }
+  // p'nin en uzun boşluğunun (ay içi) günleri
+  const base = p * S + 1;
+  let bestLen = 0;
+  let bestFrom = 0;
+  let bestTo = 0;
+  let len = m.gCarry[p];
+  let inM = 0;
+  let from = 0;
+  let to = 0;
+  for (let d = 1; d <= D + 1; d++) {
+    let close = d > D;
+    if (!close) {
+      const s = E.a[base + d];
+      if (s === NB || s === MS) close = true;
+      else {
+        const c = m.gcls[base + d];
+        if (c === G_SKIP) continue;
+        if (c === G_BREAK) close = true;
+        else {
+          if (inM === 0) from = d;
+          to = d;
+          len++;
+          inM++;
+        }
+      }
+    }
+    if (close) {
+      if (inM > 0 && (len > bestLen || (len === bestLen && rng() < 0.5))) {
+        bestLen = len;
+        bestFrom = from;
+        bestTo = to;
+      }
+      len = 0;
+      inM = 0;
+    }
+  }
+  if (bestLen < 2) return false;
+  tmpA.length = 0;
+  for (let d = bestFrom; d <= bestTo; d++) {
+    if (E.a[base + d] === 0 && m.gcls[base + d] !== G_SKIP && E.a[base + d - 1] !== NB) tmpA.push(d);
+  }
+  if (!tmpA.length) return false;
+  // ortaya yakın gün
+  const mid = (tmpA.length - 1) / 2;
+  let j = Math.round(mid + (rng() - 0.5) * tmpA.length * 0.7);
+  j = Math.max(0, Math.min(tmpA.length - 1, j));
+  const d = tmpA[j];
+  const r = rng();
+  if (m.extraOK[d] && r < 0.3) {
+    E.setCell(p, d, MS);
+    if (rng() < 0.6) {
+      // p'nin başka bir fazladan mesaisini kaldır (net korunur)
+      tmpB.length = 0;
+      for (let e = 1; e <= D; e++) if (e !== d && E.a[base + e] === MS && E.mCnt[e] > m.mDem[e]) tmpB.push(e);
+      if (tmpB.length) E.setCell(p, tmpB[ri(rng, tmpB.length)], 0);
+    }
+    return true;
+  }
+  const wantN = m.canNobet[p] === 1 && r > 0.75;
+  tmpC.length = 0;
+  for (let q = 0; q < P; q++) {
+    if (q === p) continue;
+    const sq = E.get(q, d);
+    if (wantN ? sq === NB : sq === MS) tmpC.push(q);
+  }
+  if (!tmpC.length) return false;
+  const q = tmpC[ri(rng, tmpC.length)];
+  const sq = E.get(q, d);
+  E.setCell(p, d, sq);
+  E.setCell(q, d, 0);
+  if (sq === MS) {
+    if (rng() < 0.8) {
+      tmpB.length = 0;
+      for (let e = 1; e <= D; e++) if (e !== d && E.a[base + e] === MS && E.get(q, e) === 0) tmpB.push(e);
+      if (tmpB.length) {
+        const e = tmpB[ri(rng, tmpB.length)];
+        E.setCell(p, e, 0);
+        E.setCell(q, e, MS);
+      }
+    }
+  } else {
+    tmpB.length = 0;
+    for (let e = 1; e <= D; e++) if (e !== d && E.a[base + e] === NB && E.get(q, e) !== NB) tmpB.push(e);
+    if (tmpB.length) {
+      const e = tmpB[ri(rng, tmpB.length)];
+      E.setCell(p, e, E.get(q, e));
+      E.setCell(q, e, NB);
+    }
+  }
+  return true;
+}
+
+type Move = (E: Engine, rng: Rng) => boolean;
+
+function pickMove(rng: Rng, minMode: boolean, useRtm: boolean, gapOn = false): Move {
+  if (gapOn && rng() < 0.1) return mvFixGap;
+  const r = rng();
+  if (r < 0.26) return mvDaySwap;
+  if (r < 0.42) return mvDoubleSwap;
+  if (r < 0.54) return mvTransfer;
+  if (r < 0.7) return mvTargeted;
+  if (r < 0.8) return mvBlockSwap;
+  if (r < 0.88) return mvTriCycle;
+  if (r < 0.94) return useRtm ? mvFixRTM : mvTriCycle;
+  return minMode ? mvToggle : mvDaySwap;
+}
+
+// ---------------------------------------------------------------------------
+// Ana fonksiyon
+// ---------------------------------------------------------------------------
+
+const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** Yalnızca testler için: nöbet katmanını tek bir stratejiyle kurmayı dener (sert gün aşırı ayara göre). */
+export function __testNobetLayer(input: SolveInput, strategy: 'dfs' | 'repair', seed = 1): boolean {
+  const staff = input.staff.filter((s) => s.active);
+  const m = buildModel(input, staff);
+  const hardGA = input.settings.gunAsiriMode === 'hard';
+  const a =
+    strategy === 'dfs' ? constructNobet(m, hardGA, mulberry32(seed), 50000).a : repairNobet(m, hardGA, mulberry32(seed), 30000);
+  return !!a && fillMesai(m, a, mulberry32(seed)) && verifyAll(m, a, hardGA);
+}
+
+/** İç seçenekler (testler/karşılaştırma için). */
+export interface SolverOptions {
+  /** false: nöbet–boş–mesai amacını devre dışı bırak (yalnız karşılaştırma için) */
+  restThenMesaiObjective?: boolean;
+}
+
+export function solve(input: SolveInput): Promise<SolveResult> {
+  return solveWithOptions(input, {});
+}
+
+export async function solveWithOptions(input: SolveInput, opts: SolverOptions): Promise<SolveResult> {
+  const t0 = Date.now();
+  const settings = input.settings;
+  const timeMs = Math.max(200, settings.solverTimeMs || 4000);
+  const progress = input.onProgress ?? (() => {});
+  const seed = (input.seed ?? 20240601) >>> 0;
+  const staff = input.staff.filter((s) => s.active);
+  const cal = input.calendar;
+  progress(0, 'Ön kontrol yapılıyor');
+
+  if (!staff.length) {
+    return {
+      ok: false,
+      diagnoses: [{ message: 'Aktif personel yok.', suggestion: 'Personel ekleyin veya mevcut personeli aktif hâle getirin.' }],
+    };
+  }
+
+  const m = buildModel(input, staff);
+  const hardGA = settings.gunAsiriMode === 'hard';
+  const pre = precheck(m, settings.mesaiDemandMode, hardGA);
+  if (pre.fatal.length) return { ok: false, diagnoses: pre.fatal };
+
+  const warnings: string[] = [];
+
+  // --- Kurucu aşama ---
+  progress(0.03, 'Başlangıç çizelgesi oluşturuluyor');
+  await yieldNow();
+  const rng = mulberry32(seed);
+  const tryConstruct = async (ga: boolean, attempts: number) => {
+    const total = new Int32Array(m.D + 2);
+    for (let k = 0; k < attempts; k++) {
+      const r = constructNobet(m, ga, mulberry32(seed + 7919 * (k + 1) + (ga ? 1 : 0)), 4000 + 4000 * k);
+      for (let d = 0; d < total.length; d++) total[d] += r.failCount[d];
+      if (r.a) {
+        const a = r.a;
+        if (fillMesai(m, a, rng)) return { a, total };
+      }
+      // Not: geri izleme gün başına sınırlı sayıda seçenek denediği için başarısızlık bir kanıt DEĞİLDİR.
+      if (Date.now() - t0 > timeMs * 0.2) break;
+      if (k % 2 === 1) await yieldNow();
+    }
+    // İkinci strateji: min-conflicts onarımı, çoklu yeniden başlatma
+    for (let k = 0; k < 40; k++) {
+      const a = repairNobet(m, ga, mulberry32(seed * 31 + 104729 * (k + 1) + (ga ? 7 : 0)), 3000 + 1500 * Math.min(k, 20));
+      if (a && fillMesai(m, a, rng)) return { a, total };
+      await yieldNow();
+      if (k >= 3 && Date.now() - t0 > timeMs * 0.6) break;
+    }
+    return { a: null as Int8Array | null, total };
+  };
+
+  const built = await tryConstruct(hardGA, 6);
+  if (!built.a) {
+    const diags = diagnoseFailure(m, built.total);
+    if (hardGA) {
+      // Yasak olmadan çözüm var mı? Varsa sorunun kaynağı gün aşırı yasağıdır.
+      const soft =
+        constructNobet(m, false, mulberry32(seed ^ 0x5bd1e995), 20000).a ?? repairNobet(m, false, mulberry32(seed ^ 0x2545f491), 20000);
+      if (soft) {
+        let worst = 1;
+        for (let d = 1; d <= m.D; d++) if (built.total[d] > built.total[worst]) worst = d;
+        diags.unshift({
+          day: worst,
+          message: `Gün aşırı nöbet yasağı (nöbet – boş – nöbet) bu personel ve nöbet ihtiyacıyla sağlanamıyor. Yasak olmadan çizelge kurulabiliyor; en çok zorlanan gün: ${fmtDay(cal, worst)}.`,
+          suggestion: GA_SUGGESTION,
+        });
+      }
+    }
+    return { ok: false, diagnoses: diags };
+  }
+
+  // --- Yerel arama ---
+  const E = new Engine(m, built.a, hardGA, opts.restThenMesaiObjective !== false);
+  if (!verifyAll(m, E.a, hardGA)) {
+    return { ok: false, diagnoses: [{ message: 'İç hata: başlangıç çizelgesi kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.' }] };
+  }
+  const minMode = settings.mesaiDemandMode === 'min';
+  const gapOn = m.maxGap > 0;
+  const best ={ a: E.a.slice(), tuple: E.tuple.slice() };
+  const totalIters = Math.max(20000, Math.round(timeMs * ITERS_PER_MS));
+  const wallLimit = t0 + timeMs * 1.5 + 300;
+  const saIters = Math.round(totalIters * 0.8);
+  const restarts = 2;
+  const perRun = Math.floor(saIters / restarts);
+  let lastYield = Date.now();
+  let iterDone = 0;
+  let stopped = false;
+  const oldTuple = new Float64Array(TL);
+
+  const maybeYield = async (stage: string) => {
+    const now = Date.now();
+    if (now - lastYield >= 30) {
+      progress(Math.min(0.97, 0.05 + 0.92 * (iterDone / totalIters)), stage);
+      await yieldNow();
+      lastYield = Date.now();
+      if (lastYield > wallLimit) stopped = true;
+    }
+  };
+
+  for (let run = 0; run < restarts && !stopped; run++) {
+    if (run > 0) {
+      // en iyiden yeniden başla (daha yüksek sıcaklıkla çeşitlendir)
+      E.a.set(best.a);
+      E.recomputeAll();
+    }
+    const T0 = run === 0 ? 3000 : 800;
+    const T1 = 0.2;
+    const stage = 'Fazla mesai eşitleniyor';
+    for (let it = 0; it < perRun; it++) {
+      iterDone++;
+      if ((it & 1023) === 0) {
+        await maybeYield(it < perRun / 2 ? stage : 'Nöbet ve boş gün dağılımı dengeleniyor');
+        if (stopped) break;
+      }
+      const T = T0 * Math.pow(T1 / T0, it / perRun);
+      const mv = pickMove(rng, minMode, E.useRtm, gapOn);
+      if (!mv(E, rng)) {
+        E.rollback();
+        continue;
+      }
+      if (!E.feasible()) {
+        E.rollback();
+        continue;
+      }
+      oldTuple.set(E.tuple);
+      const oldE = E.energy;
+      E.evaluate();
+      const dE = E.energy - oldE;
+      if (dE <= 0 || rng() < Math.exp(-dE / T)) {
+        E.commitEval();
+        if (lexLess(E.tuple, best.tuple)) {
+          best.a.set(E.a);
+          best.tuple.set(E.tuple);
+        }
+      } else E.revertEval(oldTuple, oldE);
+    }
+  }
+
+  // --- Cilalama: sözlük sıralı katı iyileşme + eşit değerde gezinme ---
+  E.a.set(best.a);
+  E.recomputeAll();
+  const polishIters = totalIters - iterDone;
+  for (let it = 0; it < polishIters && !stopped; it++) {
+    iterDone++;
+    if ((it & 1023) === 0) {
+      await maybeYield('Son iyileştirmeler');
+      if (stopped) break;
+    }
+    const mv = pickMove(rng, minMode, E.useRtm, gapOn);
+    if (!mv(E, rng) || !E.feasible()) {
+      E.rollback();
+      continue;
+    }
+    oldTuple.set(E.tuple);
+    const oldE = E.energy;
+    E.evaluate();
+    const c = lexCmp(E.tuple, oldTuple);
+    if (c < 0 || (c === 0 && rng() < 0.5)) {
+      E.commitEval();
+      if (lexLess(E.tuple, best.tuple)) {
+        best.a.set(E.a);
+        best.tuple.set(E.tuple);
+      }
+    } else E.revertEval(oldTuple, oldE);
+  }
+  E.a.set(best.a);
+  E.recomputeAll();
+  await systematicDescent(E, () => Date.now() > wallLimit);
+
+  if (!verifyAll(m, E.a, hardGA)) {
+    return { ok: false, diagnoses: [{ message: 'İç hata: çözüm kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.' }] };
+  }
+
+  // --- Çıktı ---
+  const assign: Assignment = {};
+  for (let p = 0; p < m.P; p++) {
+    const row: Record<number, 'NOBET' | 'MESAI'> = {};
+    for (let d = 1; d <= m.D; d++) {
+      const s = E.get(p, d);
+      if (s === NB) row[d] = 'NOBET';
+      else if (s === MS) row[d] = 'MESAI';
+    }
+    assign[staff[p].id] = row;
+  }
+  const cells = buildCells(cal, staff, assign, m.blocks, input.locks);
+  if (gapOn) {
+    const longGaps = findLongGaps(cal, staff, cells, settings, input.prev, input.nobetOverrides ?? {});
+    if (longGaps.length && m.gapHard) {
+      return {
+        ok: false,
+        reason: 'gap',
+        diagnoses: longGaps.slice(0, 12).map((g) => ({
+          day: g.from,
+          staffId: g.staffId,
+          message: `${g.name}: ${fmtRange(cal, g.from, g.to)} arasında ${g.length} gün üst üste boşluk kalıyor (en fazla ${m.maxGap} gün olmalı).`,
+          suggestion:
+            'Mesai ihtiyacını "en az" moduna alın, izin/istekleri gözden geçirin veya Ayarlar\'da en uzun boşluğu artırın / "yalnızca azalt" yapın.',
+        })),
+      };
+    }
+    for (const g of longGaps) warnings.push(`${g.name}: ${fmtRange(cal, g.from, g.to)} — ${g.length} gün üst üste boşluk.`);
+  }
+  const stats = computeStats(cal, staff, cells, settings, input.prev, input.nobetOverrides ?? {});
+  progress(1, 'Tamamlandı');
+  return { ok: true, cells, stats, warnings, gunAsiriHardApplied: hardGA };
+}
+
+/** Tüm tekli takas / ek mesai / çift nöbet takası komşuluklarında sözlük sıralı katı iyileşme. */
+async function systematicDescent(E: Engine, timeUp: () => boolean) {
+  const { P, D } = E;
+  const oldTuple = new Float64Array(TL);
+  const tryCommit = (): boolean => {
+    if (!E.feasible()) {
+      E.rollback();
+      return false;
+    }
+    oldTuple.set(E.tuple);
+    const oldE = E.energy;
+    E.evaluate();
+    if (lexLess(E.tuple, oldTuple)) {
+      E.commitEval();
+      return true;
+    }
+    E.revertEval(oldTuple, oldE);
+    return false;
+  };
+  for (let pass = 0; pass < 20; pass++) {
+    let improved = false;
+    for (let d = 1; d <= D; d++) {
+      for (let A = 0; A < P; A++) {
+        for (let B = A + 1; B < P; B++) {
+          const sa = E.get(A, d);
+          const sb = E.get(B, d);
+          if (sa === sb) continue;
+          E.setCell(A, d, sb);
+          E.setCell(B, d, sa);
+          if (tryCommit()) improved = true;
+        }
+        if (E.m.extraOK[d]) {
+          const s = E.get(A, d);
+          if (s !== NB) {
+            E.setCell(A, d, s === MS ? 0 : MS);
+            if (tryCommit()) improved = true;
+          }
+        }
+      }
+    }
+    const NI = E.m.nobetIdx;
+    for (let x = 0; x < NI.length; x++) {
+      for (let y = 0; y < NI.length; y++) {
+        if (x === y) continue;
+        const A = NI[x];
+        const B = NI[y];
+        for (let d1 = 1; d1 <= D; d1++) {
+          if (E.get(A, d1) !== NB || E.get(B, d1) === NB) continue;
+          for (let d2 = 1; d2 <= D; d2++) {
+            if (d2 === d1 || E.get(B, d2) !== NB || E.get(A, d2) === NB) continue;
+            const b1 = E.get(B, d1);
+            const a2 = E.get(A, d2);
+            E.setCell(A, d1, b1);
+            E.setCell(B, d1, NB);
+            E.setCell(B, d2, a2);
+            E.setCell(A, d2, NB);
+            if (tryCommit()) improved = true;
+            if (E.get(A, d1) !== NB) break;
+          }
+        }
+      }
+    }
+    if (!improved || timeUp()) break;
+    await yieldNow();
+  }
+}
+
+function diagnoseFailure(m: Model, failCount: Int32Array): Diagnosis[] {
+  const { cal, D, P, S } = m;
+  let worst = 1;
+  for (let d = 1; d <= D; d++) if (failCount[d] > failCount[worst]) worst = d;
+  const days = [worst];
+  for (let d = 1; d <= D; d++) if (d !== worst && failCount[d] > 0 && failCount[d] * 2 >= failCount[worst]) days.push(d);
+  const out: Diagnosis[] = [];
+  for (const d of days.slice(0, 3)) {
+    let e = 0;
+    let w = 0;
+    for (let p = 0; p < P; p++) {
+      const i = p * S + d + 1;
+      if (m.nAllowed[i]) e++;
+      if (m.avail[i]) w++;
+    }
+    out.push({
+      day: d,
+      message: `${fmtDay(cal, d)}: nöbet sonrası dinlenme ve diğer kesin kurallarla birlikte ihtiyaç karşılanamadı. O gün nöbete yazılabilecek ${e} kişi, çalışabilecek ${w} kişi var; ihtiyaç ${m.nDem[d]} nöbet + ${m.mDem[d]} mesai (önceki günün nöbetçileri dinlenmede).`,
+      suggestion: 'Bu gün ve komşu günlerin nöbet/mesai ihtiyacını azaltın, izin/istek tarihlerini kaydırın, kilitleri gözden geçirin veya nöbet tutabilen personel ekleyin.',
+    });
+  }
+  return out;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\types.ts =====
+/**
+ * VardiyaPro çekirdek tip sözleşmesi.
+ * src/core tamamen saf TypeScript'tir: React / React Native / Firebase import ETMEZ.
+ */
+
+/** 'YYYY-MM-DD' */
+export type ISODate = string;
+
+export interface DateRange {
+  start: ISODate;
+  end: ISODate; // dahil
+}
+
+export interface Staff {
+  id: string;
+  name: string;
+  active: boolean;
+  /** NÖBET TUTABİLİR: KAPALI ise kesinlikle nöbet alamaz, nöbet eşitliğine dahil edilmez. */
+  canNobet: boolean;
+  /** Yıllık izin dönemleri (takvim tarih aralığı, hafta sonları dahil girilebilir). */
+  leaves: DateRange[];
+  /** "İSTEK VAR MI?" anahtarı */
+  requestsEnabled: boolean;
+  /** Boş gün talepleri — kesin kısıt: bu günlere görev yazılamaz. */
+  requests: DateRange[];
+  createdAt: string;
+  note?: string;
+}
+
+export type DayKind = 'weekday' | 'saturday' | 'sunday' | 'holiday' | 'halfHoliday';
+
+export interface Holiday {
+  date: ISODate;
+  name: string;
+  /** Yarım gün (arife, 28 Ekim öğleden sonra) */
+  half: boolean;
+  kind: 'official' | 'religious' | 'arife';
+  /** Kesinleşmemiş (tahmini) tarih */
+  tentative: boolean;
+}
+
+/** Kullanıcının tatil listesinde yaptığı düzenlemeler (yıl bağımsız, tarih bazlı). */
+export interface HolidayEdits {
+  added: Holiday[];
+  removed: ISODate[];
+}
+
+/** Bir gün için gereken personel: nöbet sayısı KESİN, mesai sayısı ayara göre en az/kesin. */
+export interface DayDemand {
+  nobet: number;
+  mesai: number;
+}
+
+export interface Settings {
+  unitName: string; // 'ANESTEZİ BİRİMİ'
+  /** 'HH:MM' — nöbet her zaman 24 saat sürer (değiştirilemez kural). */
+  nobetStart: string;
+  mesaiStart: string;
+  mesaiEnd: string;
+  /** Normal çalışma hedefi için günlük saat (varsayılan 8). */
+  dailyNormalHours: number;
+  /** Yarım gün tatilde çalışılan/hedefe yazılan saat (varsayılan 4). */
+  halfDayHours: number;
+  demandDefaults: Record<DayKind, DayDemand>;
+  /**
+   * Haftanın gününe göre ihtiyaç (0 = Pazar … 6 = Cumartesi): "her Pazartesi 3 mesai, 1 nöbet".
+   * Tanımlı gün için demandDefaults'un hafta içi/Cumartesi/Pazar değerinin yerine geçer.
+   * Resmî tatil ve yarım gün tatil bundan etkilenmez; güne özel ayar her şeyden önceliklidir.
+   */
+  dowDemand?: Partial<Record<number, DayDemand>>;
+  /** 'min': mesai ihtiyacı en az; motor eşitlik için fazladan mesai yazabilir. 'exact': tam sayı. */
+  mesaiDemandMode: 'min' | 'exact';
+  /**
+   * 'hard' (varsayılan): gün aşırı nöbet (nöbet – boş – nöbet, d ve d+2) KESİN yasak; imkânsızsa çizelge
+   * oluşturulmaz, neden bildirilir. 'soft': yalnızca azaltılır.
+   * Nöbet – boş – mesai her zaman serbesttir ama tercih edilmez; motor olabildiğince azaltır.
+   */
+  gunAsiriMode: 'hard' | 'soft';
+  /**
+   * En uzun ardışık boşluk (gün): iki görev (nöbet/mesai) arasındaki görevsiz gün dizisi bundan uzun
+   * olmamalı. 0 = kural kapalı. Nöbet sonrası dinlenme boşluğa sayılır; izin/istek/kilitli boş gün diziyi keser.
+   */
+  maxGap: number;
+  /** 'hard' (varsayılan): uzun boşluk yazılmaz, gerekirse kullanıcıya sorulur. 'soft': yalnızca azaltılır. */
+  gapMode: 'hard' | 'soft';
+  /** Kurum yöntemi: bir nöbet için fiilî çalışmaya yazılacak saat (varsayılan 24 = gerçek süre). */
+  nobetCreditHours: number;
+  /** 'startMonth': nöbet saatleri başladığı aya yazılır. 'split': takvim gününe göre bölünür. */
+  nobetAttribution: 'startMonth' | 'split';
+  solverTimeMs: number;
+  /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
+  equalizeWeekend: boolean;
+  /** Özel günlerde (resmî tatil) nöbet sayıları da eşitlenir. */
+  equalizeHoliday: boolean;
+  /** Beyaz etiket: uygulama adı ve vurgu rengi (#RRGGBB). Boşsa VardiyaPro / turuncu. */
+  brandName?: string;
+  accentColor?: string;
+  /** Excel listesinin altındaki imza blokları (en çok 3): unvan + ad soyad */
+  signatures: { title: string; name: string }[];
+}
+
+export type CellType =
+  | 'NOBET' // 24 saat nöbet başlangıcı
+  | 'MESAI'
+  | 'IZIN' // yıllık izin
+  | 'BOS'
+  | 'DINLENME' // nöbet sonrası zorunlu dinlenme
+  | 'ISTEK' // istek nedeniyle boş
+  | 'TATIL'; // resmî tatilde görevsiz
+
+export interface Cell {
+  t: CellType;
+  /** Manuel kilit: yeniden optimizasyonda korunur. */
+  locked?: boolean;
+  /** İzin öncesi/sonrası hafta sonu boşluğu */
+  leaveWeekend?: boolean;
+}
+
+/** cells[staffId][gün (1..N)] */
+export type Cells = Record<string, Record<number, Cell>>;
+
+export interface DayInfo {
+  day: number; // 1..N
+  date: ISODate;
+  /** 0 = Pazar ... 6 = Cumartesi */
+  dow: number;
+  kind: DayKind;
+  holiday?: Holiday;
+  demand: DayDemand;
+  /** Bu günün normal çalışma hedefine katkısı (saat). */
+  targetHours: number;
+}
+
+export interface MonthCalendar {
+  year: number;
+  month: number; // 1..12
+  daysInMonth: number;
+  days: DayInfo[]; // index = day-1
+}
+
+/** Önceki ayın sonundan taşan bilgiler. */
+export interface PrevMonthInfo {
+  /** Önceki ayın SON gününde nöbet başlatan personeller → bu ayın 1'i DİNLENME. */
+  nobetOnLastDay: string[];
+  /** Önceki ayın sondan bir önceki gününde nöbet tutanlar → 1'inde nöbet gün aşırı olur. */
+  nobetOnSecondLastDay: string[];
+}
+
+export type BlockReason = 'IZIN' | 'IZIN_HS' | 'ISTEK' | 'DINLENME_PREV';
+
+export interface StaffBlocks {
+  /** byDay[gün] = engel nedeni (yoksa tanımsız) */
+  byDay: Record<number, BlockReason>;
+  /** Sonraki ayın 1'i izin/istek/izin hafta sonu ise ayın son gününde nöbet başlatılamaz. */
+  nextMonthFirstDayBlocked: boolean;
+}
+
+export interface PersonStats {
+  staffId: string;
+  name: string;
+  canNobet: boolean;
+  nobetCount: number;
+  nobetHours: number;
+  mesaiCount: number;
+  mesaiHours: number;
+  /** Cumartesi/Pazar takvim günlerine düşen fiilî çalışma saati */
+  weekendHours: number;
+  /** Resmî tatil (tam+yarım tatil kısmı) günlerine düşen fiilî çalışma saati */
+  holidayHours: number;
+  totalHours: number;
+  baseTarget: number;
+  /** Hedeften düşen yıllık izin günü (hafta içi, tatil olmayan) */
+  leaveDays: number;
+  leaveHours: number;
+  /** Düzeltilmiş hedef = baseTarget - leaveHours */
+  target: number;
+  /** totalHours - target */
+  net: number;
+  overtime: number; // max(net,0)
+  deficit: number; // max(-net,0)
+  freeDays: number;
+  freeWeekendDays: number;
+  gunAsiriCount: number;
+  /** Nöbet – boş – mesai sayısı (nöbet d, mesai d+2): serbest ama tercih edilmez */
+  restThenMesaiCount: number;
+  weekendNobetCount: number;
+  holidayDutyCount: number;
+  /** En uzun ardışık boşluk (gün; bkz. gaps.ts) */
+  maxGap: number;
+  /** settings.maxGap'ten uzun boşluk sayısı (kural kapalıysa 0) */
+  longGapCount: number;
+}
+
+export interface ScheduleStats {
+  persons: PersonStats[];
+  overtimeMin: number;
+  overtimeMax: number;
+  overtimeRange: number;
+  overtimeMean: number;
+  overtimeStd: number;
+  nobetRange: number; // yalnızca nöbet tutabilenler arasında
+  mesaiRange: number;
+  freeRange: number;
+  gunAsiriTotal: number;
+  restThenMesaiTotal: number;
+  /** maxGap'ten uzun boşluk sayısı (tüm personel) */
+  longGapTotal: number;
+  totalNobet: number;
+  totalMesai: number;
+  totalOvertime: number;
+}
+
+export interface Violation {
+  code:
+    | 'REST_AFTER_NOBET'
+    | 'NOBET_NOT_ALLOWED'
+    | 'WORK_ON_LEAVE'
+    | 'WORK_ON_LEAVE_WEEKEND'
+    | 'WORK_ON_REQUEST'
+    | 'NOBET_INTO_BLOCKED'
+    | 'DEMAND_NOBET'
+    | 'DEMAND_MESAI'
+    | 'GUN_ASIRI'
+    | 'LONG_GAP'
+    | 'INACTIVE_STAFF';
+  severity: 'hard' | 'soft';
+  staffId?: string;
+  day?: number;
+  message: string; // Türkçe
+}
+
+export interface Diagnosis {
+  day?: number;
+  staffId?: string;
+  message: string; // Sorunun nedeni (Türkçe)
+  suggestion: string; // Çözüm önerisi (Türkçe)
+}
+
+/** Kullanıcı kilitleri: yalnızca atanabilir durumlar. */
+export type LockValue = 'NOBET' | 'MESAI' | 'BOS';
+export type Locks = Record<string, Record<number, LockValue>>;
+export type NobetOverrides = Record<string, { count?: number; days?: number[] }>;
+
+export interface SolveInput {
+  calendar: MonthCalendar;
+  /** Yalnızca aktif personel */
+  staff: Staff[];
+  settings: Settings;
+  prev: PrevMonthInfo;
+  locks: Locks;
+  /**
+   * O aya özel kişi nöbet isteği: count verilirse kişi tam o kadar nöbet alır (nöbet eşitliği hesabından
+   * muaf tutulur); canNobet=false olan (yalnızca mesai) personel de bu sayede o ay nöbet tutabilir.
+   * Belirli günler istenirse bunlar NOBET kilidi (locks) olarak gelir.
+   */
+  nobetOverrides?: NobetOverrides;
+  seed?: number;
+  /** 0..1 ilerleme ve aşama adı */
+  onProgress?: (fraction: number, stage: string) => void;
+}
+
+export type SolveResult =
+  | {
+      ok: true;
+      cells: Cells;
+      stats: ScheduleStats;
+      warnings: string[];
+      /** gün aşırı kısıtı kesin kural olarak uygulandı mı (gunAsiriMode === 'hard' ise her zaman true) */
+      gunAsiriHardApplied: boolean;
+    }
+  | {
+      ok: false;
+      diagnoses: Diagnosis[];
+      /** 'gap': yalnızca en uzun boşluk kuralı (gapMode 'hard') sağlanamadı; 'soft' ile çözüm denenebilir. */
+      reason?: 'gap';
+    };
+
+export interface MonthPlan {
+  id: string; // 'YYYY-MM'
+  year: number;
+  month: number;
+  /** Güne özel personel ihtiyacı (kullanıcı girdisi) */
+  demandOverrides: Record<number, DayDemand>;
+  demandConfirmed: boolean;
+  /** Kullanıcı bu ay için zorunlu gün aşırı nöbeti onayladı (nöbet–boş–nöbet serbest, azaltılır). */
+  allowGunAsiri?: boolean;
+  /** Kullanıcı bu ay için zorunlu uzun boşluğu (maxGap'ten uzun) onayladı (kural yalnızca azaltılır). */
+  allowLongGap?: boolean;
+  /** Bu ay için kişiye özel nöbet sayısı / günleri isteği (solver.nobetOverrides ve kilitlere çevrilir). */
+  nobetOverrides?: NobetOverrides;
+  cells: Cells | null;
+  status: 'empty' | 'generated' | 'edited' | 'infeasible';
+  generatedAt?: string;
+  /** Çizelge oluşturulduğu andaki personel listesi (personel geçmişi için) */
+  staffSnapshot: Staff[];
+  warnings: string[];
+  diagnoses: Diagnosis[];
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  unitName: 'ANESTEZİ BİRİMİ',
+  nobetStart: '08:30',
+  mesaiStart: '08:30',
+  mesaiEnd: '16:30',
+  dailyNormalHours: 8,
+  halfDayHours: 4,
+  demandDefaults: {
+    weekday: { nobet: 1, mesai: 3 },
+    halfHoliday: { nobet: 1, mesai: 3 },
+    saturday: { nobet: 1, mesai: 0 },
+    sunday: { nobet: 1, mesai: 0 },
+    holiday: { nobet: 1, mesai: 0 },
+  },
+  mesaiDemandMode: 'min',
+  gunAsiriMode: 'hard',
+  maxGap: 4,
+  gapMode: 'hard',
+  nobetCreditHours: 24,
+  nobetAttribution: 'startMonth',
+  solverTimeMs: 4000,
+  equalizeWeekend: false,
+  equalizeHoliday: false,
+  signatures: [
+    { title: 'BİRİM SORUMLUSU', name: 'SABRİ ÇAYIR' },
+    { title: 'SAĞLIK BAKIM HİZMETLERİ MÜDÜRÜ', name: 'SERAP GÖK' },
+    { title: 'BAŞHEKİM', name: 'Uzm.Dr.Tulu Emre EKEM' },
+  ],
+};
+
+export const MONTHS_TR = [
+  'OCAK', 'ŞUBAT', 'MART', 'NİSAN', 'MAYIS', 'HAZİRAN',
+  'TEMMUZ', 'AĞUSTOS', 'EYLÜL', 'EKİM', 'KASIM', 'ARALIK',
+];
+export const DOW_TR_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\core\validate.ts =====
+import { computeBlocks } from './calendar';
+import { gapConfig, staffGapRuns } from './gaps';
+import type {
+  Cells,
+  CellType,
+  MonthCalendar,
+  NobetOverrides,
+  PrevMonthInfo,
+  Settings,
+  Staff,
+  Violation,
+} from './types';
+
+const isWork = (t: CellType | undefined): boolean => t === 'NOBET' || t === 'MESAI';
+
+/**
+ * Bağımsız kural denetleyicisi. Çözücüden (solver) bağımsızdır; çizelgenin
+ * sert/yumuşak kural ihlallerini listeler.
+ */
+export function validateSchedule(
+  cal: MonthCalendar,
+  staff: Staff[],
+  cells: Cells,
+  settings: Settings,
+  prev: PrevMonthInfo,
+  /** Bu ay için kişiye özel nöbet isteği: count > 0 ya da days içeren kişi o ay nöbet tutabilir. */
+  nobetOverrides: NobetOverrides = {},
+): Violation[] {
+  const out: Violation[] = [];
+  const N = cal.daysInMonth;
+  const pad = (n: number) => (n < 10 ? '0' + n : '' + n);
+  const dateStr = (day: number) => `${pad(day)}.${pad(cal.month)}.${cal.year}`;
+  const type = (id: string, day: number): CellType | undefined => cells[id]?.[day]?.t;
+
+  const staffById = new Map(staff.map((s) => [s.id, s]));
+
+  // Listede olmayan veya pasif personele yazılmış görevler
+  for (const id of Object.keys(cells)) {
+    const s = staffById.get(id);
+    if (s && s.active !== false) continue;
+    const label = s ? s.name : `Bilinmeyen personel (${id})`;
+    for (let d = 1; d <= N; d++) {
+      if (isWork(type(id, d))) {
+        out.push({
+          code: 'INACTIVE_STAFF',
+          severity: 'hard',
+          staffId: id,
+          day: d,
+          message: `${label}, ${dateStr(d)} tarihinde ${s ? 'pasif personel' : 'personel listesinde olmadığı halde'} görevlendirilmiş.`,
+        });
+      }
+    }
+  }
+
+  const active = staff.filter((s) => s.active !== false);
+
+  for (const s of active) {
+    const blocks = computeBlocks(s, cal, prev);
+
+    for (let d = 1; d <= N; d++) {
+      const t = type(s.id, d);
+      const work = isWork(t);
+
+      const ov = nobetOverrides[s.id];
+      const ovAllows = !!ov && ((ov.count ?? 0) > 0 || !!ov.days?.includes(d));
+      if (t === 'NOBET' && !s.canNobet && !ovAllows) {
+        out.push({
+          code: 'NOBET_NOT_ALLOWED',
+          severity: 'hard',
+          staffId: s.id,
+          day: d,
+          message: `${s.name}, ${dateStr(d)} tarihinde nöbet tutamayan personel olduğu halde nöbete yazılmış.`,
+        });
+      }
+
+      if (work) {
+        const b = blocks.byDay[d];
+        if (b === 'IZIN') {
+          out.push({
+            code: 'WORK_ON_LEAVE',
+            severity: 'hard',
+            staffId: s.id,
+            day: d,
+            message: `${s.name}, ${dateStr(d)} tarihinde yıllık izinli olduğu halde görevlendirilmiş.`,
+          });
+        } else if (b === 'IZIN_HS') {
+          out.push({
+            code: 'WORK_ON_LEAVE_WEEKEND',
+            severity: 'hard',
+            staffId: s.id,
+            day: d,
+            message: `${s.name}, ${dateStr(d)} tarihinde izin öncesi/sonrası hafta sonu olduğu halde görevlendirilmiş.`,
+          });
+        } else if (b === 'ISTEK') {
+          out.push({
+            code: 'WORK_ON_REQUEST',
+            severity: 'hard',
+            staffId: s.id,
+            day: d,
+            message: `${s.name}, ${dateStr(d)} tarihinde boş gün isteği olduğu halde görevlendirilmiş.`,
+          });
+        }
+      }
+
+      if (t === 'NOBET') {
+        // Nöbet sonrası dinlenme: bitiş günü tamamen boş olmalı
+        if (d < N && isWork(type(s.id, d + 1))) {
+          out.push({
+            code: 'REST_AFTER_NOBET',
+            severity: 'hard',
+            staffId: s.id,
+            day: d + 1,
+            message: `${s.name}, ${dateStr(d)} tarihindeki nöbetin ertesi günü (${dateStr(d + 1)}) dinlenmesi gerekirken görevlendirilmiş.`,
+          });
+        }
+        // Ertesi gün (veya sonraki ayın 1'i) izin/istek ise nöbet başlatılamaz
+        if (d < N) {
+          const nb = blocks.byDay[d + 1];
+          if (nb === 'IZIN' || nb === 'IZIN_HS' || nb === 'ISTEK') {
+            out.push({
+              code: 'NOBET_INTO_BLOCKED',
+              severity: 'hard',
+              staffId: s.id,
+              day: d,
+              message: `${s.name}, ${dateStr(d)} tarihinde nöbet tutuyor ancak nöbetin bittiği gün (${dateStr(d + 1)}) izin/istek nedeniyle müsait değil.`,
+            });
+          }
+        } else if (blocks.nextMonthFirstDayBlocked) {
+          out.push({
+            code: 'NOBET_INTO_BLOCKED',
+            severity: 'hard',
+            staffId: s.id,
+            day: d,
+            message: `${s.name}, ayın son günü (${dateStr(d)}) nöbet tutuyor ancak nöbetin bittiği sonraki ayın 1. günü izin/istek nedeniyle müsait değil.`,
+          });
+        }
+        // Gün aşırı (yumuşak)
+        if (d + 2 <= N && type(s.id, d + 2) === 'NOBET') {
+          out.push({
+            code: 'GUN_ASIRI',
+            severity: settings.gunAsiriMode === 'hard' ? 'hard' : 'soft',
+            staffId: s.id,
+            day: d + 2,
+            message: `${s.name}, ${dateStr(d)} ve ${dateStr(d + 2)} tarihlerinde gün aşırı nöbet tutuyor.`,
+          });
+        }
+      }
+    }
+
+    // Ay sınırı: önceki ayın son gününde nöbet tutanlar
+    if (prev.nobetOnLastDay.includes(s.id)) {
+      if (isWork(type(s.id, 1))) {
+        out.push({
+          code: 'REST_AFTER_NOBET',
+          severity: 'hard',
+          staffId: s.id,
+          day: 1,
+          message: `${s.name}, önceki ayın son günündeki nöbetin ertesi günü (${dateStr(1)}) dinlenmesi gerekirken görevlendirilmiş.`,
+        });
+      }
+      if (N >= 2 && type(s.id, 2) === 'NOBET') {
+        out.push({
+          code: 'GUN_ASIRI',
+          severity: settings.gunAsiriMode === 'hard' ? 'hard' : 'soft',
+          staffId: s.id,
+          day: 2,
+          message: `${s.name}, önceki ayın son günü ve ${dateStr(2)} tarihinde gün aşırı nöbet tutuyor.`,
+        });
+      }
+    }
+    if (prev.nobetOnSecondLastDay.includes(s.id) && type(s.id, 1) === 'NOBET') {
+      out.push({
+        code: 'GUN_ASIRI',
+        severity: settings.gunAsiriMode === 'hard' ? 'hard' : 'soft',
+        staffId: s.id,
+        day: 1,
+        message: `${s.name}, önceki ayın sondan bir önceki günü ve ${dateStr(1)} tarihinde gün aşırı nöbet tutuyor.`,
+      });
+    }
+  }
+
+  // En uzun ardışık boşluk
+  const gc = gapConfig(settings);
+  if (gc.maxGap > 0) {
+    for (const s of active) {
+      for (const r of staffGapRuns(cal, s, cells, settings, prev, nobetOverrides)) {
+        if (r.length <= gc.maxGap) continue;
+        const fromTxt = r.length > r.to - r.from + 1 ? `önceki ayın son günü – ${dateStr(r.to)}` : `${dateStr(r.from)} – ${dateStr(r.to)}`;
+        out.push({
+          code: 'LONG_GAP',
+          severity: gc.hard ? 'hard' : 'soft',
+          staffId: s.id,
+          day: r.from,
+          message: `${s.name}, ${fromTxt} arasında ${r.length} gün üst üste görevsiz (en fazla ${gc.maxGap} gün olmalı).`,
+        });
+      }
+    }
+  }
+
+  // Günlük ihtiyaç
+  for (const di of cal.days) {
+    const d = di.day;
+    let nobet = 0;
+    let mesai = 0;
+    for (const s of active) {
+      const t = type(s.id, d);
+      if (t === 'NOBET') nobet++;
+      else if (t === 'MESAI') mesai++;
+    }
+    if (nobet !== di.demand.nobet) {
+      out.push({
+        code: 'DEMAND_NOBET',
+        severity: 'hard',
+        day: d,
+        message: `${dateStr(d)} tarihinde ${di.demand.nobet} nöbetçi gerekirken ${nobet} nöbetçi yazılmış.`,
+      });
+    }
+    if (settings.mesaiDemandMode === 'exact') {
+      if (mesai !== di.demand.mesai) {
+        out.push({
+          code: 'DEMAND_MESAI',
+          severity: 'hard',
+          day: d,
+          message: `${dateStr(d)} tarihinde tam ${di.demand.mesai} mesai personeli gerekirken ${mesai} yazılmış.`,
+        });
+      }
+    } else {
+      if (mesai < di.demand.mesai) {
+        out.push({
+          code: 'DEMAND_MESAI',
+          severity: 'hard',
+          day: d,
+          message: `${dateStr(d)} tarihinde en az ${di.demand.mesai} mesai personeli gerekirken ${mesai} yazılmış.`,
+        });
+      } else if (di.targetHours === 0 && mesai > di.demand.mesai) {
+        out.push({
+          code: 'DEMAND_MESAI',
+          severity: 'hard',
+          day: d,
+          message: `${dateStr(d)} tarihi çalışma hedefi olmayan bir gün (hafta sonu/tatil); ihtiyaç ${di.demand.mesai} iken ${mesai} mesai yazılmış.`,
+        });
+      }
+    }
+  }
+
+  return out;
+}
+
+export function hasHardViolations(v: Violation[]): boolean {
+  return v.some((x) => x.severity === 'hard');
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\backupIO.ts =====
+import { Platform } from 'react-native';
+import type { BackupFile } from './repository';
+
+const isWeb = Platform.OS === 'web';
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function todayStamp(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Yedek dosyası metnini doğrular; geçersizse Türkçe hata fırlatır. */
+export function parseBackup(text: string): BackupFile {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Seçilen dosya geçerli bir JSON dosyası değil.');
+  }
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('Seçilen dosya bir VardiyaPro yedeği değil.');
+  }
+  const o = data as Record<string, unknown>;
+  if (o.app !== 'VardiyaPro') throw new Error('Seçilen dosya bir VardiyaPro yedeği değil.');
+  if (o.version !== 1) throw new Error('Desteklenmeyen yedek sürümü.');
+  if (!Array.isArray(o.staff) || !Array.isArray(o.monthPlans)) {
+    throw new Error('Yedek dosyası eksik veya bozuk (personel/çizelge listesi bulunamadı).');
+  }
+  const obj = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
+  return {
+    app: 'VardiyaPro',
+    version: 1,
+    exportedAt: typeof o.exportedAt === 'string' ? o.exportedAt : new Date().toISOString(),
+    staff: o.staff as BackupFile['staff'],
+    settings: obj(o.settings) ? (o.settings as BackupFile['settings']) : null,
+    holidayEdits: obj(o.holidayEdits) ? (o.holidayEdits as BackupFile['holidayEdits']) : null,
+    monthPlans: o.monthPlans as BackupFile['monthPlans'],
+  };
+}
+
+function webDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function nativeShare(filename: string, data: string | Uint8Array | ArrayBuffer, mime: string): Promise<void> {
+  const FS = await import('expo-file-system');
+  const Sharing = await import('expo-sharing');
+  const file = new FS.File(FS.Paths.cache, filename);
+  file.create({ overwrite: true });
+  await file.write(data);
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('Bu cihazda dosya paylaşımı desteklenmiyor.');
+  }
+  await Sharing.shareAsync(file.uri, { mimeType: mime, dialogTitle: filename });
+}
+
+export async function downloadBackup(b: BackupFile): Promise<void> {
+  const filename = `VardiyaPro_yedek_${todayStamp()}.json`;
+  const json = JSON.stringify(b, null, 2);
+  if (isWeb) {
+    webDownload(new Blob([json], { type: 'application/json' }), filename);
+    return;
+  }
+  await nativeShare(filename, json, 'application/json');
+}
+
+export async function saveBinaryFile(
+  filename: string,
+  data: Uint8Array | ArrayBuffer,
+  mime: string,
+): Promise<void> {
+  if (isWeb) {
+    webDownload(new Blob([data as BlobPart], { type: mime }), filename);
+    return;
+  }
+  await nativeShare(filename, data, mime);
+}
+
+function pickWebFileText(): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.style.display = 'none';
+    const cleanup = (): void => {
+      if (input.parentNode) input.parentNode.removeChild(input);
+    };
+    input.addEventListener('change', () => {
+      const f = input.files?.[0];
+      cleanup();
+      if (!f) {
+        resolve(null);
+        return;
+      }
+      f.text().then(resolve, () => reject(new Error('Dosya okunamadı.')));
+    });
+    input.addEventListener('cancel', () => {
+      cleanup();
+      resolve(null);
+    });
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+export async function pickBackupFile(): Promise<BackupFile | null> {
+  let text: string | null;
+  if (isWeb) {
+    text = await pickWebFileText();
+  } else {
+    const DocumentPicker = await import('expo-document-picker');
+    const res = await DocumentPicker.getDocumentAsync({
+      type: '*/*',
+      copyToCacheDirectory: true,
+      multiple: false,
+    });
+    if (res.canceled || res.assets.length === 0) return null;
+    const FS = await import('expo-file-system');
+    try {
+      text = await new FS.File(res.assets[0].uri).text();
+    } catch {
+      throw new Error('Dosya okunamadı.');
+    }
+  }
+  if (text === null) return null;
+  return parseBackup(text);
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\firebaseConfig.ts =====
+/**
+ * Firebase yapılandırması. Değerler EXPO_PUBLIC_FIREBASE_* ortam değişkenlerinden okunur.
+ * Expo bunları yalnızca `process.env.EXPO_PUBLIC_X` biçiminde STATİK yazıldığında derleme
+ * sırasında yerine koyar; bu yüzden dinamik erişim (process.env[name]) KULLANMAYIN.
+ */
+export const firebaseConfig = {
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? '',
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? '',
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ?? '',
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ?? '',
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? '',
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID ?? '',
+};
+
+export const isFirebaseConfigured: boolean =
+  firebaseConfig.apiKey.trim() !== '' &&
+  firebaseConfig.projectId.trim() !== '' &&
+  firebaseConfig.appId.trim() !== '';
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\firebaseRepository.ts =====
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import * as FirebaseAuth from 'firebase/auth';
+import type { Auth, Persistence } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  initializeFirestore,
+  onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  runTransaction,
+  setDoc,
+  writeBatch,
+  type DocumentReference,
+  type Firestore,
+} from 'firebase/firestore';
+import type { HolidayEdits, MonthPlan, Settings, Staff } from '../core/types';
+import { firebaseConfig } from './firebaseConfig';
+import type {
+  AppUser,
+  BackupFile,
+  MonthPlanSummary,
+  Repository,
+  Unsubscribe,
+} from './repository';
+
+const WS = 'workspaces/main';
+const BATCH_LIMIT = 450;
+
+/** Firestore `undefined` kabul etmez: JSON gidiş-dönüşü ile temizlenir. */
+function clean<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+function sortStaff(list: Staff[]): Staff[] {
+  return [...list].sort(
+    (a, b) =>
+      (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
+      a.name.localeCompare(b.name, 'tr'),
+  );
+}
+
+function errorCode(e: unknown): string {
+  if (typeof e === 'object' && e !== null && 'code' in e) {
+    const c = (e as { code?: unknown }).code;
+    if (typeof c === 'string') return c;
+  }
+  return '';
+}
+
+/** Firebase hatalarını Türkçe mesaja çevirir. */
+function toTurkishError(e: unknown): Error {
+  const code = errorCode(e);
+  switch (code) {
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+      return new Error('E-posta veya şifre hatalı.');
+    case 'auth/user-not-found':
+      return new Error('Bu e-posta ile kayıtlı bir kullanıcı bulunamadı.');
+    case 'auth/email-already-in-use':
+      return new Error('Bu e-posta adresi zaten kayıtlı.');
+    case 'auth/weak-password':
+      return new Error('Şifre çok zayıf. En az 6 karakter kullanın.');
+    case 'auth/network-request-failed':
+    case 'unavailable':
+      return new Error('Ağ hatası: İnternet bağlantınızı kontrol edin.');
+    case 'auth/invalid-email':
+      return new Error('Geçersiz e-posta adresi.');
+    case 'auth/too-many-requests':
+      return new Error('Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.');
+    case 'auth/user-disabled':
+      return new Error('Bu hesap devre dışı bırakılmış.');
+    case 'auth/operation-not-allowed':
+      return new Error('E-posta/şifre girişi Firebase konsolunda etkinleştirilmemiş.');
+    case 'permission-denied':
+      return new Error('Bu işlem için yetkiniz yok (yalnızca yönetici düzenleyebilir).');
+    default:
+      return new Error(
+        e instanceof Error && e.message ? `İşlem başarısız: ${e.message}` : 'Beklenmeyen bir hata oluştu.',
+      );
+  }
+}
+
+async function guard<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    throw toTurkishError(e);
+  }
+}
+
+/** Bu sürümde React Native kalıcılığı yalnızca RN derlemesinin tiplerinde bulunur. */
+type RNPersistenceFactory = (storage: typeof AsyncStorage) => Persistence;
+
+export function createFirebaseRepository(): Repository {
+  let app: FirebaseApp | null = null;
+  let auth: Auth | null = null;
+  let db: Firestore | null = null;
+  /** signUp sürerken onAuth, kullanıcı belgesi yazılana kadar bekler. */
+  let pendingSignUp: Promise<unknown> | null = null;
+
+  /** Tembel başlatma: hiçbir şey modül yüklenirken çalışmaz. */
+  function init(): { auth: Auth; db: Firestore } {
+    if (auth && db) return { auth, db };
+    app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+    if (Platform.OS === 'web') {
+      auth = FirebaseAuth.getAuth(app); // web: indexedDB / localStorage kalıcılığı varsayılandır
+      try {
+        db = initializeFirestore(app, {
+          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+          experimentalAutoDetectLongPolling: true,
+        });
+      } catch {
+        db = getFirestore(app); // zaten başlatılmış veya kalıcı önbellek desteklenmiyor
+      }
+    } else {
+      const rn = (FirebaseAuth as unknown as { getReactNativePersistence?: RNPersistenceFactory })
+        .getReactNativePersistence;
+      try {
+        auth = rn
+          ? FirebaseAuth.initializeAuth(app, { persistence: rn(AsyncStorage) })
+          : FirebaseAuth.getAuth(app);
+      } catch {
+        auth = FirebaseAuth.getAuth(app); // zaten başlatılmış (hızlı yenileme)
+      }
+      try {
+        db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+      } catch {
+        db = getFirestore(app);
+      }
+    }
+    return { auth, db };
+  }
+
+  const fdb = (): Firestore => init().db;
+  const ref = (path: string): DocumentReference => doc(fdb(), path);
+
+  async function resolveRole(uid: string, email: string): Promise<AppUser['role']> {
+    try {
+      const snap = await getDoc(ref(`users/${uid}`));
+      if (snap.exists()) {
+        return snap.data().role === 'admin' ? 'admin' : 'viewer';
+      }
+      // Profil yoksa (ör. konsoldan eklenen kullanıcı) viewer profili oluşturmayı dene.
+      try {
+        await setDoc(ref(`users/${uid}`), { email, role: 'viewer' });
+      } catch {
+        /* yoksay: yine de viewer kabul edilir */
+      }
+      return 'viewer';
+    } catch {
+      return 'viewer';
+    }
+  }
+
+  function subscribeDoc<T>(path: string, cb: (v: T | null) => void): Unsubscribe {
+    return onSnapshot(
+      ref(path),
+      (snap) => cb(snap.exists() ? (snap.data() as T) : null),
+      (err) => console.warn(`Firestore dinleme hatası (${path}):`, err.message),
+    );
+  }
+
+  return {
+    kind: 'firebase',
+
+    onAuth(cb) {
+      let active = true;
+      const unsub = FirebaseAuth.onAuthStateChanged(init().auth, (u) => {
+        if (!u) {
+          cb(null);
+          return;
+        }
+        void (async () => {
+          if (pendingSignUp) await pendingSignUp.catch(() => undefined);
+          const email = u.email ?? '';
+          const role = await resolveRole(u.uid, email);
+          if (active) cb({ uid: u.uid, email, role });
+        })();
+      });
+      return () => {
+        active = false;
+        unsub();
+      };
+    },
+
+    async signIn(email, password) {
+      await guard(async () => {
+        await FirebaseAuth.signInWithEmailAndPassword(init().auth, email.trim(), password);
+      });
+    },
+
+    async signUp(email, password) {
+      const run = guard(async () => {
+        const { auth: a, db: d } = init();
+        const cred = await FirebaseAuth.createUserWithEmailAndPassword(a, email.trim(), password);
+        const userRef = doc(d, `users/${cred.user.uid}`);
+        const bootstrapRef = doc(d, `${WS}/meta/bootstrap`);
+        await runTransaction(d, async (tx) => {
+          const boot = await tx.get(bootstrapRef);
+          const email2 = cred.user.email ?? email.trim();
+          if (!boot.exists()) {
+            tx.set(bootstrapRef, { uid: cred.user.uid, createdAt: new Date().toISOString() });
+            tx.set(userRef, { email: email2, role: 'admin' });
+          } else {
+            tx.set(userRef, { email: email2, role: 'viewer' });
+          }
+        });
+      });
+      pendingSignUp = run;
+      try {
+        await run;
+      } finally {
+        pendingSignUp = null;
+      }
+    },
+
+    async signOut() {
+      await guard(() => FirebaseAuth.signOut(init().auth));
+    },
+
+    subscribeStaff(cb) {
+      return onSnapshot(
+        collection(fdb(), `${WS}/staff`),
+        (snap) => cb(sortStaff(snap.docs.map((d) => d.data() as Staff))),
+        (err) => console.warn('Firestore dinleme hatası (staff):', err.message),
+      );
+    },
+    saveStaff(s) {
+      return guard(() => setDoc(ref(`${WS}/staff/${s.id}`), clean(s)));
+    },
+    deleteStaff(id) {
+      return guard(() => deleteDoc(ref(`${WS}/staff/${id}`)));
+    },
+
+    subscribeSettings(cb) {
+      return subscribeDoc<Settings>(`${WS}/meta/settings`, cb);
+    },
+    saveSettings(s) {
+      return guard(() => setDoc(ref(`${WS}/meta/settings`), clean(s)));
+    },
+
+    subscribeHolidayEdits(cb) {
+      return subscribeDoc<HolidayEdits>(`${WS}/meta/holidayEdits`, cb);
+    },
+    saveHolidayEdits(e) {
+      return guard(() => setDoc(ref(`${WS}/meta/holidayEdits`), clean(e)));
+    },
+
+    async getMonthPlan(id) {
+      return guard(async () => {
+        const snap = await getDoc(ref(`${WS}/monthPlans/${id}`));
+        return snap.exists() ? (snap.data() as MonthPlan) : null;
+      });
+    },
+    subscribeMonthPlan(id, cb) {
+      return subscribeDoc<MonthPlan>(`${WS}/monthPlans/${id}`, cb);
+    },
+    saveMonthPlan(p) {
+      return guard(() => setDoc(ref(`${WS}/monthPlans/${p.id}`), clean(p)));
+    },
+    async listMonthPlans() {
+      return guard(async () => {
+        const snap = await getDocs(collection(fdb(), `${WS}/monthPlans`));
+        const out: MonthPlanSummary[] = snap.docs.map((d) => {
+          const p = d.data() as MonthPlan;
+          return {
+            id: d.id,
+            status: p.status,
+            ...(p.generatedAt !== undefined ? { generatedAt: p.generatedAt } : {}),
+          };
+        });
+        return out.sort((a, b) => b.id.localeCompare(a.id));
+      });
+    },
+
+    async exportBackup() {
+      return guard(async () => {
+        const [staffSnap, plansSnap, settingsSnap, holidaySnap] = await Promise.all([
+          getDocs(collection(fdb(), `${WS}/staff`)),
+          getDocs(collection(fdb(), `${WS}/monthPlans`)),
+          getDoc(ref(`${WS}/meta/settings`)),
+          getDoc(ref(`${WS}/meta/holidayEdits`)),
+        ]);
+        const backup: BackupFile = {
+          app: 'VardiyaPro',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          staff: sortStaff(staffSnap.docs.map((d) => d.data() as Staff)),
+          settings: settingsSnap.exists() ? (settingsSnap.data() as Settings) : null,
+          holidayEdits: holidaySnap.exists() ? (holidaySnap.data() as HolidayEdits) : null,
+          monthPlans: plansSnap.docs
+            .map((d) => d.data() as MonthPlan)
+            .sort((a, b) => a.id.localeCompare(b.id)),
+        };
+        return backup;
+      });
+    },
+
+    async importBackup(b) {
+      await guard(async () => {
+        const d = fdb();
+        type Op = { kind: 'set'; ref: DocumentReference; data: object } | { kind: 'delete'; ref: DocumentReference };
+        const ops: Op[] = [];
+
+        const [staffSnap, plansSnap] = await Promise.all([
+          getDocs(collection(d, `${WS}/staff`)),
+          getDocs(collection(d, `${WS}/monthPlans`)),
+        ]);
+        const keepStaff = new Set(b.staff.map((s) => s.id));
+        const keepPlans = new Set(b.monthPlans.map((p) => p.id));
+
+        for (const s of staffSnap.docs) if (!keepStaff.has(s.id)) ops.push({ kind: 'delete', ref: s.ref });
+        for (const p of plansSnap.docs) if (!keepPlans.has(p.id)) ops.push({ kind: 'delete', ref: p.ref });
+        for (const s of b.staff) ops.push({ kind: 'set', ref: doc(d, `${WS}/staff/${s.id}`), data: clean(s) });
+        for (const p of b.monthPlans) {
+          ops.push({ kind: 'set', ref: doc(d, `${WS}/monthPlans/${p.id}`), data: clean(p) });
+        }
+        const settingsRef = doc(d, `${WS}/meta/settings`);
+        const holidayRef = doc(d, `${WS}/meta/holidayEdits`);
+        ops.push(
+          b.settings
+            ? { kind: 'set', ref: settingsRef, data: clean(b.settings) }
+            : { kind: 'delete', ref: settingsRef },
+        );
+        ops.push(
+          b.holidayEdits
+            ? { kind: 'set', ref: holidayRef, data: clean(b.holidayEdits) }
+            : { kind: 'delete', ref: holidayRef },
+        );
+
+        for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
+          const batch = writeBatch(d);
+          for (const op of ops.slice(i, i + BATCH_LIMIT)) {
+            if (op.kind === 'set') batch.set(op.ref, op.data);
+            else batch.delete(op.ref);
+          }
+          await batch.commit();
+        }
+      });
+    },
+  };
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\index.ts =====
+import type { Repository } from './repository';
+import { isFirebaseConfigured } from './firebaseConfig';
+import { createFirebaseRepository } from './firebaseRepository';
+import { createLocalRepository } from './localRepository';
+
+// firebaseRepository modülü üst düzeyde hiçbir şey çalıştırmaz; initializeApp yalnızca
+// createFirebaseRepository() çağrıldığında (ve ilk kullanımda) yapılır.
+export const repository: Repository = isFirebaseConfigured
+  ? createFirebaseRepository()
+  : createLocalRepository();
+
+export type {
+  Repository,
+  AppUser,
+  BackupFile,
+  MonthPlanSummary,
+  Unsubscribe,
+} from './repository';
+export { isFirebaseConfigured } from './firebaseConfig';
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\localRepository.ts =====
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { HolidayEdits, MonthPlan, Settings, Staff } from '../core/types';
+import type {
+  AppUser,
+  BackupFile,
+  MonthPlanSummary,
+  Repository,
+  Unsubscribe,
+} from './repository';
+
+const PREFIX = 'vardiyapro:';
+const K_STAFF = `${PREFIX}staff`;
+const K_SETTINGS = `${PREFIX}settings`;
+const K_HOLIDAYS = `${PREFIX}holidayEdits`;
+const K_PLAN_INDEX = `${PREFIX}monthPlanIndex`;
+const planKey = (id: string): string => `${PREFIX}monthPlan:${id}`;
+
+const LOCAL_USER: AppUser = { uid: 'local', email: 'yerel@cihaz', role: 'admin' };
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+function sortStaff(list: Staff[]): Staff[] {
+  return [...list].sort(
+    (a, b) =>
+      (a.createdAt ?? '').localeCompare(b.createdAt ?? '') ||
+      a.name.localeCompare(b.name, 'tr'),
+  );
+}
+
+async function readJSON<T>(key: string): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeJSON(key: string, value: unknown): Promise<void> {
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    throw new Error('Veriler cihaza kaydedilemedi. Depolama alanını kontrol edin.');
+  }
+}
+
+export function createLocalRepository(): Repository {
+  let staff: Staff[] = [];
+  let settings: Settings | null = null;
+  let holidayEdits: HolidayEdits | null = null;
+  const plans = new Map<string, MonthPlan>();
+
+  let loadPromise: Promise<void> | null = null;
+  let loaded = false;
+
+  const staffListeners = new Set<(s: Staff[]) => void>();
+  const settingsListeners = new Set<(s: Settings | null) => void>();
+  const holidayListeners = new Set<(e: HolidayEdits | null) => void>();
+  const planListeners = new Map<string, Set<(p: MonthPlan | null) => void>>();
+
+  function ensureLoaded(): Promise<void> {
+    if (!loadPromise) {
+      loadPromise = (async () => {
+        staff = (await readJSON<Staff[]>(K_STAFF)) ?? [];
+        settings = await readJSON<Settings>(K_SETTINGS);
+        holidayEdits = await readJSON<HolidayEdits>(K_HOLIDAYS);
+        const index = (await readJSON<string[]>(K_PLAN_INDEX)) ?? [];
+        for (const id of index) {
+          const p = await readJSON<MonthPlan>(planKey(id));
+          if (p) plans.set(id, p);
+        }
+        loaded = true;
+      })();
+    }
+    return loadPromise;
+  }
+
+  const emitStaff = (): void => {
+    const snapshot = sortStaff(staff);
+    for (const l of [...staffListeners]) l(clone(snapshot));
+  };
+  const emitSettings = (): void => {
+    for (const l of [...settingsListeners]) l(settings ? clone(settings) : null);
+  };
+  const emitHolidays = (): void => {
+    for (const l of [...holidayListeners]) l(holidayEdits ? clone(holidayEdits) : null);
+  };
+  const emitPlan = (id: string): void => {
+    const set = planListeners.get(id);
+    if (!set) return;
+    const p = plans.get(id);
+    for (const l of [...set]) l(p ? clone(p) : null);
+  };
+
+  /** Dinleyiciyi ekler; veri hazırsa hemen, değilse yüklenince ilk değeri iletir. */
+  function subscribe<T>(
+    set: Set<(v: T) => void>,
+    cb: (v: T) => void,
+    current: () => T,
+  ): Unsubscribe {
+    set.add(cb);
+    if (loaded) {
+      cb(clone(current()));
+    } else {
+      void ensureLoaded().then(() => {
+        if (set.has(cb)) cb(clone(current()));
+      });
+    }
+    return () => {
+      set.delete(cb);
+    };
+  }
+
+  const persistIndex = (): Promise<void> => writeJSON(K_PLAN_INDEX, [...plans.keys()].sort());
+
+  return {
+    kind: 'local',
+
+    onAuth(cb) {
+      cb({ ...LOCAL_USER });
+      return () => {};
+    },
+    async signIn() {},
+    async signUp() {},
+    async signOut() {},
+
+    subscribeStaff(cb) {
+      return subscribe(staffListeners, cb, () => sortStaff(staff));
+    },
+    async saveStaff(s) {
+      await ensureLoaded();
+      const copy = clone(s);
+      const i = staff.findIndex((x) => x.id === copy.id);
+      if (i >= 0) staff[i] = copy;
+      else staff.push(copy);
+      emitStaff();
+      await writeJSON(K_STAFF, staff);
+    },
+    async deleteStaff(id) {
+      await ensureLoaded();
+      staff = staff.filter((x) => x.id !== id);
+      emitStaff();
+      await writeJSON(K_STAFF, staff);
+    },
+
+    subscribeSettings(cb) {
+      return subscribe(settingsListeners, cb, () => settings);
+    },
+    async saveSettings(s) {
+      await ensureLoaded();
+      settings = clone(s);
+      emitSettings();
+      await writeJSON(K_SETTINGS, settings);
+    },
+
+    subscribeHolidayEdits(cb) {
+      return subscribe(holidayListeners, cb, () => holidayEdits);
+    },
+    async saveHolidayEdits(e) {
+      await ensureLoaded();
+      holidayEdits = clone(e);
+      emitHolidays();
+      await writeJSON(K_HOLIDAYS, holidayEdits);
+    },
+
+    async getMonthPlan(id) {
+      await ensureLoaded();
+      const p = plans.get(id);
+      return p ? clone(p) : null;
+    },
+    subscribeMonthPlan(id, cb) {
+      let set = planListeners.get(id);
+      if (!set) {
+        set = new Set();
+        planListeners.set(id, set);
+      }
+      return subscribe(set, cb, () => plans.get(id) ?? null);
+    },
+    async saveMonthPlan(p) {
+      await ensureLoaded();
+      const copy = clone(p);
+      const isNew = !plans.has(copy.id);
+      plans.set(copy.id, copy);
+      emitPlan(copy.id);
+      await writeJSON(planKey(copy.id), copy);
+      if (isNew) await persistIndex();
+    },
+    async listMonthPlans() {
+      await ensureLoaded();
+      const out: MonthPlanSummary[] = [...plans.values()].map((p) => ({
+        id: p.id,
+        status: p.status,
+        ...(p.generatedAt !== undefined ? { generatedAt: p.generatedAt } : {}),
+      }));
+      return out.sort((a, b) => b.id.localeCompare(a.id));
+    },
+
+    async exportBackup() {
+      await ensureLoaded();
+      return clone<BackupFile>({
+        app: 'VardiyaPro',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        staff: sortStaff(staff),
+        settings,
+        holidayEdits,
+        monthPlans: [...plans.values()].sort((a, b) => a.id.localeCompare(b.id)),
+      });
+    },
+    async importBackup(b) {
+      await ensureLoaded();
+      const data = clone(b);
+      const oldIds = [...plans.keys()];
+      staff = data.staff;
+      settings = data.settings;
+      holidayEdits = data.holidayEdits;
+      plans.clear();
+      for (const p of data.monthPlans) plans.set(p.id, p);
+
+      await writeJSON(K_STAFF, staff);
+      if (settings) await writeJSON(K_SETTINGS, settings);
+      else await AsyncStorage.removeItem(K_SETTINGS);
+      if (holidayEdits) await writeJSON(K_HOLIDAYS, holidayEdits);
+      else await AsyncStorage.removeItem(K_HOLIDAYS);
+      for (const p of plans.values()) await writeJSON(planKey(p.id), p);
+      const stale = oldIds.filter((id) => !plans.has(id));
+      if (stale.length) await AsyncStorage.multiRemove(stale.map(planKey));
+      await persistIndex();
+
+      emitStaff();
+      emitSettings();
+      emitHolidays();
+      for (const id of new Set([...oldIds, ...plans.keys()])) emitPlan(id);
+    },
+  };
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\data\repository.ts =====
+import type { HolidayEdits, MonthPlan, Settings, Staff } from '../core/types';
+
+export interface AppUser {
+  uid: string;
+  email: string;
+  /** admin: her şeyi düzenler. viewer: yalnızca görüntüler. */
+  role: 'admin' | 'viewer';
+}
+
+export interface MonthPlanSummary {
+  id: string; // 'YYYY-MM'
+  status: MonthPlan['status'];
+  generatedAt?: string;
+}
+
+export interface BackupFile {
+  app: 'VardiyaPro';
+  version: 1;
+  exportedAt: string;
+  staff: Staff[];
+  settings: Settings | null;
+  holidayEdits: HolidayEdits | null;
+  monthPlans: MonthPlan[];
+}
+
+export type Unsubscribe = () => void;
+
+/**
+ * Kalıcı veri katmanı. İki uygulama vardır:
+ *  - FirebaseRepository (Firestore + Auth) — EXPO_PUBLIC_FIREBASE_* ortam değişkenleri varsa
+ *  - LocalRepository (AsyncStorage) — Firebase yapılandırılmamışsa
+ * Tüm save* çağrıları otomatik kayıt içindir; abonelikler anında ilk değeri de iletir.
+ */
+export interface Repository {
+  kind: 'firebase' | 'local';
+
+  /** Local modda hemen sabit bir admin kullanıcı ile çağrılır. */
+  onAuth(cb: (user: AppUser | null) => void): Unsubscribe;
+  signIn(email: string, password: string): Promise<void>;
+  signUp(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+
+  subscribeStaff(cb: (staff: Staff[]) => void): Unsubscribe;
+  saveStaff(staff: Staff): Promise<void>;
+  deleteStaff(id: string): Promise<void>;
+
+  subscribeSettings(cb: (s: Settings | null) => void): Unsubscribe;
+  saveSettings(s: Settings): Promise<void>;
+
+  subscribeHolidayEdits(cb: (e: HolidayEdits | null) => void): Unsubscribe;
+  saveHolidayEdits(e: HolidayEdits): Promise<void>;
+
+  getMonthPlan(id: string): Promise<MonthPlan | null>;
+  subscribeMonthPlan(id: string, cb: (p: MonthPlan | null) => void): Unsubscribe;
+  saveMonthPlan(p: MonthPlan): Promise<void>;
+  listMonthPlans(): Promise<MonthPlanSummary[]>;
+
+  exportBackup(): Promise<BackupFile>;
+  /** Mevcut veriyi yedekteki ile değiştirir. */
+  importBackup(b: BackupFile): Promise<void>;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\export\actions.ts =====
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
+import { saveBinaryFile } from '../data/backupIO';
+import { buildScheduleWorkbook, excelFileName, ExportArgs } from './excel';
+import { buildReportHtml } from './reportHtml';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** VARDIYAPRO_[AY]_[YIL].xlsx dosyasını üretir ve indirir/paylaşır. */
+export async function exportExcel(args: ExportArgs): Promise<string> {
+  const bytes = await buildScheduleWorkbook(args);
+  const name = excelFileName(args.cal.year, args.cal.month);
+  await saveBinaryFile(name, bytes, XLSX_MIME);
+  return name;
+}
+
+/** Raporu PDF olarak dışa aktarır (web: yazdır → PDF olarak kaydet; mobil: PDF dosyası paylaş). */
+export async function exportPdf(args: ExportArgs): Promise<void> {
+  const html = buildReportHtml(args);
+  if (Platform.OS === 'web') {
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    document.body.appendChild(frame);
+    const doc = frame.contentWindow?.document;
+    if (!doc) throw new Error('Yazdırma penceresi açılamadı.');
+    doc.open();
+    doc.write(html);
+    doc.close();
+    await new Promise((r) => setTimeout(r, 350));
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    setTimeout(() => frame.remove(), 60000);
+    return;
+  }
+  const { uri } = await Print.printToFileAsync({ html });
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'VardiyaPro Raporu' });
+  } else {
+    await Print.printAsync({ html });
+  }
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\export\excel.ts =====
+import ExcelJS from 'exceljs';
+import { MONTHS_TR } from '../core/types';
+import type { Cells, MonthCalendar, ScheduleStats, Settings, Staff } from '../core/types';
+import { COLORS, TR_ASCII, netOvertime, round1, statOf } from './shared';
+
+export interface ExportArgs {
+  cal: MonthCalendar;
+  staff: Staff[];
+  cells: Cells;
+  stats: ScheduleStats;
+  settings: Settings;
+}
+
+export function excelFileName(year: number, month: number): string {
+  const name = MONTHS_TR[month - 1].replace(/[İŞĞÜÖÇ]/g, (c) => TR_ASCII[c] ?? c);
+  return `VARDIYAPRO_${name}_${year}.xlsx`;
+}
+
+const THIN: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin' },
+  left: { style: 'thin' },
+  bottom: { style: 'thin' },
+  right: { style: 'thin' },
+};
+const FONT = 'Calibri';
+
+function solid(argb: string): ExcelJS.Fill {
+  return { type: 'pattern', pattern: 'solid', fgColor: { argb } };
+}
+
+function setupPage(ws: ExcelJS.Worksheet, titleRows: string): void {
+  ws.pageSetup = {
+    orientation: 'landscape',
+    paperSize: 9,
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    horizontalCentered: true,
+    margins: { left: 0.25, right: 0.25, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
+    printTitlesRow: titleRows,
+  };
+}
+
+const SUMMARY_HEADERS = ['ÇALIŞMASI GEREKEN MESAİ', 'TOPLAM MESAİ', 'TOPLAM NÖBET', 'FAZLA MESAİ'];
+const LIST_FONT = 'Times New Roman';
+const MEDIUM: Partial<ExcelJS.Border> = { style: 'medium' };
+
+/**
+ * Sayfa 1 — kurumun kullandığı mesai listesi biçimi (referans çıktıyla birebir):
+ * başlık, ADI SOYADI + günler + 4 özet sütunu, personel satırları, altta imza blokları.
+ * Nöbet: "başlangıç / başlangıç" (kalın), mesai: "başlangıç / bitiş"; hafta sonu ve resmî tatil sütunları sarı.
+ */
+function buildSchedule(wb: ExcelJS.Workbook, a: ExportArgs): void {
+  const { cal, staff, cells, stats, settings } = a;
+  const N = cal.daysInMonth;
+  const ws = wb.addWorksheet('MESAİ LİSTESİ');
+  const dayCol = (d: number) => 1 + d; // gün 1 → B sütunu
+  const sumStart = 2 + N;
+  const lastCol = sumStart + SUMMARY_HEADERS.length - 1;
+  const first = 3;
+  const lastRow = first + staff.length - 1;
+  const signRow = lastRow + 1;
+  const isYellow = (d: number) => {
+    const k = cal.days[d - 1].kind;
+    return k === 'saturday' || k === 'sunday' || k === 'holiday';
+  };
+
+  ws.getColumn(1).width = 24;
+  for (let d = 1; d <= N; d++) ws.getColumn(dayCol(d)).width = 5.6;
+  for (let i = 0; i < SUMMARY_HEADERS.length; i++) ws.getColumn(sumStart + i).width = i === 0 ? 10 : 8;
+
+  // Başlık
+  ws.mergeCells(1, 1, 1, lastCol);
+  const title = ws.getCell(1, 1);
+  title.value = `${settings.unitName || 'ANESTEZİ BİRİMİ'} ${MONTHS_TR[cal.month - 1]} ${cal.year} MESAİ LİSTESİ`;
+  title.font = { name: LIST_FONT, bold: true, size: 14 };
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 34;
+
+  // Başlık satırı
+  const head = (c: number, v: ExcelJS.CellValue, size: number, fill?: string) => {
+    const cell = ws.getCell(2, c);
+    cell.value = v;
+    cell.font = { name: LIST_FONT, bold: true, size };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    if (fill) cell.fill = solid(fill);
+  };
+  head(1, 'ADI SOYADI', 10);
+  for (let d = 1; d <= N; d++) head(dayCol(d), d, 10, isYellow(d) ? COLORS.yellow : undefined);
+  SUMMARY_HEADERS.forEach((h, i) => head(sumStart + i, h, 7));
+  ws.getRow(2).height = 44;
+
+  const nobetText = `${settings.nobetStart}
+${settings.nobetStart}`;
+  const mesaiText = `${settings.mesaiStart}
+${settings.mesaiEnd}`;
+
+  staff.forEach((s, i) => {
+    const r = first + i;
+    ws.getRow(r).height = 40;
+    const name = ws.getCell(r, 1);
+    name.value = s.note && s.note.trim() ? `${s.name.toLocaleUpperCase('tr')}
+(${s.note.trim().toLocaleUpperCase('tr')})` : s.name.toLocaleUpperCase('tr');
+    name.font = { name: LIST_FONT, bold: true, size: 9 };
+    name.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+
+    for (let d = 1; d <= N; d++) {
+      const cell = ws.getCell(r, dayCol(d));
+      const t = cells[s.id]?.[d]?.t;
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.font = { name: LIST_FONT, size: 8, bold: t === 'NOBET' };
+      if (t === 'NOBET') cell.value = nobetText;
+      else if (t === 'MESAI') cell.value = mesaiText;
+      if (isYellow(d)) cell.fill = solid(COLORS.yellow);
+    }
+    // Yıllık izin: hafta içi ardışık izin günleri birleştirilir; sarı sütunlar sarı kalır
+    let d = 1;
+    while (d <= N) {
+      const izin = (x: number) => x <= N && cells[s.id]?.[x]?.t === 'IZIN' && !isYellow(x);
+      if (!izin(d)) {
+        d++;
+        continue;
+      }
+      let e = d;
+      while (izin(e + 1)) e++;
+      if (e > d) ws.mergeCells(r, dayCol(d), r, dayCol(e));
+      const cell = ws.getCell(r, dayCol(d));
+      cell.value = e > d ? 'YILLIK İZİN' : 'Y.İ.';
+      cell.font = { name: LIST_FONT, bold: true, size: e > d ? 10 : 8 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', shrinkToFit: true };
+      d = e + 1;
+    }
+
+    const p = statOf(stats, s.id);
+    const sum = (k: number, v: number, font: Partial<ExcelJS.Font>) => {
+      const cell = ws.getCell(r, sumStart + k);
+      cell.value = round1(v);
+      cell.font = { name: LIST_FONT, size: 9, ...font };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    };
+    sum(0, p?.target ?? 0, {});
+    sum(1, p?.totalHours ?? 0, { bold: true });
+    sum(2, p?.nobetCount ?? 0, { italic: true, underline: true });
+    sum(3, netOvertime(p), { bold: true, italic: true });
+  });
+
+  // İmza blokları
+  const signs = (settings.signatures ?? []).filter((x) => x && (x.title || x.name)).slice(0, 3);
+  ws.getRow(signRow).height = 40;
+  if (signs.length) {
+    const cuts = signs.length === 3 ? [dayCol(Math.floor(N / 3)), dayCol(Math.floor(N * 0.7)), lastCol]
+      : signs.length === 2 ? [dayCol(Math.floor(N / 2)), lastCol] : [lastCol];
+    let from = 1;
+    signs.forEach((sg, i) => {
+      ws.mergeCells(signRow, from, signRow, cuts[i]);
+      const cell = ws.getCell(signRow, from);
+      cell.value = `${sg.title}
+${sg.name}`;
+      cell.font = { name: LIST_FONT, bold: true, size: 9 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      from = cuts[i] + 1;
+    });
+  }
+
+  // Kenarlıklar: içeride ince, dış çerçeve kalın
+  for (let r = 1; r <= signRow; r++) {
+    for (let c = 1; c <= lastCol; c++) {
+      ws.getCell(r, c).border = {
+        top: r === 1 ? MEDIUM : { style: 'thin' },
+        bottom: r === signRow ? MEDIUM : { style: 'thin' },
+        left: c === 1 ? MEDIUM : { style: 'thin' },
+        right: c === lastCol ? MEDIUM : { style: 'thin' },
+      };
+    }
+  }
+
+  setupPage(ws, '1:2');
+}
+
+function buildReport(wb: ExcelJS.Workbook, a: ExportArgs): void {
+  const { staff, stats } = a;
+  const ws = wb.addWorksheet('RAPOR');
+  const heads = [
+    'Personel', 'Nöbet Sayısı', 'Nöbet Saati', 'Mesai Sayısı', 'Mesai Saati',
+    'Hafta Sonu Çalışma (saat)', 'Resmî Tatil Çalışma (saat)', 'Toplam Fiilî Çalışma',
+    'Normal Hedef', 'İzin Günü', 'Düzeltilmiş Hedef', 'Fazla Mesai', 'Çalışma Eksiği',
+    'Boş Gün', 'Gün Aşırı Nöbet',
+  ];
+  const nameLen = staff.reduce((m, s) => Math.max(m, s.name.length), 0);
+  ws.getColumn(1).width = Math.max(22, Math.ceil(nameLen * 1.15) + 2);
+  for (let c = 2; c <= heads.length; c++) ws.getColumn(c).width = 12;
+
+  ws.mergeCells(1, 1, 1, heads.length);
+  const t = ws.getCell(1, 1);
+  t.value = `${a.settings.unitName || 'ANESTEZİ BİRİMİ'} ${MONTHS_TR[a.cal.month - 1]} ${a.cal.year} RAPOR`;
+  t.font = { name: FONT, bold: true, size: 14 };
+  t.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 26;
+
+  heads.forEach((h, i) => {
+    const c = ws.getCell(2, i + 1);
+    c.value = h;
+    c.font = { name: FONT, bold: true, size: 10 };
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    c.border = THIN;
+    c.fill = solid(COLORS.header);
+  });
+  ws.getRow(2).height = 45;
+
+  staff.forEach((s, i) => {
+    const p = statOf(stats, s.id);
+    const row: ExcelJS.CellValue[] = [
+      s.name, p?.nobetCount ?? 0, p?.nobetHours ?? 0, p?.mesaiCount ?? 0, p?.mesaiHours ?? 0,
+      p?.weekendHours ?? 0, p?.holidayHours ?? 0, p?.totalHours ?? 0, p?.baseTarget ?? 0,
+      p?.leaveDays ?? 0, p?.target ?? 0, p?.overtime ?? 0, p?.deficit ?? 0, p?.freeDays ?? 0,
+      p?.gunAsiriCount ?? 0,
+    ].map((v) => (typeof v === 'number' ? round1(v) : v));
+    row.forEach((v, k) => {
+      const c = ws.getCell(3 + i, k + 1);
+      c.value = v;
+      c.font = { name: FONT, size: 10 };
+      c.alignment = { horizontal: k === 0 ? 'left' : 'center', vertical: 'middle' };
+      c.border = THIN;
+    });
+  });
+
+  let r = 3 + staff.length + 1;
+  const sum: [string, number][] = [
+    ['Fazla mesai min', stats.overtimeMin],
+    ['Fazla mesai max', stats.overtimeMax],
+    ['Fazla mesai fark', stats.overtimeRange],
+    ['Fazla mesai ortalama', stats.overtimeMean],
+    ['Fazla mesai standart sapma', stats.overtimeStd],
+    ['Toplam nöbet', stats.totalNobet],
+    ['Toplam mesai', stats.totalMesai],
+  ];
+  for (const [label, v] of sum) {
+    const l = ws.getCell(r, 1);
+    l.value = label;
+    l.font = { name: FONT, bold: true, size: 10 };
+    l.border = THIN;
+    l.fill = solid(COLORS.header);
+    const c = ws.getCell(r, 2);
+    c.value = Math.round(v * 100) / 100;
+    c.font = { name: FONT, size: 10 };
+    c.alignment = { horizontal: 'center' };
+    c.border = THIN;
+    r++;
+  }
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 2 }];
+  setupPage(ws, '1:2');
+}
+
+export async function buildScheduleWorkbook(args: ExportArgs): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'VardiyaPro';
+  wb.created = new Date();
+  buildSchedule(wb, args);
+  buildReport(wb, args);
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\export\historyExcel.ts =====
+import ExcelJS from 'exceljs';
+import type { HistoryRow, MonthHistory } from '../core/history';
+import { aggregateAll, aggregateYear, historyYears } from '../core/history';
+import { MONTHS_TR } from '../core/types';
+import { saveBinaryFile } from '../data/backupIO';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+const COLS: { header: string; width: number; get: (r: HistoryRow) => number | string }[] = [
+  { header: 'PERSONEL', width: 28, get: (r) => r.name },
+  { header: 'AY SAYISI', width: 9, get: (r) => r.months },
+  { header: 'NÖBET SAYISI', width: 11, get: (r) => r.nobetCount },
+  { header: 'NÖBET SAATİ', width: 11, get: (r) => r.nobetHours },
+  { header: 'MESAİ SAYISI', width: 11, get: (r) => r.mesaiCount },
+  { header: 'MESAİ SAATİ', width: 11, get: (r) => r.mesaiHours },
+  { header: 'TOPLAM FİİLÎ SAAT', width: 13, get: (r) => r.totalHours },
+  { header: 'HEDEF (SAAT)', width: 11, get: (r) => r.target },
+  { header: 'FAZLA MESAİ / EKSİK (NET)', width: 15, get: (r) => r.net },
+  { header: 'YILLIK İZİN (GÜN)', width: 11, get: (r) => r.leaveDays },
+  { header: 'HAFTA SONU NÖBET', width: 11, get: (r) => r.weekendNobetCount },
+  { header: 'RESMÎ/ÖZEL GÜN NÖBET-MESAİ', width: 14, get: (r) => r.holidayDutyCount },
+  { header: 'HAFTA SONU SAAT', width: 11, get: (r) => r.weekendHours },
+  { header: 'RESMÎ TATİL SAAT', width: 11, get: (r) => r.holidayHours },
+  { header: 'GÜN AŞIRI NÖBET', width: 11, get: (r) => r.gunAsiriCount },
+];
+
+function addSheet(wb: ExcelJS.Workbook, name: string, title: string, rows: HistoryRow[]): void {
+  const ws = wb.addWorksheet(name.slice(0, 31));
+  ws.addRow([title]).font = { bold: true, size: 13 };
+  const head = ws.addRow(COLS.map((c) => c.header));
+  head.font = { bold: true };
+  head.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' };
+  head.height = 42;
+  COLS.forEach((c, i) => (ws.getColumn(i + 1).width = c.width));
+  for (const r of rows) ws.addRow(COLS.map((c) => c.get(r)));
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 2 }];
+}
+
+export function historyFileName(scope: string): string {
+  return `VARDIYAPRO_KAYITLAR_${scope.replace(/[^A-Za-z0-9_-]/g, '_')}.xlsx`;
+}
+
+/** Tüm zamanlar + yıl sayfaları + aylık sayfalar. */
+export async function buildHistoryWorkbook(history: MonthHistory[]): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'VardiyaPro';
+  addSheet(wb, 'TÜM ZAMANLAR', 'Tüm zamanlar', aggregateAll(history));
+  for (const y of historyYears(history)) addSheet(wb, `${y} YILI`, `${y} yılı toplamı`, aggregateYear(history, y));
+  for (const m of history) {
+    const label = `${MONTHS_TR[m.month - 1]} ${m.year}`;
+    addSheet(wb, label, label, m.rows);
+  }
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+export async function exportHistoryExcel(history: MonthHistory[], scope = 'TUM_ZAMANLAR'): Promise<string> {
+  const bytes = await buildHistoryWorkbook(history);
+  const name = historyFileName(scope);
+  await saveBinaryFile(name, bytes, XLSX_MIME);
+  return name;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\export\reportHtml.ts =====
+import { DOW_TR_SHORT, MONTHS_TR } from '../core/types';
+import type { ExportArgs } from './excel';
+import { COLORS, countDay, dayFill, dayText, formatDateTR, leaveRuns, netOvertime, round1, statOf } from './shared';
+
+export function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const css = (argb: string) => '#' + argb.slice(2);
+
+function overtimeChart(args: ExportArgs): string {
+  const { staff, stats } = args;
+  const rows = staff.map((s) => ({ name: s.name, v: netOvertime(statOf(stats, s.id)) }));
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.v)));
+  const rowH = 22;
+  const labelW = 190;
+  const half = 260;
+  const W = labelW + half * 2 + 60;
+  const H = rows.length * rowH + 30;
+  const zeroX = labelW + half;
+  let body = `<line x1="${zeroX}" y1="10" x2="${zeroX}" y2="${H - 10}" stroke="#555" stroke-width="1"/>`;
+  rows.forEach((r, i) => {
+    const y = 15 + i * rowH;
+    const w = (Math.abs(r.v) / max) * half;
+    const pos = r.v >= 0;
+    const x = pos ? zeroX : zeroX - w;
+    const color = pos ? css(COLORS.pos) : css(COLORS.neg);
+    const lx = pos ? zeroX + w + 4 : zeroX - w - 4;
+    body +=
+      `<text x="${labelW - 6}" y="${y + 12}" text-anchor="end" font-size="11">${escapeHtml(r.name)}</text>` +
+      `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="16" fill="${color}"/>` +
+      `<text x="${lx.toFixed(1)}" y="${y + 12}" text-anchor="${pos ? 'start' : 'end'}" font-size="11">${round1(r.v)}</text>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Fazla mesai karşılaştırması">${body}</svg>`;
+}
+
+export function buildReportHtml(args: ExportArgs): string {
+  const { cal, staff, cells, stats, settings } = args;
+  const unit = settings.unitName || 'ANESTEZİ BİRİMİ';
+  const title = `${unit} ${MONTHS_TR[cal.month - 1]} ${cal.year} MESAİ LİSTESİ`;
+  const ids = staff.map((s) => s.id);
+
+  const th = (inner: string, bg?: string, extra = '') =>
+    `<th style="${bg ? `background:${css(bg)};` : ''}"${extra}>${inner}</th>`;
+  let grid = '<table class="grid"><thead><tr>';
+  grid += th('SIRA', COLORS.header, ' rowspan="2"') + th('ADI SOYADI', COLORS.header, ' rowspan="2"');
+  for (const di of cal.days) grid += th(String(di.day), dayFill(di) ?? COLORS.white);
+  const sh = ['NORMAL MESAİ SAATİ', 'NÖBET SAATİ', 'NÖBET SAYISI', 'FAZLA MESAİ SAATİ', 'YILLIK İZİN GÜNÜ', 'BOŞ GÜN SAYISI'];
+  for (const h of sh) grid += th(h, COLORS.header, ' rowspan="2" class="sum"');
+  grid += '</tr><tr>';
+  for (const di of cal.days) grid += th(DOW_TR_SHORT[di.dow], dayFill(di) ?? COLORS.white, ' class="dow"');
+  grid += '</tr></thead><tbody>';
+
+  const totals = [0, 0, 0, 0, 0, 0];
+  staff.forEach((s, i) => {
+    const p = statOf(stats, s.id);
+    const vals = [p?.mesaiHours ?? 0, p?.nobetHours ?? 0, p?.nobetCount ?? 0, netOvertime(p), p?.leaveDays ?? 0, p?.freeDays ?? 0].map(round1);
+    vals.forEach((v, k) => (totals[k] += v));
+    grid += `<tr><td>${i + 1}</td><td class="name">${escapeHtml(s.name)}</td>`;
+    const runs = leaveRuns(cal, cells[s.id]);
+    for (let d = 1; d <= cal.daysInMonth; d++) {
+      const run = runs.find((r) => r.from === d);
+      if (run) {
+        grid += `<td colspan="${run.to - run.from + 1}" class="izin" style="background:${css(COLORS.izin)}">YILLIK İZİN</td>`;
+        d = run.to;
+        continue;
+      }
+      const di = cal.days[d - 1];
+      const t = cells[s.id]?.[d]?.t;
+      const bg = t === 'NOBET' ? COLORS.nobet : dayFill(di);
+      grid += `<td${t === 'NOBET' ? ' class="n"' : ''}${bg ? ` style="background:${css(bg)}"` : ''}>${dayText(cells, s.id, d, settings).replace('\n', '<br>')}</td>`;
+    }
+    for (const v of vals) grid += `<td class="sum">${v}</td>`;
+    grid += '</tr>';
+  });
+  grid += `<tr class="tot"><td colspan="2">TOPLAM</td><td colspan="${cal.daysInMonth}"></td>${totals.map((v) => `<td class="sum">${round1(v)}</td>`).join('')}</tr>`;
+  for (const [label, t] of [['NÖBETÇİ SAYISI', 'NOBET'], ['MESAİ SAYISI', 'MESAI']] as const) {
+    grid += `<tr class="tot"><td colspan="2">${label}</td>`;
+    for (const di of cal.days) {
+      const bg = dayFill(di);
+      grid += `<td${bg ? ` style="background:${css(bg)}"` : ''}>${countDay(cells, ids, di.day, t)}</td>`;
+    }
+    grid += `<td colspan="6"></td></tr>`;
+  }
+  grid += '</tbody></table>';
+
+  const hols = cal.days.filter((d) => d.holiday);
+  const legend =
+    `<div class="legend"><span><b class="sw" style="background:${css(COLORS.nobet)}"></b> Nöbet: ${escapeHtml(settings.nobetStart)} – ertesi gün ${escapeHtml(settings.nobetStart)} (24 saat)</span>` +
+    `<span>Mesai: ${escapeHtml(settings.mesaiStart)} – ${escapeHtml(settings.mesaiEnd)}</span>` +
+    `<span><b class="sw" style="background:${css(COLORS.yellow)}"></b> Hafta sonu / resmî tatil</span>` +
+    `<span><b class="sw" style="background:${css(COLORS.izin)}"></b> YILLIK İZİN</span></div>` +
+    (hols.length
+      ? `<div class="legend"><b>Resmî tatiller:</b> ${hols
+          .map((d) => `${escapeHtml(d.holiday!.name)} (${formatDateTR(d.date)})`)
+          .join('; ')}</div>`
+      : '');
+
+  const heads = ['Personel', 'Nöbet Sayısı', 'Nöbet Saati', 'Mesai Sayısı', 'Mesai Saati', 'Hafta Sonu Çalışma (saat)', 'Resmî Tatil Çalışma (saat)', 'Toplam Fiilî Çalışma', 'Normal Hedef', 'İzin Günü', 'Düzeltilmiş Hedef', 'Fazla Mesai', 'Çalışma Eksiği', 'Boş Gün', 'Gün Aşırı Nöbet'];
+  let rep = `<table class="rep"><thead><tr>${heads.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>`;
+  for (const s of staff) {
+    const p = statOf(stats, s.id);
+    const v = [p?.nobetCount, p?.nobetHours, p?.mesaiCount, p?.mesaiHours, p?.weekendHours, p?.holidayHours, p?.totalHours, p?.baseTarget, p?.leaveDays, p?.target, p?.overtime, p?.deficit, p?.freeDays, p?.gunAsiriCount].map((x) => round1(x ?? 0));
+    rep += `<tr><td class="name">${escapeHtml(s.name)}</td>${v.map((x) => `<td>${x}</td>`).join('')}</tr>`;
+  }
+  rep += '</tbody></table>';
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const summary =
+    `<table class="rep summ"><tbody>` +
+    [
+      ['Fazla mesai min', stats.overtimeMin],
+      ['Fazla mesai max', stats.overtimeMax],
+      ['Fazla mesai fark', stats.overtimeRange],
+      ['Fazla mesai ortalama', stats.overtimeMean],
+      ['Fazla mesai standart sapma', stats.overtimeStd],
+      ['Toplam nöbet', stats.totalNobet],
+      ['Toplam mesai', stats.totalMesai],
+    ]
+      .map(([l, v]) => `<tr><th>${l}</th><td>${r2(v as number)}</td></tr>`)
+      .join('') +
+    `</tbody></table>`;
+
+  return `<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>
+@page { size: A4 landscape; margin: 8mm; }
+* { box-sizing: border-box; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 9px; color: #000; margin: 0; }
+h1 { text-align: center; font-size: 16px; margin: 0 0 6px; }
+h2 { font-size: 12px; margin: 10px 0 4px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #000; padding: 2px 1px; text-align: center; }
+th { font-size: 8px; }
+td.name { text-align: left; white-space: nowrap; padding: 2px 4px; }
+table.grid td { font-size: 6.5px; line-height: 1.15; }
+table.grid td.name { font-size: 9px; }
+td.n, td.izin { font-weight: bold; }
+td.izin { font-size: 8px; }
+th.dow { font-size: 7px; }
+th.sum { width: 38px; }
+tr.tot td { font-weight: bold; background: #D9D9D9; }
+tr.tot td[style] { background: inherit; }
+.legend { margin-top: 6px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 9px; }
+.sw { display: inline-block; width: 10px; height: 10px; border: 1px solid #000; vertical-align: middle; }
+table.rep th { background: #D9D9D9; }
+table.summ { width: auto; margin-top: 8px; }
+table.summ th { text-align: left; padding: 2px 6px; }
+.pb { page-break-before: always; }
+* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+</style></head><body>
+<h1>${escapeHtml(title)}</h1>
+${grid}
+${legend}
+<div class="pb"></div>
+<h2>Personel Raporu</h2>
+${rep}
+${summary}
+<h2>Fazla Mesai Karşılaştırması (net saat)</h2>
+${overtimeChart(args)}
+</body></html>`;
+}
+
+
+===== FILE: C:\Users\Mehmet\Desktop\VardiyaProV2\src\export\shared.ts =====
+import type { Cells, DayInfo, MonthCalendar, PersonStats, ScheduleStats } from '../core/types';
+
+export const COLORS = {
+  yellow: 'FFFFFF00',
+  halfYellow: 'FFFFF2CC',
+  nobet: 'FFF4B183',
+  izin: 'FFC6E0B4',
+  header: 'FFD9D9D9',
+  white: 'FFFFFFFF',
+  pos: 'FFC0504D',
+  neg: 'FF4F81BD',
+} as const;
+
+/** Gün sütununun zemin rengi (ARGB) ya da undefined (beyaz). */
+export function dayFill(di: DayInfo): string | undefined {
+  if (di.kind === 'saturday' || di.kind === 'sunday' || di.kind === 'holiday') return COLORS.yellow;
+  if (di.kind === 'halfHoliday') return COLORS.halfYellow;
+  return undefined;
+}
+
+export interface LeaveRun {
+  from: number;
+  to: number;
+}
+
+/** Ay içindeki ardışık IZIN günü blokları (yalnızca hücre türüne göre). */
+export function leaveRuns(cal: MonthCalendar, row: Record<number, { t: string }> | undefined): LeaveRun[] {
+  const runs: LeaveRun[] = [];
+  let start = 0;
+  for (let d = 1; d <= cal.daysInMonth + 1; d++) {
+    const isIzin = d <= cal.daysInMonth && row?.[d]?.t === 'IZIN';
+    if (isIzin && !start) start = d;
+    if (!isIzin && start) {
+      runs.push({ from: start, to: d - 1 });
+      start = 0;
+    }
+  }
+  return runs;
+}
+
+/** Hücre metni: nöbet "08:30\n08:30", mesai "08:30\n16:30" (iki satır). */
+export function dayText(
+  cells: Cells,
+  staffId: string,
+  day: number,
+  s: { nobetStart: string; mesaiStart: string; mesaiEnd: string },
+): string {
+  const t = cells[staffId]?.[day]?.t;
+  return t === 'NOBET' ? `${s.nobetStart}\n${s.nobetStart}` : t === 'MESAI' ? `${s.mesaiStart}\n${s.mesaiEnd}` : '';
+}
+
+export function countDay(cells: Cells, staffIds: string[], day: number, t: 'NOBET' | 'MESAI'): number {
+  let n = 0;
+  for (const id of staffIds) if (cells[id]?.[day]?.t === t) n++;
+  return n;
+}
+
+export function statOf(stats: ScheduleStats, id: string): PersonStats | undefined {
+  return stats.persons.find((p) => p.staffId === id);
+}
+
+/** Fazla mesai sütunu: açık varsa negatif. */
+export function netOvertime(p: PersonStats | undefined): number {
+  if (!p) return 0;
+  return p.deficit > 0 ? -p.deficit : p.overtime;
+}
+
+export const TR_ASCII: Record<string, string> = { İ: 'I', Ş: 'S', Ğ: 'G', Ü: 'U', Ö: 'O', Ç: 'C' };
+
+export function formatDateTR(date: string): string {
+  const [y, m, d] = date.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+export function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+

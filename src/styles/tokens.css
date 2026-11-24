@@ -1,0 +1,105 @@
+/* VardiyaPro Apple-Craft & Cognitive Psychology Design Tokens
+ * Dual Theme: Calm Light (:root) & OLED-Calm Dark ([data-theme="dark"])
+ * Strict GPU-only motion & prefers-reduced-motion compliance.
+ */
+
+:root {
+  --vp-bg: #F5F5F7;
+  --vp-surface: #FFFFFF;
+  --vp-surface-alt: #F0F0F3;
+  --vp-border: rgba(0, 0, 0, 0.08);
+  --vp-text: #111113;
+  --vp-text-muted: #6E6E73;
+
+  /* Single Controlled Accent (Von Restorff) */
+  --vp-accent: #0A84FF;
+  --vp-accent-soft: rgba(10, 132, 255, 0.12);
+  --vp-on-accent: #FFFFFF;
+
+  /* Semantic Shift Palette (Low saturation, 12% surface opacity) */
+  --vp-shift-day-fg: #B45309;
+  --vp-shift-day-bg: rgba(180, 83, 9, 0.12);
+  --vp-shift-evening-fg: #4338CA;
+  --vp-shift-evening-bg: rgba(67, 56, 202, 0.12);
+  --vp-shift-night-fg: #1D4ED8;
+  --vp-shift-night-bg: rgba(29, 78, 216, 0.12);
+  --vp-shift-24h-fg: #BE123C;
+  --vp-shift-24h-bg: rgba(190, 18, 60, 0.12);
+  --vp-shift-leave-fg: #15803D;
+  --vp-shift-leave-bg: rgba(21, 128, 61, 0.12);
+  --vp-shift-oncall-fg: #6D28D9;
+  --vp-shift-oncall-bg: rgba(109, 40, 217, 0.12);
+
+  /* Typography */
+  --vp-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
+
+  /* Motion (GPU-only: transform, opacity) */
+  --vp-ease-open: cubic-bezier(0.16, 1, 0.3, 1);
+  --vp-ease-close: cubic-bezier(0.7, 0, 0.84, 0);
+  --vp-duration-open: 220ms;
+  --vp-duration-close: 120ms;
+  --vp-duration-instant: 100ms;
+}
+
+[data-theme="dark"] {
+  --vp-bg: #0B0B0D;
+  --vp-surface: #141417;
+  --vp-surface-alt: #1C1C21;
+  --vp-border: rgba(255, 255, 255, 0.08);
+  --vp-text: #F5F5F7;
+  --vp-text-muted: #8E8E93;
+
+  --vp-accent: #0A84FF;
+  --vp-accent-soft: rgba(10, 132, 255, 0.16);
+  --vp-on-accent: #FFFFFF;
+
+  /* High-contrast accessible foregrounds (>= 4.5:1 on OLED-Calm Dark) */
+  --vp-shift-day-fg: #F59E0B;
+  --vp-shift-day-bg: rgba(180, 83, 9, 0.18);
+  --vp-shift-evening-fg: #818CF8;
+  --vp-shift-evening-bg: rgba(67, 56, 202, 0.20);
+  --vp-shift-night-fg: #60A5FA;
+  --vp-shift-night-bg: rgba(29, 78, 216, 0.20);
+  --vp-shift-24h-fg: #FB7185;
+  --vp-shift-24h-bg: rgba(190, 18, 60, 0.20);
+  --vp-shift-leave-fg: #4ADE80;
+  --vp-shift-leave-bg: rgba(21, 128, 61, 0.18);
+  --vp-shift-oncall-fg: #A78BFA;
+  --vp-shift-oncall-bg: rgba(109, 40, 217, 0.20);
+}
+
+html, body {
+  font-family: var(--vp-font-sans);
+  background-color: var(--vp-bg);
+  color: var(--vp-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.vp-transition-open {
+  transition: transform var(--vp-duration-open) var(--vp-ease-open),
+              opacity var(--vp-duration-open) var(--vp-ease-open);
+}
+
+.vp-transition-close {
+  transition: transform var(--vp-duration-close) var(--vp-ease-close),
+              opacity var(--vp-duration-close) var(--vp-ease-close);
+}
+
+.vp-transition-instant {
+  transition: transform var(--vp-duration-instant) var(--vp-ease-open),
+              opacity var(--vp-duration-instant) var(--vp-ease-open);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

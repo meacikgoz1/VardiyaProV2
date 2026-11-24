@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+.expo-android-check/
+dist/
+VardiyaPro/
+ortools-service/
+supabase/
+ornek/
+scripts/
+*.txt
+*.log

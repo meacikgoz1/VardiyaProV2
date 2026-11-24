@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+.expo-android-check/
+dist/
+web-build/
+*.log
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.pem
+# Gemini'nin yan\u0131na b\u0131rakt\u0131\u011f\u0131 i\u00e7 i\u00e7e eski proje kopyas\u0131 (kendi .git klas\u00f6r\u00fc var)
+/VardiyaPro/

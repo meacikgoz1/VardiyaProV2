@@ -1,0 +1,352 @@
+/**
+ * VardiyaPro çekirdek tip sözleşmesi.
+ * src/core tamamen saf TypeScript'tir: React / React Native / Firebase import ETMEZ.
+ */
+
+/** 'YYYY-MM-DD' */
+export type ISODate = string;
+
+export interface DateRange {
+  start: ISODate;
+  end: ISODate; // dahil
+}
+
+export interface Staff {
+  id: string;
+  name: string;
+  active: boolean;
+  /** NÖBET TUTABİLİR: KAPALI ise kesinlikle nöbet alamaz, nöbet eşitliğine dahil edilmez. */
+  canNobet: boolean;
+  /** Yıllık izin dönemleri (takvim tarih aralığı, hafta sonları dahil girilebilir). */
+  leaves: DateRange[];
+  /** "İSTEK VAR MI?" anahtarı */
+  requestsEnabled: boolean;
+  /** Boş gün talepleri — kesin kısıt: bu günlere görev yazılamaz. */
+  requests: DateRange[];
+  createdAt: string;
+  note?: string;
+}
+
+export type DayKind = 'weekday' | 'saturday' | 'sunday' | 'holiday' | 'halfHoliday';
+
+export interface Holiday {
+  date: ISODate;
+  name: string;
+  /** Yarım gün (arife, 28 Ekim öğleden sonra) */
+  half: boolean;
+  kind: 'official' | 'religious' | 'arife';
+  /** Kesinleşmemiş (tahmini) tarih */
+  tentative: boolean;
+}
+
+/** Kullanıcının tatil listesinde yaptığı düzenlemeler (yıl bağımsız, tarih bazlı). */
+export interface HolidayEdits {
+  added: Holiday[];
+  removed: ISODate[];
+}
+
+export type GapRuleMode = 'none' | 'max_days' | 'no_extra_gap';
+
+export interface GapRule {
+  mode: GapRuleMode;
+  /** Yalnızca mode === 'max_days' için geçerli (1..15, varsayılan 4). */
+  maxDays?: number;
+}
+
+export interface GapDiagnostics {
+  totalExtraGapDays: number;
+  maxExtraGapExceeded: number;
+  reasonIfNonZero?: string;
+}
+
+/** Bir gün için gereken personel: nöbet sayısı KESİN, mesai sayısı ayara göre en az/kesin. */
+export interface DayDemand {
+  nobet: number;
+  mesai: number;
+}
+
+export interface Settings {
+  unitName: string; // 'ANESTEZİ BİRİMİ'
+  /** 'HH:MM' — nöbet her zaman 24 saat sürer (değiştirilemez kural). */
+  nobetStart: string;
+  mesaiStart: string;
+  mesaiEnd: string;
+  /** Normal çalışma hedefi için günlük saat (varsayılan 8). */
+  dailyNormalHours: number;
+  /** Yarım gün tatilde çalışılan/hedefe yazılan saat (varsayılan 4). */
+  halfDayHours: number;
+  demandDefaults: Record<DayKind, DayDemand>;
+  /**
+   * Haftanın gününe göre ihtiyaç (0 = Pazar … 6 = Cumartesi): "her Pazartesi 3 mesai, 1 nöbet".
+   * Tanımlı gün için demandDefaults'un hafta içi/Cumartesi/Pazar değerinin yerine geçer.
+   * Resmî tatil ve yarım gün tatil bundan etkilenmez; güne özel ayar her şeyden önceliklidir.
+   */
+  dowDemand?: Partial<Record<number, DayDemand>>;
+  /** 'min': mesai ihtiyacı en az; motor eşitlik için fazladan mesai yazabilir. 'exact': tam sayı. */
+  mesaiDemandMode: 'min' | 'exact';
+  /**
+   * 'hard' (varsayılan): gün aşırı nöbet (nöbet – boş – nöbet, d ve d+2) KESİN yasak; imkânsızsa çizelge
+   * oluşturulmaz, neden bildirilir. 'soft': yalnızca azaltılır.
+   * Nöbet – boş – mesai her zaman serbesttir ama tercih edilmez; motor olabildiğince azaltır.
+   */
+  gunAsiriMode: 'hard' | 'soft';
+  /**
+   * En uzun ardışık boşluk (gün): iki görev (nöbet/mesai) arasındaki görevsiz gün dizisi bundan uzun
+   * olmamalı. 0 = kural kapalı. Nöbet sonrası dinlenme boşluğa sayılır; izin/istek/kilitli boş gün diziyi keser.
+   */
+  maxGap: number;
+  /** 'hard' (varsayılan): uzun boşluk yazılmaz, gerekirse kullanıcıya sorulur. 'soft': yalnızca azaltılır. */
+  gapMode: 'hard' | 'soft';
+  /** 3 modlu esnek peşpeşe boşluk kuralı (none | max_days | no_extra_gap). */
+  gapRule?: GapRule;
+  /** Kurum yöntemi: bir nöbet için fiilî çalışmaya yazılacak saat (varsayılan 24 = gerçek süre). */
+  nobetCreditHours: number;
+  /** 'startMonth': nöbet saatleri başladığı aya yazılır. 'split': takvim gününe göre bölünür. */
+  nobetAttribution: 'startMonth' | 'split';
+  solverTimeMs: number;
+  /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
+  equalizeWeekend: boolean;
+  /** Özel günlerde (resmî tatil) nöbet sayıları da eşitlenir. */
+  equalizeHoliday: boolean;
+  /** Beyaz etiket: uygulama adı ve vurgu rengi (#RRGGBB). Boşsa VardiyaPro / turuncu. */
+  brandName?: string;
+  accentColor?: string;
+  /** Excel listesinin altındaki imza blokları (en çok 3): unvan + ad soyad */
+  signatures: { title: string; name: string }[];
+}
+
+export type CellType =
+  | 'NOBET' // 24 saat nöbet başlangıcı
+  | 'MESAI'
+  | 'IZIN' // yıllık izin
+  | 'BOS'
+  | 'DINLENME' // nöbet sonrası zorunlu dinlenme
+  | 'ISTEK' // istek nedeniyle boş
+  | 'TATIL'; // resmî tatilde görevsiz
+
+export interface Cell {
+  t: CellType;
+  /** Manuel kilit: yeniden optimizasyonda korunur. */
+  locked?: boolean;
+  /** İzin öncesi/sonrası hafta sonu boşluğu */
+  leaveWeekend?: boolean;
+}
+
+/** cells[staffId][gün (1..N)] */
+export type Cells = Record<string, Record<number, Cell>>;
+
+export interface DayInfo {
+  day: number; // 1..N
+  date: ISODate;
+  /** 0 = Pazar ... 6 = Cumartesi */
+  dow: number;
+  kind: DayKind;
+  holiday?: Holiday;
+  demand: DayDemand;
+  /** Bu günün normal çalışma hedefine katkısı (saat). */
+  targetHours: number;
+}
+
+export interface MonthCalendar {
+  year: number;
+  month: number; // 1..12
+  daysInMonth: number;
+  days: DayInfo[]; // index = day-1
+}
+
+/** Önceki ayın sonundan taşan bilgiler. */
+export interface PrevMonthInfo {
+  /** Önceki ayın SON gününde nöbet başlatan personeller → bu ayın 1'i DİNLENME. */
+  nobetOnLastDay: string[];
+  /** Önceki ayın sondan bir önceki gününde nöbet tutanlar → 1'inde nöbet gün aşırı olur. */
+  nobetOnSecondLastDay: string[];
+}
+
+export type BlockReason = 'IZIN' | 'IZIN_HS' | 'ISTEK' | 'DINLENME_PREV';
+
+export interface StaffBlocks {
+  /** byDay[gün] = engel nedeni (yoksa tanımsız) */
+  byDay: Record<number, BlockReason>;
+  /** Sonraki ayın 1'i izin/istek/izin hafta sonu ise ayın son gününde nöbet başlatılamaz. */
+  nextMonthFirstDayBlocked: boolean;
+}
+
+export interface PersonStats {
+  staffId: string;
+  name: string;
+  canNobet: boolean;
+  nobetCount: number;
+  nobetHours: number;
+  mesaiCount: number;
+  mesaiHours: number;
+  /** Cumartesi/Pazar takvim günlerine düşen fiilî çalışma saati */
+  weekendHours: number;
+  /** Resmî tatil (tam+yarım tatil kısmı) günlerine düşen fiilî çalışma saati */
+  holidayHours: number;
+  totalHours: number;
+  baseTarget: number;
+  /** Hedeften düşen yıllık izin günü (hafta içi, tatil olmayan) */
+  leaveDays: number;
+  leaveHours: number;
+  /** Düzeltilmiş hedef = baseTarget - leaveHours */
+  target: number;
+  /** totalHours - target */
+  net: number;
+  overtime: number; // max(net,0)
+  deficit: number; // max(-net,0)
+  freeDays: number;
+  freeWeekendDays: number;
+  gunAsiriCount: number;
+  /** Nöbet – boş – mesai sayısı (nöbet d, mesai d+2): serbest ama tercih edilmez */
+  restThenMesaiCount: number;
+  weekendNobetCount: number;
+  holidayDutyCount: number;
+  /** En uzun ardışık boşluk (gün; bkz. gaps.ts) */
+  maxGap: number;
+  /** settings.maxGap'ten uzun boşluk sayısı (kural kapalıysa 0) */
+  longGapCount: number;
+}
+
+export interface ScheduleStats {
+  persons: PersonStats[];
+  overtimeMin: number;
+  overtimeMax: number;
+  overtimeRange: number;
+  overtimeMean: number;
+  overtimeStd: number;
+  nobetRange: number; // yalnızca nöbet tutabilenler arasında
+  mesaiRange: number;
+  freeRange: number;
+  gunAsiriTotal: number;
+  restThenMesaiTotal: number;
+  /** maxGap'ten uzun boşluk sayısı (tüm personel) */
+  longGapTotal: number;
+  totalNobet: number;
+  totalMesai: number;
+  totalOvertime: number;
+}
+
+export interface Violation {
+  code:
+    | 'REST_AFTER_NOBET'
+    | 'NOBET_NOT_ALLOWED'
+    | 'WORK_ON_LEAVE'
+    | 'WORK_ON_LEAVE_WEEKEND'
+    | 'WORK_ON_REQUEST'
+    | 'NOBET_INTO_BLOCKED'
+    | 'DEMAND_NOBET'
+    | 'DEMAND_MESAI'
+    | 'GUN_ASIRI'
+    | 'LONG_GAP'
+    | 'INACTIVE_STAFF';
+  severity: 'hard' | 'soft';
+  staffId?: string;
+  day?: number;
+  message: string; // Türkçe
+}
+
+export interface Diagnosis {
+  day?: number;
+  staffId?: string;
+  message: string; // Sorunun nedeni (Türkçe)
+  suggestion: string; // Çözüm önerisi (Türkçe)
+}
+
+/** Kullanıcı kilitleri: yalnızca atanabilir durumlar. */
+export type LockValue = 'NOBET' | 'MESAI' | 'BOS';
+export type Locks = Record<string, Record<number, LockValue>>;
+export type NobetOverrides = Record<string, { count?: number; days?: number[] }>;
+
+export interface SolveInput {
+  calendar: MonthCalendar;
+  /** Yalnızca aktif personel */
+  staff: Staff[];
+  settings: Settings;
+  prev: PrevMonthInfo;
+  locks: Locks;
+  /**
+   * O aya özel kişi nöbet isteği: count verilirse kişi tam o kadar nöbet alır (nöbet eşitliği hesabından
+   * muaf tutulur); canNobet=false olan (yalnızca mesai) personel de bu sayede o ay nöbet tutabilir.
+   * Belirli günler istenirse bunlar NOBET kilidi (locks) olarak gelir.
+   */
+  nobetOverrides?: NobetOverrides;
+  seed?: number;
+  /** 0..1 ilerleme ve aşama adı */
+  onProgress?: (fraction: number, stage: string) => void;
+}
+
+export type SolveResult =
+  | {
+      ok: true;
+      cells: Cells;
+      stats: ScheduleStats;
+      warnings: string[];
+      /** gün aşırı kısıtı kesin kural olarak uygulandı mı (gunAsiriMode === 'hard' ise her zaman true) */
+      gunAsiriHardApplied: boolean;
+      /** Boşluk kuralı tanı bilgisi (özellikle no_extra_gap ve max_days için) */
+      diagnostics?: GapDiagnostics;
+    }
+  | {
+      ok: false;
+      diagnoses: Diagnosis[];
+      /** 'gap': yalnızca en uzun boşluk kuralı (gapMode 'hard') sağlanamadı; 'soft' ile çözüm denenebilir. */
+      reason?: 'gap';
+    };
+
+export interface MonthPlan {
+  id: string; // 'YYYY-MM'
+  year: number;
+  month: number;
+  /** Güne özel personel ihtiyacı (kullanıcı girdisi) */
+  demandOverrides: Record<number, DayDemand>;
+  demandConfirmed: boolean;
+  /** Kullanıcı bu ay için zorunlu gün aşırı nöbeti onayladı (nöbet–boş–nöbet serbest, azaltılır). */
+  allowGunAsiri?: boolean;
+  /** Kullanıcı bu ay için zorunlu uzun boşluğu (maxGap'ten uzun) onayladı (kural yalnızca azaltılır). */
+  allowLongGap?: boolean;
+  /** Bu ay için kişiye özel nöbet sayısı / günleri isteği (solver.nobetOverrides ve kilitlere çevrilir). */
+  nobetOverrides?: NobetOverrides;
+  cells: Cells | null;
+  status: 'empty' | 'generated' | 'edited' | 'infeasible';
+  generatedAt?: string;
+  /** Çizelge oluşturulduğu andaki personel listesi (personel geçmişi için) */
+  staffSnapshot: Staff[];
+  warnings: string[];
+  diagnoses: Diagnosis[];
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  unitName: 'ANESTEZİ BİRİMİ',
+  nobetStart: '08:30',
+  mesaiStart: '08:30',
+  mesaiEnd: '16:30',
+  dailyNormalHours: 8,
+  halfDayHours: 4,
+  demandDefaults: {
+    weekday: { nobet: 1, mesai: 3 },
+    halfHoliday: { nobet: 1, mesai: 3 },
+    saturday: { nobet: 1, mesai: 0 },
+    sunday: { nobet: 1, mesai: 0 },
+    holiday: { nobet: 1, mesai: 0 },
+  },
+  mesaiDemandMode: 'min',
+  gunAsiriMode: 'hard',
+  maxGap: 4,
+  gapMode: 'hard',
+  nobetCreditHours: 24,
+  nobetAttribution: 'startMonth',
+  solverTimeMs: 4000,
+  equalizeWeekend: false,
+  equalizeHoliday: false,
+  signatures: [
+    { title: 'BİRİM SORUMLUSU', name: 'SABRİ ÇAYIR' },
+    { title: 'SAĞLIK BAKIM HİZMETLERİ MÜDÜRÜ', name: 'SERAP GÖK' },
+    { title: 'BAŞHEKİM', name: 'Uzm.Dr.Tulu Emre EKEM' },
+  ],
+};
+
+export const MONTHS_TR = [
+  'OCAK', 'ŞUBAT', 'MART', 'NİSAN', 'MAYIS', 'HAZİRAN',
+  'TEMMUZ', 'AĞUSTOS', 'EYLÜL', 'EKİM', 'KASIM', 'ARALIK',
+];
+export const DOW_TR_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
