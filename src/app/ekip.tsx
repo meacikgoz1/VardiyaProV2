@@ -29,6 +29,7 @@ import {
   T,
   TextField,
   Title,
+  useSheetInput,
 } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 
@@ -132,6 +133,7 @@ function RoleSegment({ value, onChange }: { value: Role; onChange: (r: Role) => 
 function AddSheet({ bulk, onBulk, onDone }: { bulk: boolean; onBulk: () => void; onDone: () => void }) {
   const { t: tr } = useI18n();
   const th = useTheme();
+  const sheetInput = useSheetInput();
   const [name, setName] = useState('');
   const [bulkText, setBulkText] = useState('');
   const [role, setRole] = useState<Role>('both');
@@ -172,6 +174,7 @@ function AddSheet({ bulk, onBulk, onDone }: { bulk: boolean; onBulk: () => void;
             onChangeText={setBulkText}
             multiline
             autoFocus
+            {...sheetInput}
             placeholder={tr('v3.team.bulkPlaceholder')}
             placeholderTextColor={th.textMuted}
             style={{

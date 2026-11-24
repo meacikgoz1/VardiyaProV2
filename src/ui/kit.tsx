@@ -8,6 +8,7 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -22,6 +23,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { triggerHaptic } from '../lib/haptics';
 import { fontSans, useLayout, useTheme } from './theme';
@@ -618,6 +620,7 @@ export function TextField({
 }) {
   const t = useTheme();
   const [focused, setFocused] = useState(false);
+  const sheetInput = useSheetInput();
   return (
     <View>
       <T size={13} muted>
@@ -648,8 +651,14 @@ export function TextField({
           ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
           ...(focused ? { borderColor: t.primary } : {}),
         }}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          setFocused(true);
+          sheetInput.onFocus();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          sheetInput.onBlur();
+        }}
       />
     </View>
   );
@@ -707,10 +716,53 @@ export function ProgressBar({ value }: { value: number }) {
 // Alt sayfa (sheet)
 // ---------------------------------------------------------------------------
 
+/**
+ * Sheet içindeki metin alanları odaklandığını bildirir. Android'de uygulama kenardan kenara
+ * çizildiği için pencere klavyeyle küçülmez ve Modal penceresinde klavye olayları her cihazda
+ * gelmez; bu yüzden odak varken sheet ekranın üstüne taşınır (klavye altta kalan boşluğu örter).
+ */
+const SheetInputContext = React.createContext<((focused: boolean) => void) | null>(null);
+
+/** Metin alanı için onFocus/onBlur; sheet dışında etkisizdir. */
+export function useSheetInput() {
+  const report = React.useContext(SheetInputContext);
+  return {
+    onFocus: () => report?.(true),
+    onBlur: () => report?.(false),
+  };
+}
+
+/** Klavye olayları gelirse klavyenin sheet'i ne kadar örttüğü (px). */
+function useKeyboardOverlap(ref: React.RefObject<React.ComponentRef<typeof View> | null>, active: boolean): number {
+  const [overlap, setOverlap] = useState(0);
+  useEffect(() => {
+    if (!useNative || !active) return;
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      const top = e.endCoordinates.screenY;
+      const node = ref.current;
+      if (!node) return setOverlap(e.endCoordinates.height);
+      // Pencere klavyeyle küçülüyorsa (adjustResize) örtüşme 0 çıkar; çift kaydırma olmaz
+      node.measureInWindow((_x: number, y: number, _w: number, h: number) => setOverlap(Math.max(0, Math.round(y + h - top))));
+    });
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setOverlap(0));
+    return () => {
+      show.remove();
+      hide.remove();
+      setOverlap(0);
+    };
+  }, [ref, active]);
+  return overlap;
+}
+
 export function Sheet({ visible, onClose, children, closeLabel }: { visible: boolean; onClose: () => void; children: React.ReactNode; closeLabel: string }) {
   const t = useTheme();
   const reduced = useReduceMotion();
   const { height } = useLayout();
+  const insets = useSafeAreaInsets();
+  const hostRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [inputs, setInputs] = useState(0);
+  const reportInput = React.useCallback((f: boolean) => setInputs((n) => Math.max(0, n + (f ? 1 : -1))), []);
   const [shown, setShown] = useState(visible);
   if (visible && !shown) setShown(true);
   const [p] = useState(() => new Animated.Value(0));
@@ -731,9 +783,26 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
     });
   }, [visible, reduced, p]);
 
+  const overlap = useKeyboardOverlap(hostRef, shown);
+  // Yerel cihazda yazarken sheet üste çıkar; klavye olayı gelirse yüksekliği ona göre kısılır
+  const lifted = useNative && inputs > 0;
+  const topGap = insets.top + 12;
+  const maxH = lifted ? height - topGap - Math.max(overlap, 0) - 8 : (height - overlap) * 0.9;
+  // Kapanınca odak sayacı sıfırlanır (bir sonraki açılış alttan başlar)
+  if (!shown && inputs) setInputs(0);
+
   return (
-    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <View
+        ref={hostRef}
+        style={{
+          flex: 1,
+          justifyContent: lifted ? 'flex-start' : 'flex-end',
+          alignItems: 'center',
+          paddingTop: lifted ? topGap : 0,
+          paddingBottom: lifted ? 0 : overlap,
+        }}
+      >
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.28)', opacity: p }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={closeLabel} />
         </Animated.View>
@@ -741,21 +810,105 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
           style={{
             width: '100%',
             maxWidth: 520,
-            maxHeight: height * 0.9,
+            maxHeight: maxH,
             backgroundColor: t.surface,
+            borderRadius: lifted ? 20 : 0,
             borderTopLeftRadius: 20,
             borderTopRightRadius: 20,
             paddingTop: 8,
+            paddingBottom: lifted ? 0 : insets.bottom,
             transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [Math.min(height, 600), 0] }) }],
           }}
         >
           <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: t.border, alignSelf: 'center', marginBottom: 12 }} />
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
-            {children}
+            <SheetInputContext.Provider value={reportInput}>{children}</SheetInputContext.Provider>
           </ScrollView>
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+/**
+ * Ayın küçük takvim ızgarası (Pazartesi başlangıçlı). Gün seçimi için; `marked` günler
+ * altlarında küçük bir noktayla işaretlenir (ör. zaten kişi sayısı girilmiş tarihler).
+ */
+export function MonthGrid({
+  firstDow,
+  daysInMonth,
+  selected,
+  marked = [],
+  onToggle,
+  dayLabel,
+  weekdayLabels,
+}: {
+  /** Ayın 1'inin haftanın günü (0 = Pazar) */
+  firstDow: number;
+  daysInMonth: number;
+  selected: number[];
+  marked?: number[];
+  onToggle: (day: number) => void;
+  /** Erişilebilirlik etiketi, ör. "12 Aralık, Cumartesi" */
+  dayLabel: (day: number) => string;
+  /** Pazartesiden Pazara 7 kısa ad */
+  weekdayLabels: string[];
+}) {
+  const t = useTheme();
+  const lead = (firstDow + 6) % 7;
+  const cells: (number | null)[] = [...Array.from({ length: lead }, () => null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  const cellW = `${100 / 7}%` as const;
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', marginBottom: 4 }}>
+        {weekdayLabels.map((w, i) => (
+          <View key={i} style={{ width: cellW, alignItems: 'center' }}>
+            <T size={12} muted weight="500">
+              {w}
+            </T>
+          </View>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        {cells.map((d, i) => {
+          if (d == null) return <View key={`e${i}`} style={{ width: cellW, height: 46 }} />;
+          const on = selected.includes(d);
+          const mark = marked.includes(d);
+          return (
+            <Pressable
+              key={d}
+              onPress={() => {
+                triggerHaptic('selection');
+                onToggle(d);
+              }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={dayLabel(d)}
+              style={{ width: cellW, height: 46, alignItems: 'center', justifyContent: 'center' }}
+            >
+              {({ pressed }) => (
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: on ? t.primary : pressed ? t.surfaceAlt : 'transparent',
+                  }}
+                >
+                  <T size={15} weight={on ? '600' : '400'} tabular color={on ? t.onPrimary : undefined}>
+                    {d}
+                  </T>
+                  <View style={{ position: 'absolute', bottom: 5, width: 4, height: 4, borderRadius: 2, backgroundColor: mark ? (on ? t.onPrimary : t.primary) : 'transparent' }} />
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 

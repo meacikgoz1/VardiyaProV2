@@ -20,6 +20,7 @@ import {
   IconButton,
   LinkButton,
   List,
+  MonthGrid,
   Muted,
   Pill,
   ProgressBar,
@@ -53,7 +54,8 @@ function StepBar({ on }: { on: boolean }) {
   );
 }
 
-type DaySheet = { mode: 'add' | 'edit'; day: number; nobet: number; mesai: number };
+/** add: takvimden bir veya birden çok gün seçilir; edit: tek tarihin sayıları değişir / kaldırılır. */
+type DaySheet = { mode: 'add' | 'edit'; days: number[]; nobet: number; mesai: number; touched: boolean };
 
 export default function BuildScreen() {
   const t = useTheme();
@@ -111,18 +113,26 @@ export default function BuildScreen() {
   const maxGapValue = Math.max(1, Math.min(15, settings.gapRule?.maxDays ?? settings.maxGap ?? 4));
 
   const openAdd = () => {
-    const free = calendar.days.findIndex((_, i) => !plan.demandOverrides[i + 1]) + 1 || 1;
-    const d = calendar.days[free - 1].demand;
-    setSheet({ mode: 'add', day: free, nobet: d.nobet, mesai: d.mesai });
+    const d = settings.demandDefaults.weekday;
+    setSheet({ mode: 'add', days: [], nobet: d.nobet, mesai: d.mesai, touched: false });
   };
   const openEdit = (day: number) => {
     const d = plan.demandOverrides[day];
-    setSheet({ mode: 'edit', day, nobet: d.nobet, mesai: d.mesai });
+    setSheet({ mode: 'edit', days: [day], nobet: d.nobet, mesai: d.mesai, touched: true });
   };
-  const changeSheetDay = (day: number) => {
-    const d = calendar.days[day - 1].demand;
-    setSheet((s) => (s ? { ...s, day, nobet: d.nobet, mesai: d.mesai } : s));
-  };
+  /** İlk seçilen gün, sayılara elle dokunulmadıysa o günün mevcut ihtiyacını başlangıç yapar. */
+  const toggleSheetDay = (day: number) =>
+    setSheet((s) => {
+      if (!s) return s;
+      const days = s.days.includes(day) ? s.days.filter((x) => x !== day) : [...s.days, day].sort((a, b) => a - b);
+      if (!s.touched && s.days.length === 0 && days.length === 1) {
+        const d = calendar.days[day - 1].demand;
+        return { ...s, days, nobet: d.nobet, mesai: d.mesai };
+      }
+      return { ...s, days };
+    });
+  // Pazartesiden Pazara kısa gün adları (Intl kısaltmaları Türkçede belirsiz: Pzt/Paz → "Pz"/"Pa")
+  const weekdayLabels = tr('v3.build.weekdaysShort').split(' ');
 
   const run = async () => {
     const r = await useApp.getState().generate();
@@ -174,6 +184,7 @@ export default function BuildScreen() {
           {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={dd.saturday.mesai} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'mesai', v)} />)}
         </List>
         <SectionLabel>{tr('v3.build.special')}</SectionLabel>
+        <Muted style={{ marginTop: -4, marginBottom: 10 }}>{tr('v3.build.specialHint')}</Muted>
         <List>
           {overrideDays.map((d) => (
             <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
@@ -315,24 +326,48 @@ export default function BuildScreen() {
       <Sheet visible={!!sheet} onClose={() => setSheet(null)} closeLabel={tr('v3.common.close')}>
         {sheet ? (
           <View>
-            <T size={20} weight="700" tabular style={{ marginBottom: 8 }}>
-              {sheet.mode === 'add' ? tr('v3.build.addDay') : tr('v3.build.editDay')}
+            <T size={20} weight="700" style={{ marginBottom: 4 }}>
+              {sheet.mode === 'add' ? tr('v3.build.addTitle') : tr('v3.build.editDay')}
             </T>
-            <T size={15} muted tabular style={{ marginBottom: 8 }}>
-              {fmtDayLong(year, month, sheet.day, locale)}
+            <T size={15} muted tabular style={{ marginBottom: 12 }}>
+              {sheet.mode === 'edit'
+                ? fmtDayLong(year, month, sheet.days[0], locale)
+                : sheet.days.length === 0
+                  ? tr('v3.build.pickHint')
+                  : sheet.days.length === 1
+                    ? fmtDayLong(year, month, sheet.days[0], locale)
+                    : tr('v3.build.selectedN', { count: sheet.days.length })}
             </T>
+            {sheet.mode === 'add' ? (
+              <View style={{ marginBottom: 12 }}>
+                <MonthGrid
+                  firstDow={calendar.days[0].dow}
+                  daysInMonth={calendar.daysInMonth}
+                  selected={sheet.days}
+                  marked={overrideDays}
+                  onToggle={toggleSheetDay}
+                  dayLabel={(d) => fmtDayLong(year, month, d, locale)}
+                  weekdayLabels={weekdayLabels}
+                />
+                {overrideDays.length ? (
+                  <Muted style={{ marginTop: 6 }}>{tr('v3.build.markedHint')}</Muted>
+                ) : null}
+              </View>
+            ) : null}
             <List>
-              {sheet.mode === 'add'
-                ? num(tr('v3.build.day'), <Stepper label={tr('v3.build.day')} value={sheet.day} min={1} max={calendar.daysInMonth} onChange={changeSheetDay} />)
-                : null}
-              {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={sheet.nobet} onChange={(v) => setSheet({ ...sheet, nobet: v })} />)}
-              {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={sheet.mesai} onChange={(v) => setSheet({ ...sheet, mesai: v })} />)}
+              {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={sheet.nobet} onChange={(v) => setSheet({ ...sheet, nobet: v, touched: true })} />)}
+              {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={sheet.mesai} onChange={(v) => setSheet({ ...sheet, mesai: v, touched: true })} />)}
             </List>
             <Gap h={16} />
             <Button
               title={tr('v3.common.save')}
+              disabled={sheet.days.length === 0}
               onPress={() => {
-                useApp.getState().setDemandOverride(sheet.day, { nobet: sheet.nobet, mesai: sheet.mesai });
+                // Tek kayıtta yaz: ardışık setDemandOverride çağrıları birbirinin üzerine yazabilir
+                const cur = useApp.getState().plan;
+                const o = { ...cur.demandOverrides };
+                for (const day of sheet.days) o[day] = { nobet: sheet.nobet, mesai: sheet.mesai };
+                void useApp.getState().savePlan({ ...cur, demandOverrides: o });
                 setSheet(null);
               }}
             />
@@ -342,7 +377,7 @@ export default function BuildScreen() {
                   title={tr('v3.build.removeDay')}
                   variant="dangerGhost"
                   onPress={() => {
-                    useApp.getState().setDemandOverride(sheet.day, null);
+                    useApp.getState().setDemandOverride(sheet.days[0], null);
                     setSheet(null);
                   }}
                 />
