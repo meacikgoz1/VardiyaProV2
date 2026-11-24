@@ -10,6 +10,8 @@ import {
   previewExchange,
   addLeaveDay,
   monthDaysIn,
+  nextDuty,
+  emptyPlan,
   replaceMonthDays,
   previewLeave,
   problemDayCount,
@@ -179,5 +181,17 @@ describe('ay içi izin günleri', () => {
       { start: '2026-11-28', end: '2026-11-30' },
       { start: '2027-01-05', end: '2027-01-05' },
     ]);
+  });
+});
+
+describe('sıradaki nöbet', () => {
+  const plan = (y: number, m: number, days: number[]) => ({
+    ...emptyPlan(y, m),
+    cells: { a: Object.fromEntries(days.map((d) => [d, { t: 'NOBET' as const }])) },
+  });
+  it('bugün dahil bu ayda, yoksa gelecek ayda arar', () => {
+    expect(nextDuty(plan(2026, 11, [3, 25]), null, 'a', 25)).toEqual({ year: 2026, month: 11, day: 25 });
+    expect(nextDuty(plan(2026, 11, [3]), plan(2026, 12, [4]), 'a', 25)).toEqual({ year: 2026, month: 12, day: 4 });
+    expect(nextDuty(plan(2026, 11, [3]), null, 'a', 25)).toBeNull();
   });
 });

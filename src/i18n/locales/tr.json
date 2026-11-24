@@ -474,7 +474,10 @@
       "nextSoon": "{{month}} ayına {{count}} gün kaldı",
       "nextSoonHint": "Çizelgeyi şimdi hazırla, ekibin önceden görsün. {{count}} kişi hazır; yaklaşık 1 dakika sürer.",
       "pendingN": "{{count}} bekleyen talep",
-      "otherPlans": "Diğer çizelgeler"
+      "otherPlans": "Diğer çizelgeler",
+      "tomorrow": "Yarın nöbette",
+      "myNext": "Sıradaki nöbetin",
+      "todayWord": "Bugün"
     },
     "team": {
       "summary": "{{nobet}} kişi nöbet tutuyor, {{mesai}} kişi sadece mesaide.",

@@ -12,7 +12,7 @@ import { visibleEarnings } from '../features/pay/earnings';
 import { MonthSummaryCard } from '../features/pay/HoursCard';
 import { useMonthHours, usePayRates, useViewer } from '../features/pay/hooks';
 import { useMonthPlan } from '../store/hooks';
-import { initials, todayAssignments } from '../store/planning';
+import { initials, nextDuty, shortName, todayAssignments } from '../store/planning';
 import { Avatar, Button, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import type { CellType } from '../core/types';
@@ -122,6 +122,16 @@ export default function TodayScreen() {
   const today = React.useMemo(() => todayAssignments(cur, active, d), [cur, active, d]);
   const hasCur = !!cur?.cells;
   const hasNext = !!next?.cells;
+  // Yarın nöbette olanlar (ayın son günüyse gelecek ayın 1'i)
+  const tomorrow = React.useMemo(
+    () => (d < daysInMonth(y, m) ? todayAssignments(cur, active, d + 1) : todayAssignments(next, active, 1)).nobet,
+    [cur, next, active, d, y, m],
+  );
+  // Personel cihazı: kişinin sıradaki nöbeti
+  const myNext = React.useMemo(
+    () => (viewer.role === 'staff' && viewer.staffId ? nextDuty(cur, next, viewer.staffId, d) : null),
+    [viewer, cur, next, d],
+  );
 
   // Diğer ayların çizelgeleri (en yeni önce; bu ay hariç)
   const curId = monthId(y, m);
@@ -257,6 +267,11 @@ export default function TodayScreen() {
                   <Pill tone="nobet">{tr('v3.cell.NOBET')}</Pill>
                 </Row>
               ))}
+              {tomorrow.length ? (
+                <Row>
+                  <RowText title={tr('v3.today.tomorrow')} sub={tomorrow.map((s) => shortName(s.name)).join(', ')} titleSize={15} />
+                </Row>
+              ) : null}
               <Row onPress={() => open(y, m, '/cizelge')} label={tr('v3.today.onMesai', { count: today.mesai.length })}>
                 <RowText
                   title={tr('v3.today.onMesai', { count: today.mesai.length })}
@@ -269,6 +284,24 @@ export default function TodayScreen() {
           ) : (
             <Muted>{tr('v3.today.noPlan')}</Muted>
           )}
+        </>
+      ) : null}
+
+      {myNext ? (
+        <>
+          <SectionLabel>{tr('v3.today.myNext')}</SectionLabel>
+          <List>
+            <Row>
+              <IconTile tone="nobet">
+                <CalendarClock size={16} strokeWidth={ICON} color={th.cell.NOBET.fg} />
+              </IconTile>
+              <RowText
+                title={myNext.year === y && myNext.month === m && myNext.day === d ? tr('v3.today.todayWord') : fmtDayLong(myNext.year, myNext.month, myNext.day, locale)}
+                sub={tr('v3.today.dutyTime', { start: settings.nobetStart })}
+                titleSize={15}
+              />
+            </Row>
+          </List>
         </>
       ) : null}
 

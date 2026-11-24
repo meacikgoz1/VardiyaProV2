@@ -481,7 +481,10 @@
       "nextSoonHint_other": "Build it now so your team sees it early. {{count}} people ready; takes about a minute.",
       "pendingN_one": "{{count}} pending request",
       "pendingN_other": "{{count}} pending requests",
-      "otherPlans": "Other schedules"
+      "otherPlans": "Other schedules",
+      "tomorrow": "On call tomorrow",
+      "myNext": "Your next on-call",
+      "todayWord": "Today"
     },
     "team": {
       "summary": "{{nobet}} take on-call duty, {{mesai}} work day shifts only.",

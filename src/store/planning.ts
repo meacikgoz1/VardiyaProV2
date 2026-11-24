@@ -337,6 +337,24 @@ export function todayAssignments(plan: MonthPlan | null | undefined, staff: Staf
   return out;
 }
 
+/** Kişinin bugünden (dahil) itibaren ilk nöbeti: önce bu ay, sonra gelecek ay. */
+export function nextDuty(
+  cur: MonthPlan | null | undefined,
+  next: MonthPlan | null | undefined,
+  staffId: string,
+  fromDay: number,
+): { year: number; month: number; day: number } | null {
+  for (const [p, start] of [
+    [cur, fromDay],
+    [next, 1],
+  ] as const) {
+    if (!p?.cells) continue;
+    const row = p.cells[staffId] ?? {};
+    for (let d = start; d <= daysInMonth(p.year, p.month); d++) if (row[d]?.t === 'NOBET') return { year: p.year, month: p.month, day: d };
+  }
+  return null;
+}
+
 /** "Ayşe Kaya" → "AK" */
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
