@@ -8,6 +8,8 @@ import {
   dayShortfall,
   previewCellEdit,
   previewExchange,
+  addLeaveDay,
+  previewLeave,
   problemDayCount,
   reducedDemand,
   visibleDiagnoses,
@@ -123,5 +125,33 @@ describe('duty into a blocked next day', () => {
     const c3: PlanContext = { ...ctx, staff: withLeave };
     const cells3 = recomputeDerivedCells(calendar, withLeave, { a: {}, b: {}, c: {} }, prev);
     expect(previewCellEdit(c3, cells3, 'b', 14, 'NOBET').level).toBe('legal');
+  });
+});
+
+describe('leave from a cell', () => {
+  it('merges a single day into adjacent ranges', () => {
+    expect(addLeaveDay([{ start: '2026-12-01', end: '2026-12-02' }, { start: '2026-12-04', end: '2026-12-05' }], '2026-12-03')).toEqual([
+      { start: '2026-12-01', end: '2026-12-05' },
+    ]);
+    expect(addLeaveDay([], '2026-12-09')).toEqual([{ start: '2026-12-09', end: '2026-12-09' }]);
+  });
+  it('clears the duty, marks the day as leave and keeps it legal', () => {
+    const p = previewLeave(ctx, base(), 'b', 10);
+    expect(p.staff.find((s) => s.id === 'b')?.leaves).toEqual([{ start: '2026-12-10', end: '2026-12-10' }]);
+    expect(p.cells.b[10]?.t).toBe('IZIN');
+    expect(p.cells.b[11]?.t).not.toBe('DINLENME');
+    expect(p.level).toBe('ok');
+  });
+  it('blocks leave right after a duty (the duty runs into the leave)', () => {
+    expect(previewLeave(ctx, base(), 'a', 6).level).toBe('legal');
+  });
+});
+
+describe('long gaps while editing', () => {
+  const gapSettings: Settings = { ...DEFAULT_SETTINGS, maxGap: 3, gapRule: { mode: 'max_days', maxDays: 3 } };
+  const gctx: PlanContext = { ...ctx, settings: gapSettings };
+  it('does not report an existing gap again when leave splits it', () => {
+    const cells = recomputeDerivedCells(calendar, staff, { a: {}, b: {}, c: {} }, prev);
+    expect(previewLeave(gctx, cells, 'b', 15).violations.filter((v) => v.code === 'LONG_GAP')).toEqual([]);
   });
 });

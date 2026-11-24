@@ -2,13 +2,15 @@
  * Faz 3 planlama yardımcıları — saf TypeScript (React / AsyncStorage yok), vitest ile test edilir.
  * Çekirdek (src/core) mantığına dokunmaz; yalnızca onu UI için sarar.
  */
-import { daysInMonth, monthId } from '../core/dates';
+import { addDays, daysInMonth, inRange, iso, monthId } from '../core/dates';
 import { computeBlocks } from '../core/calendar';
 import { recomputeDerivedCells } from '../core/hours';
 import type {
   Cells,
+  DateRange,
   DayDemand,
   Diagnosis,
+  ISODate,
   Locks,
   LockValue,
   MonthCalendar,
@@ -128,7 +130,12 @@ function isLegal(ctx: PlanContext, v: Violation): boolean {
   return computeBlocks(st, ctx.calendar, ctx.prev).byDay[v.day + 1] !== 'ISTEK';
 }
 
-const vKey = (v: Violation) => `${v.code}|${v.staffId ?? ''}|${v.day ?? ''}`;
+/**
+ * İhlal kimliği. LONG_GAP'te gün, boşluğun başladığı gündür; bir boşluğu bölen düzenleme (ör. izin)
+ * aynı boşluğun başlangıcını kaydırır. Bu yüzden kişi başına tek anahtar: o kişide zaten uzun boşluk
+ * varsa yeni bir ihlal sayılmaz.
+ */
+const vKey = (v: Violation) => (v.code === 'LONG_GAP' ? `LONG_GAP|${v.staffId ?? ''}` : `${v.code}|${v.staffId ?? ''}|${v.day ?? ''}`);
 
 export function previewCellEdit(ctx: PlanContext, cells: Cells, staffId: string, day: number, value: LockValue): EditPreview {
   const next: Cells = { ...cells, [staffId]: { ...(cells[staffId] ?? {}) } };
@@ -154,9 +161,44 @@ export function previewExchange(ctx: PlanContext, cells: Cells, a: string, aDay:
   return diffViolations(ctx, cells, derived);
 }
 
-function diffViolations(ctx: PlanContext, before: Cells, after: Cells): EditPreview {
+export interface LeavePreview extends EditPreview {
+  /** İzin günü eklenmiş personel listesi (kaydedilecek) */
+  staff: Staff[];
+}
+
+/**
+ * Hücreden tek günlük yıllık izin: personelin izin aralıklarına o gün eklenir (komşu aralıkla
+ * birleştirilir), o günkü görev silinir ve türetilmiş hücreler yeniden hesaplanır.
+ * Örn. önceki gün nöbet varsa izne nöbet sarkar: yasal ihlal, kaydedilmez.
+ */
+export function previewLeave(ctx: PlanContext, cells: Cells, staffId: string, day: number): LeavePreview {
+  const date = iso(ctx.calendar.year, ctx.calendar.month, day);
+  const staff = ctx.staff.map((s) => (s.id === staffId ? { ...s, leaves: addLeaveDay(s.leaves, date) } : s));
+  const next: Cells = { ...cells, [staffId]: { ...(cells[staffId] ?? {}) } };
+  next[staffId][day] = { t: 'BOS' };
+  const after = { ...ctx, staff };
+  const derived = recomputeDerivedCells(ctx.calendar, staff, next, ctx.prev);
+  return { ...diffViolations(after, cells, derived, ctx), staff };
+}
+
+/** Tek günü izin aralıklarına ekler; bitişik/örtüşen aralıklarla birleştirir. */
+export function addLeaveDay(leaves: DateRange[], date: ISODate): DateRange[] {
+  if (leaves.some((r) => inRange(date, r))) return leaves;
+  const sorted = [...leaves, { start: date, end: date }].sort((x, y) => x.start.localeCompare(y.start));
+  const out: DateRange[] = [];
+  for (const r of sorted) {
+    const last = out[out.length - 1];
+    if (last && r.start <= addDays(last.end, 1)) {
+      if (r.end > last.end) last.end = r.end;
+    } else out.push({ ...r });
+  }
+  return out;
+}
+
+/** `before` verilirse eski ihlaller o bağlamla (ör. izin eklenmeden önceki personel) hesaplanır. */
+function diffViolations(ctx: PlanContext, before: Cells, after: Cells, beforeCtx: PlanContext = ctx): EditPreview {
   const old = new Set(
-    validateSchedule(ctx.calendar, ctx.staff, before, ctx.settings, ctx.prev, ctx.overrides).map(vKey),
+    validateSchedule(beforeCtx.calendar, beforeCtx.staff, before, beforeCtx.settings, beforeCtx.prev, beforeCtx.overrides).map(vKey),
   );
   const fresh = validateSchedule(ctx.calendar, ctx.staff, after, ctx.settings, ctx.prev, ctx.overrides).filter(
     (v) => !old.has(vKey(v)) && (LEGAL_CODES.has(v.code) || PREFERENCE_CODES.has(v.code)),

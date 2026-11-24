@@ -600,7 +600,8 @@
       "saveAnyway": "Yine de kaydet ve kilitle",
       "shortDays_one": "{{days}}: ihtiyaç karşılanmıyor. Dokun ve eksik hücreyi göster.",
       "shortDays_other": "{{count}} günde ihtiyaç karşılanmıyor ({{days}}). Dokun ve ilkini göster.",
-      "rebuild": "Yeniden oluştur (kilitli hücreler korunur)"
+      "rebuild": "Yeniden oluştur (kilitli hücreler korunur)",
+      "leaveAdded": "{{name}} · {{date}}: izin eklendi"
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} nöbet sonrası dinlenme günü. 24 saat dinlenme zorunlu, bu gün değiştirilemez.",

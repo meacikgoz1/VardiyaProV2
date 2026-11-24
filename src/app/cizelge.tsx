@@ -12,7 +12,7 @@ import type { CellType, LockValue } from '../core/types';
 import { useI18n } from '../i18n';
 import { commitCells, useApp } from '../store/appStore';
 import { usePlanContext } from '../store/hooks';
-import { dayShortfall, previewCellEdit, shortName, suggestFocusStaff, type EditPreview } from '../store/planning';
+import { dayShortfall, previewCellEdit, previewLeave, shortName, suggestFocusStaff, type EditPreview, type LeavePreview } from '../store/planning';
 import { fmtDayLong, fmtDayShort, fmtMonth, fmtMonthYear, fmtWeekdayShort } from '../ui/format';
 import {
   Alert,
@@ -41,6 +41,9 @@ const NAME_W = 92;
 const TOT_W = 40;
 
 const EDIT_OPTIONS: LockValue[] = ['NOBET', 'MESAI', 'BOS'];
+/** Hücre menüsü: görevler + tek günlük yıllık izin (personelin izinlerine yazılır). */
+type SheetOption = LockValue | 'IZIN';
+const SHEET_OPTIONS: SheetOption[] = [...EDIT_OPTIONS, 'IZIN'];
 
 /** Sorunlu hücre halkası: yalnızca opacity/scale (maketteki box-shadow parlamasının GPU karşılığı) */
 function GlowRing() {
@@ -153,7 +156,7 @@ export default function ScheduleScreen() {
   const hScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const [sel, setSel] = useState<{ staffId: string; day: number } | null>(null);
-  const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string; confirm?: LockValue } | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string; confirm?: SheetOption } | null>(null);
   const reduced = useReduceMotion();
 
   // Odak: "Elle düzenle" ile gelinen gün; kişi verilmemişse o güne yazılabilecek ilk kişi seçilir
@@ -183,8 +186,9 @@ export default function ScheduleScreen() {
   const selCell = sel && cells ? cells[sel.staffId]?.[sel.day] : undefined;
   const previews = useMemo(() => {
     if (!sel || !cells) return null;
-    const out = {} as Record<LockValue, EditPreview>;
+    const out = {} as Record<SheetOption, EditPreview>;
     for (const v of EDIT_OPTIONS) out[v] = previewCellEdit(ctx, cells, sel.staffId, sel.day, v);
+    out.IZIN = previewLeave(ctx, cells, sel.staffId, sel.day);
     return out;
   }, [sel, cells, ctx]);
 
@@ -203,8 +207,12 @@ export default function ScheduleScreen() {
     setMsg(null);
   };
 
-  const choose = async (v: LockValue, confirmed = false) => {
+  const choose = async (v: SheetOption, confirmed = false) => {
     if (!sel || !previews || !selStaff) return;
+    if (v === 'IZIN' && selCell?.t === 'IZIN') {
+      closeSheet();
+      return;
+    }
     const p = previews[v];
     if (p.level === 'legal') {
       setMsg({ tone: 'bad', text: violationText(p) });
@@ -217,6 +225,18 @@ export default function ScheduleScreen() {
     }
     const date = fmtDayShort(year, month, sel.day, locale);
     const first = selStaff.name.split(/\s+/)[0];
+    if (v === 'IZIN') {
+      const before = selStaff;
+      const updated = (p as LeavePreview).staff.find((s) => s.id === before.id);
+      if (updated) await useApp.getState().saveStaff(updated);
+      const prev = await commitCells(p.cells);
+      closeSheet();
+      useApp.getState().showToast(tr('v3.schedule.leaveAdded', { name: first, date }), async () => {
+        await useApp.getState().saveStaff(before);
+        await useApp.getState().savePlan(prev);
+      });
+      return;
+    }
     const prev = await commitCells(p.cells);
     closeSheet();
     useApp.getState().showToast(tr('v3.schedule.edited', { name: first, date, type: tr(`v3.cell.${v}`) }), () => useApp.getState().savePlan(prev));
@@ -425,16 +445,16 @@ export default function ScheduleScreen() {
               {tr('v3.schedule.cellNow', { date: fmtDayShort(year, month, sel.day, locale), type: tr(`v3.cell.${selCell?.t ?? 'BOS'}`) })}
             </T>
             <OptionGrid
-              options={EDIT_OPTIONS.map((v) => ({
+              options={SHEET_OPTIONS.map((v) => ({
                 value: v,
                 label: tr(`v3.cell.${v}`),
               }))}
-              value={selCell && (EDIT_OPTIONS as string[]).includes(selCell.t) ? (selCell.t as LockValue) : undefined}
+              value={selCell && (SHEET_OPTIONS as string[]).includes(selCell.t) ? (selCell.t as SheetOption) : undefined}
               onSelect={choose}
             />
             {/* Canlı kural durumu: her seçenek için önceden doğrulanmış */}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: -4, marginBottom: 12 }}>
-              {EDIT_OPTIONS.map((v) => {
+              {SHEET_OPTIONS.map((v) => {
                 const lv = previews[v].level;
                 return (
                   <View key={v} style={{ flex: 1, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 4 }}>

@@ -605,7 +605,8 @@
       "saveAnyway": "Save anyway and lock",
       "shortDays_one": "{{days}}: the need isn't met. Tap to show the missing cell.",
       "shortDays_other": "The need isn't met on {{count}} days ({{days}}). Tap to show the first.",
-      "rebuild": "Rebuild (locked cells are kept)"
+      "rebuild": "Rebuild (locked cells are kept)",
+      "leaveAdded": "{{name}} · {{date}}: leave added"
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} is the rest day after duty. 24-hour rest is required; this day can't be changed.",
