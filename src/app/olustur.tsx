@@ -14,6 +14,7 @@ import {
   Button,
   DUR_OPEN,
   EASE_OPEN,
+  EnterTransition,
   Gap,
   Header,
   ICON,
@@ -351,7 +352,7 @@ export default function BuildScreen() {
           <StepBar key={i} on={i <= step} />
         ))}
       </View>
-      {body}
+      <EnterTransition key={step}>{body}</EnterTransition>
       <Gap h={8} />
 
       <Sheet visible={!!sheet} onClose={() => setSheet(null)} closeLabel={tr('v3.common.close')}>

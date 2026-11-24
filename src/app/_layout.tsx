@@ -9,7 +9,7 @@ import { useI18n } from '../i18n';
 import { useCloudPendingCount } from '../features/requests/CloudRequests';
 import { useApp } from '../store/appStore';
 import { useCloud } from '../store/cloudStore';
-import { ICON, T } from '../ui/kit';
+import { ICON, RouteTransition, T } from '../ui/kit';
 import { ThemeProvider, useTheme, useThemeControl } from '../ui/theme';
 import { ToastHost } from '../ui/Toast';
 
@@ -99,7 +99,10 @@ function Shell() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       <View style={{ flex: 1, backgroundColor: t.bg }}>
         {ready || isShare ? (
-          <Slot />
+          // Sayfa değişince yeni ekran yumuşakça gelir (sekme: kısa ve aşağıdan; diğer sayfalar: sağdan)
+          <RouteTransition routeKey={path} tab={isTab}>
+            <Slot />
+          </RouteTransition>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={t.textMuted} />
