@@ -574,7 +574,7 @@
       "footer": "Data is saved on this device first; everything works offline."
     },
     "build": {
-      "stepOf": "Step {{step}} / 3",
+      "stepOf": "Step {{step}} of 4",
       "t1": "How many people each day?",
       "weekday": "Weekdays",
       "weekend": "Weekends and holidays",
@@ -621,7 +621,32 @@
       "selectedN_one": "{{count}} day selected",
       "selectedN_other": "{{count}} days selected",
       "markedHint": "Dotted days already have a count; picking them overwrites it.",
-      "weekdaysShort": "Mo Tu We Th Fr Sa Su"
+      "weekdaysShort": "Mo Tu We Th Fr Sa Su",
+      "byDate": "By date",
+      "byDow": "By weekday",
+      "dowHint": "If a weekday always needs a different number of people. Applies every month; public holidays and date-specific counts take priority.",
+      "dowDefault": "Default",
+      "dowSheetSub": "How many people are needed on this day every week?",
+      "dowReset": "Back to default",
+      "every": {
+        "0": "Every Sunday",
+        "1": "Every Monday",
+        "2": "Every Tuesday",
+        "3": "Every Wednesday",
+        "4": "Every Thursday",
+        "5": "Every Friday",
+        "6": "Every Saturday"
+      },
+      "tLeave": "Any leave or requests?",
+      "leaveLead": "Add anyone on leave or asking for days off in {{month}}. These are the same records as on the Team screen.",
+      "addLeave": "Add leave or request",
+      "leaveNone": "If there are none, continue.",
+      "whoLabel": "Who?",
+      "kindLeave": "Leave / sick",
+      "kindRequest": "Day-off request",
+      "kindLeaveSub": "Annual or sick leave: no duty is ever assigned on these days.",
+      "kindRequestSub": "Days the person wants off: no duty is assigned on these days.",
+      "leaveRow": "Leave / requests"
     },
     "balance": {
       "title": "Balance · {{month}}",

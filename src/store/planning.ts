@@ -195,6 +195,33 @@ export function addLeaveDay(leaves: DateRange[], date: ISODate): DateRange[] {
   return out;
 }
 
+/** Aralıkların bu aya (y, m) düşen günleri, sıralı (1..N). */
+export function monthDaysIn(ranges: DateRange[], y: number, m: number): number[] {
+  const out: number[] = [];
+  const n = daysInMonth(y, m);
+  for (let d = 1; d <= n; d++) if (ranges.some((r) => inRange(iso(y, m, d), r))) out.push(d);
+  return out;
+}
+
+/**
+ * Aralıkların bu aya düşen kısmını `days` ile değiştirir; ay dışındaki günler korunur
+ * (ör. 28 Kasım – 3 Aralık izni Aralık düzenlenirken Kasım kısmını kaybetmez).
+ */
+export function replaceMonthDays(ranges: DateRange[], y: number, m: number, days: number[]): DateRange[] {
+  const first = iso(y, m, 1);
+  const last = iso(y, m, daysInMonth(y, m));
+  let out: DateRange[] = [];
+  for (const r of ranges) {
+    if (r.end < first || r.start > last) out.push({ ...r });
+    else {
+      if (r.start < first) out.push({ start: r.start, end: addDays(first, -1) });
+      if (r.end > last) out.push({ start: addDays(last, 1), end: r.end });
+    }
+  }
+  for (const d of days) out = addLeaveDay(out, iso(y, m, d));
+  return out.sort((x, z) => x.start.localeCompare(z.start));
+}
+
 /** `before` verilirse eski ihlaller o bağlamla (ör. izin eklenmeden önceki personel) hesaplanır. */
 function diffViolations(ctx: PlanContext, before: Cells, after: Cells, beforeCtx: PlanContext = ctx): EditPreview {
   const old = new Set(

@@ -9,6 +9,8 @@ import {
   previewCellEdit,
   previewExchange,
   addLeaveDay,
+  monthDaysIn,
+  replaceMonthDays,
   previewLeave,
   problemDayCount,
   reducedDemand,
@@ -153,5 +155,29 @@ describe('long gaps while editing', () => {
   it('does not report an existing gap again when leave splits it', () => {
     const cells = recomputeDerivedCells(calendar, staff, { a: {}, b: {}, c: {} }, prev);
     expect(previewLeave(gctx, cells, 'b', 15).violations.filter((v) => v.code === 'LONG_GAP')).toEqual([]);
+  });
+});
+
+describe('ay içi izin günleri', () => {
+  const ranges = [
+    { start: '2026-11-28', end: '2026-12-03' },
+    { start: '2026-12-20', end: '2026-12-21' },
+    { start: '2027-01-05', end: '2027-01-05' },
+  ];
+  it('aya düşen günleri listeler', () => {
+    expect(monthDaysIn(ranges, 2026, 12)).toEqual([1, 2, 3, 20, 21]);
+  });
+  it('yalnızca bu ayı değiştirir, ay dışını korur ve bitişik günleri birleştirir', () => {
+    expect(replaceMonthDays(ranges, 2026, 12, [1, 10, 11])).toEqual([
+      { start: '2026-11-28', end: '2026-12-01' },
+      { start: '2026-12-10', end: '2026-12-11' },
+      { start: '2027-01-05', end: '2027-01-05' },
+    ]);
+  });
+  it('boş seçim bu ayın kayıtlarını siler', () => {
+    expect(replaceMonthDays(ranges, 2026, 12, [])).toEqual([
+      { start: '2026-11-28', end: '2026-11-30' },
+      { start: '2027-01-05', end: '2027-01-05' },
+    ]);
   });
 });

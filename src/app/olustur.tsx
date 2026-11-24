@@ -21,6 +21,7 @@ import {
   LinkButton,
   List,
   MonthGrid,
+  Segmented,
   Muted,
   Pill,
   ProgressBar,
@@ -38,6 +39,9 @@ import {
 } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { fmtDayLong, fmtMonthYear } from '../ui/format';
+import { DowDemandList, dowCount } from '../features/build/DowDemand';
+import { LeaveStep } from '../features/build/LeaveStep';
+import { monthDaysIn } from '../store/planning';
 
 function StepBar({ on }: { on: boolean }) {
   const t = useTheme();
@@ -71,9 +75,18 @@ export default function BuildScreen() {
   const [step, setStep] = useState(1);
   const readOnly = useReadOnly();
   const [sheet, setSheet] = useState<DaySheet | null>(null);
+  const [specialMode, setSpecialMode] = useState<'date' | 'dow'>('date');
   const running = generation.running;
   const activeCount = useMemo(() => staff.filter((s) => s.active).length, [staff]);
   const monthLabel = fmtMonthYear(year, month, locale);
+  // Bu ay izin veya isteği olan kişi sayısı (özet satırı)
+  const absentCount = useMemo(
+    () =>
+      staff.filter(
+        (s) => s.active && (monthDaysIn(s.leaves, year, month).length > 0 || (s.requestsEnabled && monthDaysIn(s.requests, year, month).length > 0)),
+      ).length,
+    [staff, year, month],
+  );
   const overrideDays = useMemo(
     () =>
       Object.keys(plan.demandOverrides)
@@ -185,22 +198,38 @@ export default function BuildScreen() {
         </List>
         <SectionLabel>{tr('v3.build.special')}</SectionLabel>
         <Muted style={{ marginTop: -4, marginBottom: 10 }}>{tr('v3.build.specialHint')}</Muted>
-        <List>
-          {overrideDays.map((d) => (
-            <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
-              <RowText title={fmtDayLong(year, month, d, locale)} titleSize={15} />
-              <Pill tone="nobet">{tr('v3.build.nobetN', { count: plan.demandOverrides[d].nobet })}</Pill>
-              <Pill tone="mesai">{tr('v3.build.mesaiN', { count: plan.demandOverrides[d].mesai })}</Pill>
+        <Segmented
+          options={[
+            { value: 'date', label: tr('v3.build.byDate') },
+            { value: 'dow', label: tr('v3.build.byDow') },
+          ]}
+          value={specialMode}
+          onChange={setSpecialMode}
+          style={{ marginBottom: 12 }}
+        />
+        {specialMode === 'dow' ? (
+          <DowDemandList />
+        ) : (
+          <List>
+            {overrideDays.map((d) => (
+              <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
+                <RowText title={fmtDayLong(year, month, d, locale)} titleSize={15} />
+                <Pill tone="nobet">{tr('v3.build.nobetN', { count: plan.demandOverrides[d].nobet })}</Pill>
+                <Pill tone="mesai">{tr('v3.build.mesaiN', { count: plan.demandOverrides[d].mesai })}</Pill>
+              </Row>
+            ))}
+            <Row>
+              <LinkButton title={tr('v3.build.addDay')} onPress={openAdd} icon={<Plus size={18} strokeWidth={ICON} color={t.primary} />} />
             </Row>
-          ))}
-          <Row>
-            <LinkButton title={tr('v3.build.addDay')} onPress={openAdd} icon={<Plus size={18} strokeWidth={ICON} color={t.primary} />} />
-          </Row>
-        </List>
+          </List>
+        )}
       </>
     );
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(2)} />;
   } else if (step === 2) {
+    body = <LeaveStep />;
+    footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(3)} />;
+  } else if (step === 3) {
     body = (
       <>
         <Title size={26}>{tr('v3.build.t2')}</Title>
@@ -246,7 +275,7 @@ export default function BuildScreen() {
         </List>
       </>
     );
-    footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(3)} />;
+    footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(4)} />;
   } else {
     const gapText = gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
     const sum = (label: string, value: string) => (
@@ -268,6 +297,8 @@ export default function BuildScreen() {
           {sum(tr('v3.build.month'), monthLabel)}
           {sum(tr('v3.build.team'), tr('v3.common.people', { count: activeCount }))}
           {sum(tr('v3.build.specials'), tr('v3.build.daysN', { count: overrideDays.length }))}
+          {dowCount(settings) > 0 ? sum(tr('v3.build.byDow'), tr('v3.build.daysN', { count: dowCount(settings) })) : null}
+          {sum(tr('v3.build.leaveRow'), tr('v3.common.people', { count: absentCount }))}
           {sum(tr('v3.build.gapRow'), gapText)}
         </List>
         {cancelled && !running ? (
@@ -316,7 +347,7 @@ export default function BuildScreen() {
         right={<View style={{ width: 44 }} />}
       />
       <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, marginBottom: 20 }}>
-        {[1, 2, 3].map((i) => (
+        {[1, 2, 3, 4].map((i) => (
           <StepBar key={i} on={i <= step} />
         ))}
       </View>

@@ -570,7 +570,7 @@
       "footer": "Veriler önce bu cihaza kaydedilir; internet olmadan da çalışır."
     },
     "build": {
-      "stepOf": "Adım {{step}} / 3",
+      "stepOf": "Adım {{step}} / 4",
       "t1": "Her gün kaç kişi lazım?",
       "weekday": "Hafta içi",
       "weekend": "Hafta sonu ve tatil",
@@ -615,7 +615,32 @@
       "pickHint": "Bir veya birden fazla gün seç.",
       "selectedN": "{{count}} gün seçildi",
       "markedHint": "Noktalı günlere zaten kişi sayısı girildi; seçersen değiştirilir.",
-      "weekdaysShort": "Pt Sa Ça Pe Cu Ct Pz"
+      "weekdaysShort": "Pt Sa Ça Pe Cu Ct Pz",
+      "byDate": "Tarihe göre",
+      "byDow": "Güne göre",
+      "dowHint": "Haftanın belirli bir gününde hep farklı sayıda kişi gerekiyorsa. Her ay geçerlidir; resmî tatiller ve tarihe göre girilen sayılar önceliklidir.",
+      "dowDefault": "Varsayılan",
+      "dowSheetSub": "Bu günde her hafta kaç kişi lazım?",
+      "dowReset": "Varsayılana dön",
+      "every": {
+        "0": "Her Pazar",
+        "1": "Her Pazartesi",
+        "2": "Her Salı",
+        "3": "Her Çarşamba",
+        "4": "Her Perşembe",
+        "5": "Her Cuma",
+        "6": "Her Cumartesi"
+      },
+      "tLeave": "İzin veya istek var mı?",
+      "leaveLead": "{{month}} ayında izinli olan ya da boş gün isteyen varsa buradan ekle. Ekip ekranındaki kayıtlarla aynıdır.",
+      "addLeave": "İzin veya istek ekle",
+      "leaveNone": "Yoksa devam et.",
+      "whoLabel": "Kim?",
+      "kindLeave": "İzin / rapor",
+      "kindRequest": "Boş gün isteği",
+      "kindLeaveSub": "Yıllık izin veya rapor: bu günlere kesinlikle görev yazılmaz.",
+      "kindRequestSub": "Kişinin boş kalmak istediği günler: bu günlere görev yazılmaz.",
+      "leaveRow": "İzin / istek"
     },
     "balance": {
       "title": "Denge · {{month}}",
