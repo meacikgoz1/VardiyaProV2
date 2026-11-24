@@ -12,6 +12,7 @@ import { useCloud } from '../store/cloudStore';
 import { ICON, RouteTransition, T } from '../ui/kit';
 import { ThemeProvider, useTheme, useThemeControl } from '../ui/theme';
 import { ToastHost } from '../ui/Toast';
+import { PaywallHost } from '../features/billing/Paywall';
 
 /** Yönetici navigasyonu: Bugün / Çizelge / Ekip / Talepler (Ayarlar sağ üstte) */
 const TABS = [
@@ -110,6 +111,7 @@ function Shell() {
         )}
       </View>
       {isTab && ready ? <TabBar /> : null}
+      {ready ? <PaywallHost /> : null}
       <ToastHost bottom={isTab ? TAB_BAR_H + 16 : 24} />
     </SafeAreaView>
   );

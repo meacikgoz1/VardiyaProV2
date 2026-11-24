@@ -133,5 +133,8 @@ describe('excel', () => {
     expect(html).toContain('Cem Kaya');
     expect(html).toContain('<svg');
     expect(html).toContain('colspan="5"');
+    // imza blokları ilk sayfada (unvan + ad), HTML kaçışlı
+    expect(html).toContain('<b>BAŞHEKİM</b><br>Uzm.Dr.Tulu Emre EKEM');
+    expect(html.indexOf('class="signs"')).toBeLessThan(html.indexOf('class="pb"'));
   });
 });

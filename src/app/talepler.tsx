@@ -2,6 +2,7 @@ import { ArrowLeftRight, Check, TriangleAlert } from 'lucide-react-native';
 import React from 'react';
 import { View } from 'react-native';
 import { CloudRequestsList } from '../features/requests/CloudRequests';
+import { useBilling } from '../features/billing/billingStore';
 import { useI18n } from '../i18n';
 import { useCloud } from '../store/cloudStore';
 import { commitCells, useApp, type SwapRequest } from '../store/appStore';
@@ -38,6 +39,7 @@ function SwapCard({ swap }: { swap: SwapRequest }) {
   };
   const approve = async () => {
     if (!preview || preview.level === 'legal') return;
+    if (!(await useBilling.getState().requestAccess('swapApproval', swap.monthId))) return;
     const prev = await commitCells(preview.cells);
     const st = useApp.getState();
     await st.removeSwap(swap.id);

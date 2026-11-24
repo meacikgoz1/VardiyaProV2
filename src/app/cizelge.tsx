@@ -4,7 +4,8 @@
  * tercih = sarı, kaydedilir ve kilitlenir). "Elle düzenle"den gelinirse sorunlu hücre parlar.
  */
 import { useRouter } from 'expo-router';
-import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, Lock, Share2 } from 'lucide-react-native';
+import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, FileDown, Lock, Share2 } from 'lucide-react-native';
+import { ExportSheet } from '../features/output/ExportSheet';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
 import { nextMonth, prevMonth } from '../core/dates';
@@ -259,6 +260,7 @@ export default function ScheduleScreen() {
     useApp.getState().showToast(tr('v3.schedule.unlocked'), () => useApp.getState().savePlan(prev));
   };
 
+  const [exportOpen, setExportOpen] = useState(false);
   const go = (dir: -1 | 1) => {
     const n = dir < 0 ? prevMonth(year, month) : nextMonth(year, month);
     useApp.getState().setMonth(n.year, n.month);
@@ -285,6 +287,11 @@ export default function ScheduleScreen() {
             <IconButton label={tr('v3.schedule.balance')} onPress={() => router.push('/denge')}>
               <BarChart3 size={20} strokeWidth={ICON} color={t.text} />
             </IconButton>
+            {readOnly ? null : (
+              <IconButton label={tr('v3.export.title')} onPress={() => setExportOpen(true)}>
+                <FileDown size={20} strokeWidth={ICON} color={t.text} />
+              </IconButton>
+            )}
             {readOnly ? null : (
               <IconButton label={tr('v3.schedule.share')} onPress={() => router.push('/paylas')}>
                 <Share2 size={20} strokeWidth={ICON} color={t.text} />
@@ -531,6 +538,7 @@ export default function ScheduleScreen() {
           </View>
         ) : null}
       </Sheet>
+      <ExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
     </Screen>
   );
 }

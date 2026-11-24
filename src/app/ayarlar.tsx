@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { hasRates } from '../features/pay/earnings';
 import { usePayRates } from '../features/pay/hooks';
 import { parseMoney, usePay } from '../features/pay/payStore';
+import { useBilling } from '../features/billing/billingStore';
+import { fmtMonthYear } from '../ui/format';
 import React, { useEffect, useState } from 'react';
 import { Platform, Share, View } from 'react-native';
 import { inviteCode } from '../cloud/requests';
@@ -72,6 +74,10 @@ export default function SettingsScreen() {
           <SectionLabel>{tr('v3.settings.unit')}</SectionLabel>
           <TextField label={tr('v3.settings.unitLabel')} placeholder={tr('v3.today.unitFallback')} value={unit} onChangeText={setUnit} onSubmitEditing={saveUnit} />
           <UnitBlur onBlurSave={saveUnit} />
+          <SectionLabel>{tr('v3.signs.section')}</SectionLabel>
+          <SignSection />
+          <SectionLabel>{tr('v3.paywall.section')}</SectionLabel>
+          <SubscriptionSection />
         </>
       )}
       <SectionLabel>{tr('v3.cloud.section')}</SectionLabel>
@@ -124,6 +130,99 @@ function PaySection() {
           </View>
         ) : null}
       </Sheet>
+    </>
+  );
+}
+
+/** Resmî çıktıdaki imza blokları (en çok 3: unvan + ad soyad). Birim ayarıdır, ekiple eşitlenir. */
+function SignSection() {
+  const { t: tr } = useI18n();
+  const th = useTheme();
+  const settings = useApp((s) => s.settings);
+  const signs = settings.signatures ?? [];
+  const [edit, setEdit] = useState<{ i: number; title: string; name: string } | null>(null);
+  const save = (list: { title: string; name: string }[]) =>
+    void useApp.getState().saveSettings({ ...useApp.getState().settings, signatures: list.filter((x) => x.title.trim() || x.name.trim()).slice(0, 3) });
+  return (
+    <>
+      <List>
+        {signs.map((sg, i) => (
+          <Row key={i} label={sg.title || sg.name} onPress={() => setEdit({ i, title: sg.title, name: sg.name })}>
+            <RowText title={sg.title || '—'} sub={sg.name || undefined} titleSize={15} />
+            <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+          </Row>
+        ))}
+        {signs.length < 3 ? (
+          <Row>
+            <LinkButton title={tr('v3.signs.add')} onPress={() => setEdit({ i: signs.length, title: '', name: '' })} />
+          </Row>
+        ) : null}
+      </List>
+      <Muted style={{ marginTop: 6 }}>{tr('v3.signs.hint')}</Muted>
+      <Sheet visible={!!edit} onClose={() => setEdit(null)} closeLabel={tr('v3.common.close')}>
+        {edit ? (
+          <View>
+            <T size={20} weight="700" style={{ marginBottom: 12 }}>
+              {tr('v3.signs.title')}
+            </T>
+            <TextField label={tr('v3.signs.role')} placeholder={tr('v3.signs.rolePh')} value={edit.title} onChangeText={(v) => setEdit({ ...edit, title: v })} autoFocus />
+            <TextField label={tr('v3.signs.name')} placeholder={tr('v3.signs.namePh')} value={edit.name} onChangeText={(v) => setEdit({ ...edit, name: v })} />
+            <Button
+              title={tr('v3.common.save')}
+              disabled={!edit.title.trim() && !edit.name.trim()}
+              onPress={() => {
+                const list = [...signs];
+                list[edit.i] = { title: edit.title.trim(), name: edit.name.trim() };
+                save(list);
+                setEdit(null);
+              }}
+            />
+            {edit.i < signs.length ? (
+              <View style={{ marginTop: 4 }}>
+                <Button
+                  title={tr('v3.build.removeDay')}
+                  variant="dangerGhost"
+                  onPress={() => {
+                    save(signs.filter((_, j) => j !== edit.i));
+                    setEdit(null);
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </Sheet>
+    </>
+  );
+}
+
+/** Abonelik durumu; paketlere göz atma ve geri yükleme. Personel cihazında gösterilmez (hep ücretsiz). */
+function SubscriptionSection() {
+  const { t: tr, locale } = useI18n();
+  const state = useBilling((s) => s.state);
+  const mode = useBilling((s) => s.mode);
+  const load = useBilling((s) => s.load);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const [fy, fm] = (state.freeMonthId ?? '').split('-').map(Number);
+  const status =
+    state.tier === 'small'
+      ? tr('v3.paywall.statusSmall')
+      : state.tier === 'unit'
+        ? tr('v3.paywall.statusUnit')
+        : state.freeMonthId
+          ? tr('v3.paywall.statusFreeMonth', { month: fmtMonthYear(fy, fm, locale) })
+          : tr('v3.paywall.statusFree');
+  return (
+    <>
+      <T size={15} weight="600">
+        {status}
+      </T>
+      <Muted style={{ marginTop: 2, marginBottom: 8 }}>{tr('v3.paywall.staffFree')}</Muted>
+      {mode === 'sandbox' ? <Muted style={{ marginBottom: 8 }}>{tr('v3.paywall.sandbox')}</Muted> : null}
+      <Button title={tr('v3.paywall.seePlans')} variant="secondary" onPress={() => void useBilling.getState().browse()} />
+      {mode === 'store' ? <LinkButton title={tr('v3.paywall.restore')} onPress={() => void useBilling.getState().restore()} /> : null}
     </>
   );
 }

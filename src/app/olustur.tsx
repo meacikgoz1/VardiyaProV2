@@ -42,6 +42,7 @@ import { useTheme } from '../ui/theme';
 import { fmtDayLong, fmtMonthYear } from '../ui/format';
 import { DowDemandList, dowCount } from '../features/build/DowDemand';
 import { LeaveStep } from '../features/build/LeaveStep';
+import { useBilling } from '../features/billing/billingStore';
 import { monthDaysIn } from '../store/planning';
 
 function StepBar({ on }: { on: boolean }) {
@@ -149,8 +150,11 @@ export default function BuildScreen() {
   const weekdayLabels = tr('v3.build.weekdaysShort').split(' ');
 
   const run = async () => {
+    // Ödeme anı: ücretsiz ay dışındaki bir ayın çizelgesi (personel ve ilk ay hep ücretsiz)
+    if (!(await useBilling.getState().requestAccess('generate', plan.id))) return;
     const r = await useApp.getState().generate();
     if (r === 'ok') {
+      void useBilling.getState().markGenerated(plan.id);
       useApp.getState().showToast(tr('v3.build.done', { month: monthLabel }));
       router.replace('/cizelge');
     } else if (r === 'infeasible') router.replace('/sorunlar');

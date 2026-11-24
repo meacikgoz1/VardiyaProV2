@@ -126,6 +126,14 @@ export function buildReportHtml(args: ExportArgs): string {
       .join('') +
     `</tbody></table>`;
 
+  // İmza blokları (en çok 3: unvan + ad soyad) — resmî çıktı
+  const signs = (args.settings.signatures ?? []).filter((x) => x && (x.title || x.name)).slice(0, 3);
+  const signBlock = signs.length
+    ? `<div class="signs">${signs
+        .map((sg) => `<div class="sign"><div class="line"></div><b>${escapeHtml(sg.title)}</b><br>${escapeHtml(sg.name)}</div>`)
+        .join('')}</div>`
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
@@ -152,11 +160,15 @@ table.rep th { background: #D9D9D9; }
 table.summ { width: auto; margin-top: 8px; }
 table.summ th { text-align: left; padding: 2px 6px; }
 .pb { page-break-before: always; }
+.signs { display: flex; justify-content: space-around; margin-top: 18px; font-size: 10px; text-align: center; }
+.sign { min-width: 160px; }
+.sign .line { border-top: 1px solid #000; margin: 26px 0 4px; }
 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 </style></head><body>
 <h1>${escapeHtml(title)}</h1>
 ${grid}
 ${legend}
+${signBlock}
 <div class="pb"></div>
 <h2>Personel Raporu</h2>
 ${rep}

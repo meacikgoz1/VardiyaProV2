@@ -7,6 +7,8 @@ import { ArrowLeftRight, Check, TriangleAlert } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { Staff } from '../../core/types';
+import { monthId } from '../../core/dates';
+import { useBilling } from '../billing/billingStore';
 import { invert } from '../../cloud/mapping';
 import * as req from '../../cloud/requests';
 import type { JoinRequest, RemoteLeave, RemoteSwap } from '../../cloud/requests';
@@ -133,7 +135,12 @@ function SwapCard({ swap }: { swap: RemoteSwap }) {
               flex
               title={tr('v3.requests.approve')}
               disabled={busy || !preview || preview.level === 'legal'}
-              onPress={() => void run((db) => req.approveSwap(db, swap.id), 'v3.requests.approved')}
+              onPress={() =>
+                void (async () => {
+                  if (!(await useBilling.getState().requestAccess('swapApproval', monthId(d1.y, d1.m)))) return;
+                  await run((db) => req.approveSwap(db, swap.id), 'v3.requests.approved');
+                })()
+              }
             />
           </View>
         </>
