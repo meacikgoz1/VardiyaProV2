@@ -93,18 +93,26 @@ Neon'a her faz sonunda tek tur gözden geçirme yaptırılır (Claude token'ı h
   - Anonim link yalnızca `get_shared_schedule(token)` ile okunur ve sadece görünen isimler ile opak anahtarlar döner.
   - `profiles.plan_tier` kaldırıldı; tek kaynak entitlements.
   - 55 RLS testi PGlite ile Docker'sız çalışıyor; toplam 205 test geçiyor. Neon güvenlik incelemesinde 1 kritik ve 3 orta/düşük bulgu çıktı, hepsi test ve düzeltmeyle kapatıldı.
-- **Faz 3 — tamam (kullanıcı onayı bekliyor).** Onaylı maketten yeni arayüz:
+- **Faz 3 — tamam.** Onaylı maketten yeni arayüz:
   - Sekmeler Bugün / Çizelge / Ekip / Talepler; Oluştur (3 adım), Sorunlar, Denge, Ayarlar (tema, dil, birim adı).
   - Durum: Zustand (`src/store/appStore.ts`) + saf `src/store/planning.ts` (11 test). Eski `AppContext.tsx` ve eski ekranlar kaldırıldı.
   - Sorunlar yalnızca yapılandırılmış `Diagnosis`'ten beslenir; yasal nedenler kilitli, gevşetme olarak sunulmaz. Gevşetme Durdur ile iptal edilirse geri alınır.
   - Elle düzenleme: yasal ihlal kırmızı ve kaydedilmez; tercih ihlali sarı, onayla kaydedilir ve kilitlenir. "Elle düzenle" eksik günü geçici ihtiyaçla kurar ve sorunlu hücreyi parlatır.
   - Geri alınabilir toast, kaydırınca bulanık başlık, açık/koyu tema, TR/EN. 216 test geçiyor, web derlemesi başarılı. Neon incelemesi yapıldı ve bulgular düzeltildi (statik parlayan çubuk ve kart başına Onayla maketteki gibi bırakıldı).
-  - Faz 4'e kalanlar: `sync.ts` yeni şemaya; Talepler şimdilik yerel; paylaşım linki/QR; Çizelge'de "Ekip/Ben" anahtarı ve personel navigasyonu; hücre menüsünde "İzin" seçeneği (izin şimdilik Ekip'ten girilir).
-- Faz 3/4 için açık noktalar:
-  - `src/db/sync.ts` eski tablo ve kolonları kullanıyor, yeniden yazılacak.
-  - Eski `shifts` tablosu v3'te gereksizse kaldırılacak.
-  - Hesabı olmayan personelle değişim talebi oluşturulması engellenecek.
-  - `private.*` izin kontrolleri başka bir kullanıcının üyeliğini sorgulamaya izin veriyor; `auth.uid()`'yi içeride okuyacak şekilde daraltılacak.
+- **Faz 4 — kodu tamam, canlı arka uçta denenmedi (kullanıcı onayı bekliyor).**
+  - Hücre menüsünden tek günlük izin (personelin izinlerine yazılır; nöbetin izne sarkması yasal engel).
+  - Bulut senkronu `src/cloud/` (eşleme + motor + Supabase uygulaması). Yerel-öncelikli: giriş isteğe bağlı, girişsiz kullanım değişmedi. Çizelgeler sürümle iyimser eşzamanlılık; çakışmada sunucu kazanır ve bildirilir. Eşitleme sırasında yapılan kayıt ezilmez. Eski `src/db/sync.ts` kaldırıldı.
+  - Yayınla/taslak, salt-okunur paylaşım linki + QR + iki adımlı iptal (`/paylas`). `/share/[token]` artık `get_shared_schedule` RPC'sini anonim çağırır.
+  - Talepler sunucudan: değişim (personel → karşı taraf → yönetici `approve_swap`), izin/boş gün isteği, davet koduyla katılma ve yönetici onayı. Hesap kendiliğinden birim açmaz.
+  - Personel/izleyici cihazı salt okunur; Çizelge'de Ekip/Ben anahtarı.
+  - `004_v3_integrity.sql`: izin satırının üyesi aynı birimden olmalı; değişim karşı tarafının hesabı bağlı olmalı.
+  - Testler: motor bellek içi sahte sunucuyla, istemcinin SQL sırası PGlite + RLS ile. Gerçek Supabase projesinde uçtan uca denenmedi.
+  - Canlıya almak için gerekenler: Supabase projesi, 001–004 migration'larının uygulanması, Google OAuth sağlayıcısı (yönlendirme: `<site>/ayarlar` ve `vardiyapro://ayarlar`), `.env` içinde `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SITE_URL`.
+  - Bildirimler (push) Faz 5'e kaldı: Capacitor'a bağlı; talepler şimdilik uygulama içinde rozetle görünür.
+- Açık noktalar:
+  - `private.*` izin kontrolleri başka bir kullanıcının üyeliğini sorgulamaya izin veriyor (`p_uid` parametresi); `auth.uid()`'yi içeride okuyacak şekilde daraltılacak (tüm politikaları etkiler, ayrı migration).
+  - Eski `shifts` tablosu v3'te kullanılmıyor; kaldırılabilir.
+  - Birden çok yönetici cihazında personel listesi son yazan kazanır (aylar sürümlü, personel değil).
 - Capacitor sökümü Faz 3/5'e ertelendi (Expo karşılıkları gelince), çünkü bildirim/ödeme kodu hâlâ ona bağlı.
 - Hafta sonu ve tatil nöbet eşitlemesi (`equalizeWeekend` / `equalizeHoliday`) motorda mevcut ve korunuyor.
 

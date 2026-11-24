@@ -953,3 +953,28 @@ describe('account erasure (KVKK)', () => {
     expect(l.token).toMatch(/^[0-9a-f]{64}$/);
   });
 });
+
+describe('004: rejoin and account linking', () => {
+  it('a manager cannot link someone else’s account to a member row from the client', async () => {
+    const [m] = await rows<{ id: string }>(user(U.ownerA), `insert into public.unit_members (unit_id, display_name) values ($1, 'Isim') returning id`, [ids.unitA1]);
+    await expect(
+      rows(user(U.ownerA), `update public.unit_members set user_id = $1 where id = $2`, [U.joiner, m.id]),
+    ).rejects.toThrow(/approving a join request/);
+    await expect(
+      rows(user(U.ownerA), `insert into public.unit_members (unit_id, user_id, display_name) values ($1, $2, 'x')`, [ids.unitA1, U.joiner]),
+    ).rejects.toThrow(/approving a join request/);
+    // Ad / aktiflik düzenlemesi serbest
+    expect(await affected(user(U.ownerA), `update public.unit_members set display_name = 'Isim 2' where id = $1`, [m.id])).toBe(1);
+  });
+
+  it('a deactivated member can ask to join again and is reactivated on approval', async () => {
+    await su(`update public.unit_members set active = false where id = $1`, [ids.mStaffA]);
+    const code = (await su<{ code: string }>(`select code from public.unit_invites where unit_id = $1`, [ids.unitA1]))[0].code;
+    const [r] = await rows<{ request_id: string; status: string }>(user(U.staffA), `select * from public.join_unit_by_invite_code($1, null, 'Ayse K.')`, [code]);
+    expect(r.status).toBe('pending');
+    const [m] = await rows<{ approve_join_request: string }>(user(U.ownerA), `select public.approve_join_request($1)`, [r.request_id]);
+    expect(m.approve_join_request).toBe(ids.mStaffA);
+    const [row] = await su<{ active: boolean }>(`select active from public.unit_members where id = $1`, [ids.mStaffA]);
+    expect(row.active).toBe(true);
+  });
+});

@@ -33,20 +33,31 @@ export function newUuid(): string {
 const ROLE_RANK: Record<MemberRole, number> = { manager: 0, staff: 1, viewer: 2 };
 
 export function supabaseRemote(db: SupabaseClient): Remote {
+  /** Kullanıcının sahibi olduğu ilk birim (sahip = örtük yönetici, üye satırı olmayabilir). */
+  async function ownedUnit(uid: string): Promise<Membership | null> {
+    const orgs = check(await db.from('orgs').select('id').eq('owner_id', uid).order('created_at').limit(1)) as { id: string }[];
+    if (!orgs.length) return null;
+    const units = check(await db.from('units').select('id, name').eq('org_id', orgs[0].id).order('created_at').limit(1)) as { id: string; name: string }[];
+    if (!units.length) return null;
+    return { orgId: orgs[0].id, unitId: units[0].id, unitName: units[0].name, role: 'manager', memberId: null };
+  }
+
   return {
     async findMembership(uid) {
       const own = check(
         await db.from('unit_members').select('id, unit_id, role, units(name, org_id)').eq('user_id', uid).eq('active', true),
       ) as unknown as { id: string; unit_id: string; role: MemberRole; units: { name: string; org_id: string } | null }[];
-      if (own.length) {
-        const best = [...own].sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role])[0];
-        return { orgId: best.units?.org_id ?? null, unitId: best.unit_id, unitName: best.units?.name ?? '', role: best.role, memberId: best.id };
-      }
-      const orgs = check(await db.from('orgs').select('id').eq('owner_id', uid).order('created_at').limit(1)) as { id: string }[];
-      if (!orgs.length) return null;
-      const units = check(await db.from('units').select('id, name').eq('org_id', orgs[0].id).order('created_at').limit(1)) as { id: string; name: string }[];
-      if (!units.length) return null;
-      return { orgId: orgs[0].id, unitId: units[0].id, unitName: units[0].name, role: 'manager', memberId: null } satisfies Membership;
+      // Önce yönetici olduğu üyelik; yoksa sahibi olduğu birim; en son personel/izleyici üyeliği
+      const best = [...own].sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role])[0];
+      const asMembership = (m: (typeof own)[number]): Membership => ({
+        orgId: m.units?.org_id ?? null,
+        unitId: m.unit_id,
+        unitName: m.units?.name ?? '',
+        role: m.role,
+        memberId: m.id,
+      });
+      if (best?.role === 'manager') return asMembership(best);
+      return (await ownedUnit(uid)) ?? (best ? asMembership(best) : null);
     },
 
     async createUnit(uid, name) {

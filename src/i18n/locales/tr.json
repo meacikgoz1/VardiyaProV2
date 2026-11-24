@@ -643,7 +643,9 @@
       "viewTeam": "Ekip",
       "viewMe": "Ben",
       "notPublished": "Yönetici bu ayın çizelgesini henüz yayınlamadı.",
-      "readOnlyHint": "Çizelgeyi yönetici düzenler. Değişim veya izin için Talepler'den istek gönder."
+      "readOnlyHint": "Çizelgeyi yönetici düzenler. Değişim veya izin için Talepler'den istek gönder.",
+      "conflictNote": "Bu ay başka bir cihazda değişti; güncel hâli alındı. Bu cihazdaki önceki hâl yedeklendi.",
+      "leaveCell": "Bu gün yıllık izin. İzni kaldırmak için Ekip'ten kişiyi aç."
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} nöbet sonrası dinlenme günü. 24 saat dinlenme zorunlu, bu gün değiştirilemez.",
@@ -755,7 +757,9 @@
       "conflict": "Çizelge başka bir cihazda değişti; güncel hâli alındı. Tekrar dene.",
       "noUnitTitle": "Birimini kur",
       "noUnitText": "Hesabın henüz bir birime bağlı değil. Bu cihazdaki ekip ve çizelgelerle birim kurarsan paylaşabilirsin.",
-      "joinInstead": "Davet kodum var, katılmak istiyorum"
+      "joinInstead": "Davet kodum var, katılmak istiyorum",
+      "retry": "Tekrar dene",
+      "noSiteUrl": "Uygulama adresi ayarlı değil (EXPO_PUBLIC_SITE_URL); link paylaşılamıyor."
     },
     "cloud": {
       "section": "Hesap ve yedek",
@@ -789,7 +793,12 @@
       "inviteHint": "Ekibin bu kodla katılma isteği gönderir; onaylayınca kendi nöbetlerini görürler.",
       "inviteShare": "Kodu paylaş",
       "inviteCopied": "Davet kodu kopyalandı",
-      "inviteMessage": "VardiyaPro'da ekibimize katıl. Davet kodu: {{code}}"
+      "inviteMessage": "VardiyaPro'da ekibimize katıl. Davet kodu: {{code}}",
+      "errOffline": "İnternet bağlantısı yok; tekrar dene.",
+      "errDenied": "Bu işlem için yetkin yok.",
+      "errChanged": "Çizelge bu arada değişti; güncel hâli alındı, tekrar dene.",
+      "errInvalid": "İstek geçersiz ya da artık güncel değil.",
+      "errGeneric": "Sunucuya ulaşılamadı; biraz sonra tekrar dene."
     },
     "shared": {
       "readOnly": "Salt okunur",

@@ -15,10 +15,13 @@ import { newUuid, supabaseRemote } from '../cloud/remote';
 import * as req from '../cloud/requests';
 import { EMPTY_INBOX, type Inbox } from '../cloud/requests';
 import { repository } from '../data';
+import { t as tr } from '../i18n';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 
 const K_LINK = 'vardiyapro:v3:cloudLink';
 const K_PRE_BACKUP = 'vardiyapro:v3:preCloudBackup';
+/** Sunucu sürümü kazandığında ezilen yerel ayların son hâli (elle kurtarma için) */
+const K_CONFLICT_BACKUP = 'vardiyapro:v3:conflictBackup';
 const SYNC_DELAY_MS = 1500;
 
 /** noUnit: giriş yapıldı ama kullanıcı henüz bir birime bağlı değil (oluştur veya davetle katıl). */
@@ -84,7 +87,22 @@ async function loadLink(): Promise<CloudLink | null> {
   }
 }
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Kullanıcıya gösterilecek hata metni (ham Postgres/ağ mesajı yerine). */
+function errText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = (e as { code?: string } | null)?.code;
+  if (/fetch|network|timeout/i.test(msg)) return tr('v3.cloud.errOffline');
+  if (code === '42501' || /row-level security|not permitted/i.test(msg)) return tr('v3.cloud.errDenied');
+  if (code === '40001' || /changed since/i.test(msg)) return tr('v3.cloud.errChanged');
+  if (code === '22023') return tr('v3.cloud.errInvalid');
+  return tr('v3.cloud.errGeneric');
+}
+
+/** Birim adı boşsa dile göre varsayılan ad (sunucuya Türkçe sabit gitmesin). */
+function withUnitName(b: BackupFile): BackupFile {
+  if (!b.settings || b.settings.unitName.trim()) return b;
+  return { ...b, settings: { ...b.settings, unitName: tr('v3.today.unitFallback') } };
+}
 
 export const useCloud = create<CloudStore>((set, get) => {
   /**
@@ -94,6 +112,10 @@ export const useCloud = create<CloudStore>((set, get) => {
   const apply = async (out: SyncOutcome, snapshot: BackupFile, before: CloudLink | null) => {
     const current = out.local ? await repository.exportBackup() : snapshot;
     const r = reconcileMidSync(snapshot, current, out, before);
+    if (out.conflicts.length) {
+      const lost = snapshot.monthPlans.filter((p) => out.conflicts.includes(p.id));
+      await AsyncStorage.setItem(K_CONFLICT_BACKUP, JSON.stringify({ at: new Date().toISOString(), monthPlans: lost })).catch(() => {});
+    }
     if (r.local) await repository.importBackup(r.local);
     if (r.rerun) again = true;
     await saveLink(r.link);
@@ -106,15 +128,15 @@ export const useCloud = create<CloudStore>((set, get) => {
     const remote = supabaseRemote(db);
     set({ status: 'syncing' });
     try {
-      const local = await repository.exportBackup();
+      const local = withUnitName(await repository.exportBackup());
       let link = get().link;
       if (link && link.userId !== session.user.id) link = null;
       let out: SyncOutcome;
       if (!link) {
-        // Bu cihazda ekip varsa (yöneticinin kendi verisi) birim kurulur; yoksa davetle katılım beklenir
-        const create = wantCreate || local.staff.length > 0;
-        const c = await connect(remote, session.user.id, local, newUuid, create);
+        // Birim yalnızca açık 'birim kur' isteğiyle açılır (personel yanlışlıkla yönetici olmasın)
+        const create = wantCreate;
         wantCreate = false;
+        const c = await connect(remote, session.user.id, local, newUuid, create);
         if (c === 'no_unit') {
           const pending = await req.myPendingJoin(db, session.user.id).catch(() => false);
           set({ status: 'noUnit', joinPending: pending, link: null, inbox: EMPTY_INBOX });
@@ -201,6 +223,9 @@ export const useCloud = create<CloudStore>((set, get) => {
     act: async (fn) => {
       const db = getSupabaseClient();
       if (!db) return false;
+      // Önce bekleyen yerel değişiklikler gönderilir; aksi hâlde işlemden sonraki gönderim sunucuda
+      // yeni onaylanan izni yerelde yok sayıp silebilirdi.
+      await syncNow();
       try {
         await fn(db);
       } catch (e) {
@@ -216,14 +241,18 @@ export const useCloud = create<CloudStore>((set, get) => {
       started = true;
       const db = getSupabaseClient();
       if (!db) return;
-      void loadLink().then((link) => set({ link }));
-      db.auth.onAuthStateChange((event, session) => {
+      // Bağlantı bilgisi okunmadan eşitleme başlamaz: aksi hâlde ilk bağlanma sanılıp sunucu
+      // verisi çevrimdışı yapılmış yerel değişikliklerin üzerine yazılırdı.
+      void loadLink().then((link) => {
+        set({ link });
+        db.auth.onAuthStateChange((event, session) => {
         if (!session) {
           set({ email: null, status: 'signedOut' });
           return;
         }
         set({ email: session.user.email ?? null, ...(get().status === 'signedOut' ? { status: 'idle' as const } : {}) });
         if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') requestCloudSync(0);
+        });
       });
     },
 
@@ -321,13 +350,13 @@ export function requestCloudSync(delay = SYNC_DELAY_MS): void {
   }, delay);
 }
 
-/** Herkese açık salt-okunur çizelge adresi. */
-export function shareUrl(token: string): string {
+/** Herkese açık salt-okunur çizelge adresi; native'de site adresi ayarlı değilse null. */
+export function shareUrl(token: string): string | null {
   const base =
     Platform.OS === 'web' && typeof window !== 'undefined'
       ? window.location.origin
       : (process.env.EXPO_PUBLIC_SITE_URL ?? '').trim().replace(/\/$/, '');
-  return `${base}/share/${token}`;
+  return /^https?:\/\//.test(base) ? `${base}/share/${token}` : null;
 }
 
 /** Personel / izleyici cihazı: veri yöneticiden gelir, yerel düzenleme kapalı. */

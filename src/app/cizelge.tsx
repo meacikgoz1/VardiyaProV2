@@ -187,6 +187,7 @@ export default function ScheduleScreen() {
   // Personel cihazı: salt okunur, "Ekip / Ben" görünümü
   const readOnly = useReadOnly();
   const me = useCloud((s) => s.link?.memberId ?? null);
+  const conflicted = useCloud((s) => s.conflicts.includes(plan.id));
   const [view, setView] = useState<'team' | 'me'>('team');
   const rows = readOnly && me && view === 'me' ? ctx.staff.filter((s) => s.id === me) : ctx.staff;
   const selStaff = sel ? ctx.staff.find((s) => s.id === sel.staffId) : undefined;
@@ -352,6 +353,11 @@ export default function ScheduleScreen() {
         </Pressable>
       ) : null}
 
+      {conflicted ? (
+        <View style={{ marginBottom: 12 }}>
+          <Alert tone="soft">{tr('v3.schedule.conflictNote')}</Alert>
+        </View>
+      ) : null}
       {readOnly && me ? (
         <Segmented<'team' | 'me'>
           value={view}
@@ -471,6 +477,12 @@ export default function ScheduleScreen() {
             <T size={13} muted tabular style={{ marginTop: 2 }}>
               {tr('v3.schedule.cellNow', { date: fmtDayShort(year, month, sel.day, locale), type: tr(`v3.cell.${selCell?.t ?? 'BOS'}`) })}
             </T>
+            {selCell?.t === 'IZIN' ? (
+              <View style={{ marginTop: 12 }}>
+                <Alert tone="info">{tr('v3.schedule.leaveCell')}</Alert>
+              </View>
+            ) : (
+            <>
             <OptionGrid
               options={SHEET_OPTIONS.map((v) => ({
                 value: v,
@@ -493,6 +505,8 @@ export default function ScheduleScreen() {
                 );
               })}
             </View>
+            </>
+            )}
             {msg ? (
               <Alert
                 tone={msg.tone}

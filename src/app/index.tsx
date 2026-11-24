@@ -4,6 +4,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
+import { useReadOnly } from '../store/cloudStore';
 import { useMonthPlan } from '../store/hooks';
 import { initials, todayAssignments } from '../store/planning';
 import { Avatar, Button, Gap, Header, ICON, IconButton, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
@@ -47,8 +48,11 @@ export default function TodayScreen() {
     </List>
   );
 
+  const readOnly = useReadOnly();
   let block: React.ReactNode = null;
-  if (active.length === 0) {
+  if (readOnly) {
+    // Personel cihazı: çizelgeyi yönetici kurar ve yayınlar
+  } else if (active.length === 0) {
     block = (
       <List padded>
         <T size={16} weight="500">

@@ -13,7 +13,12 @@
  * Ağ erişimi `Remote` arayüzünün arkasındadır (`remote.ts`: Supabase; testlerde bellek içi sahte).
  */
 import type { BackupFile } from '../data/repository';
-import type { MonthPlan, Settings, Staff } from '../core/types';
+import { buildMonthCalendar } from '../core/calendar';
+import { prevMonth } from '../core/dates';
+import { getHolidays } from '../core/holidays';
+import { recomputeDerivedCells } from '../core/hours';
+import { DEFAULT_SETTINGS, type MonthPlan, type Settings, type Staff } from '../core/types';
+import { prevInfoFromPlan } from '../store/planning';
 import {
   desiredLeaveRows,
   diffLeaveRows,
@@ -163,8 +168,10 @@ export async function push(remote: Remote, link: CloudLink, local: BackupFile, n
     const remoteMembers = await remote.listMembers(link.unitId);
     const keep = new Set(local.staff.map((s) => next.members[s.id]));
     await remote.upsertMembers(local.staff.map((s) => memberRow(s, link.unitId, next.members[s.id])));
-    // Silinen personel: hesabı bağlı değilse satır silinir, bağlıysa pasifleşir (geçmiş korunur)
-    const gone = remoteMembers.filter((r) => !keep.has(r.id) && r.role !== 'manager');
+    // Silinen personel: hesabı bağlı değilse satır silinir, bağlıysa pasifleşir (geçmiş korunur).
+    // Yalnızca bu cihazın daha önce gördüğü üyeler: yeni onaylanan katılım (henüz çekilmemiş) korunur.
+    const known = new Set(Object.values(link.members));
+    const gone = remoteMembers.filter((r) => known.has(r.id) && !keep.has(r.id) && r.role !== 'manager');
     const del = gone.filter((r) => !r.user_id).map((r) => r.id);
     const deactivate = gone.filter((r) => r.user_id && r.active).map((r) => ({ ...r, active: false }));
     if (del.length) await remote.deleteMembers(del);
@@ -172,7 +179,7 @@ export async function push(remote: Remote, link: CloudLink, local: BackupFile, n
     const d = diffLeaveRows(desiredLeaveRows(local.staff, link.unitId, next.members), await remote.listLeaves(link.unitId));
     if (d.deleteIds.length) await remote.deleteLeaves(d.deleteIds);
     if (d.insert.length) await remote.insertLeaves(d.insert);
-    for (const k of Object.keys(next.members)) if (!local.staff.some((s) => s.id === k)) delete next.members[k];
+    // Silinen personelin eşlemesi tutulur: geçmiş aylardaki hücreleri gönderimde düşmesin
     next.staffHash = sh;
     pushed++;
   }
@@ -265,7 +272,9 @@ export async function pull(remote: Remote, link: CloudLink, local: BackupFile): 
   next.staffHash = staffHash(staff);
   next.settingsHash = settings ? hashOf(settings) : '';
   next.syncedAt = new Date().toISOString();
-  const monthPlans = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const sorted = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const pulled = new Set(rows.map((r) => `${r.year}-${String(r.month).padStart(2, '0')}`));
+  const monthPlans = withDerivedCells(sorted, pulled, staff, settings ?? DEFAULT_SETTINGS, local.holidayEdits);
   return {
     link: next,
     local: { ...local, staff, settings, monthPlans, exportedAt: new Date().toISOString() },
@@ -318,4 +327,21 @@ export function reconcileMidSync(
   }
   const local: BackupFile = { ...current, monthPlans: [...monthPlans.values()].sort((a, b) => a.id.localeCompare(b.id)) };
   return { local, link, rerun: true };
+}
+
+/**
+ * Sunucudan gelen aylarda türetilmiş hücreler (nöbet sonrası dinlenme, izin, istek) yeniden hesaplanır.
+ * approve_swap yalnızca takas edilen günleri değiştirir; ertesi günün dinlenmesi istemcide düzelir
+ * ve yöneticinin bir sonraki gönderimiyle sunucuya da yazılır.
+ */
+function withDerivedCells(plans: MonthPlan[], ids: Set<string>, staff: Staff[], settings: Settings, holidayEdits: BackupFile['holidayEdits']): MonthPlan[] {
+  const byId = new Map(plans.map((p) => [p.id, p]));
+  return plans.map((p) => {
+    if (!ids.has(p.id) || !p.cells) return p;
+    const pm = prevMonth(p.year, p.month);
+    const prev = prevInfoFromPlan(byId.get(`${pm.year}-${String(pm.month).padStart(2, '0')}`));
+    const cal = buildMonthCalendar(p.year, p.month, getHolidays(p.year, holidayEdits), settings, p.demandOverrides);
+    const known = staff.filter((s) => p.cells![s.id]);
+    return { ...p, cells: { ...p.cells, ...recomputeDerivedCells(cal, known, p.cells, prev) } };
+  });
 }

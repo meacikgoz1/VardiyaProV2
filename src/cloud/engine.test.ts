@@ -69,6 +69,10 @@ class FakeRemote implements Remote {
   }
 }
 
+/** Boş hücreler çıkarılır (sunucudan gelen ay türetilmiş hücrelerle tamamlanır). */
+const strip = (cells: MonthPlan['cells'] | undefined) =>
+  cells ? Object.fromEntries(Object.entries(cells).map(([k, row]) => [k, Object.fromEntries(Object.entries(row).filter(([, c]) => c.t !== 'BOS'))])) : cells;
+
 const A = '0a0a0a0a-0000-4000-8000-000000000001';
 const B = '0b0b0b0b-0000-4000-8000-000000000002';
 const st = (id: string, name: string, extra: Partial<Staff> = {}): Staff => ({
@@ -153,7 +157,8 @@ describe('cloud engine', () => {
     await connect(r, 'uid', backup([st(A, 'Ayşe'), st(B, 'Can')], [plan({ [A]: { 3: { t: 'NOBET' } } })]), r.id, true);
     const out = (await connect(r, 'uid', backup([], []), r.id, false)) as SyncOutcome;
     expect(out.local?.staff.map((s) => s.name).sort()).toEqual(['Ayşe', 'Can']);
-    expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 3: { t: 'NOBET' } } });
+    // Nöbetin ertesi günü dinlenme olarak yeniden hesaplanır (approve_swap yalnızca takas günlerini değiştirir)
+    expect(strip(out.local?.monthPlans[0].cells)).toEqual({ [A]: { 3: { t: 'NOBET' }, 4: { t: 'DINLENME' } } });
     expect(out.local?.settings?.unitName).toBe('Acil');
   });
 
@@ -163,6 +168,22 @@ describe('cloud engine', () => {
     await push(r, link, backup([st(B, 'Can')], []), r.id);
     expect([...r.members.keys()]).toEqual([B]);
     expect(r.leaves.size).toBe(0);
+  });
+
+  it('never touches members this device has not seen (a join approved elsewhere)', async () => {
+    const r = new FakeRemote();
+    const { link } = (await connect(r, 'uid', backup([st(A, 'Ayşe')], []), r.id, true)) as SyncOutcome;
+    r.members.set(B, { id: B, unit_id: 'unit', user_id: 'uid-b', display_name: 'Can', active: true, can_nobet: true, role: 'staff' });
+    await push(r, link, backup([st(A, 'Ayşe K')], []), r.id);
+    expect(r.members.get(B)?.active).toBe(true);
+  });
+
+  it('keeps past cells of deleted staff', async () => {
+    const r = new FakeRemote();
+    const { link } = (await connect(r, 'uid', backup([st(A, 'Ayşe'), st('p_old', 'Mehmet')], []), r.id, true)) as SyncOutcome;
+    const out = await push(r, link, backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } }, p_old: { 4: { t: 'MESAI' } } })]), r.id);
+    const row = [...r.schedules.values()][0];
+    expect(Object.keys(row.cells)).toContain(out.link.members.p_old);
   });
 
   it('staff devices only see published months and never write', async () => {
@@ -177,7 +198,7 @@ describe('cloud engine', () => {
     expect(typeof published).toBe('object');
     r.role = 'staff';
     out = await sync(r, staffLink, backup([], []), r.id);
-    expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 3: { t: 'NOBET' } } });
+    expect(strip(out.local?.monthPlans[0].cells)).toEqual({ [A]: { 3: { t: 'NOBET' }, 4: { t: 'DINLENME' } } });
     expect(out.pushed).toBe(0);
     expect(out.link.accounts).toEqual([]);
     r.members.set(A, { ...r.members.get(A)!, user_id: 'uid-a' });
@@ -193,7 +214,7 @@ describe('cloud engine', () => {
     await r.updateSchedule(row.id, 1, { cells: { [A]: { 7: { t: 'MESAI' } } } });
     const out = await sync(r, link, local, r.id);
     expect(out.conflicts).toEqual([]);
-    expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 7: { t: 'MESAI' } } });
+    expect(strip(out.local?.monthPlans[0].cells)).toEqual({ [A]: { 7: { t: 'MESAI' } } });
   });
 });
 
@@ -212,7 +233,7 @@ describe('saves made while a sync is running', () => {
     expect(rec.local?.staff.map((s) => s.name)).toEqual(['Ayşe', 'Can']);
     expect(rec.link.staffHash).toBe('');
     expect(rec.local?.monthPlans.find((p) => p.id === '2026-12')?.cells).toEqual({ [A]: { 4: { t: 'MESAI' } } });
-    expect(rec.local?.monthPlans.find((p) => p.id === '2027-01')?.cells).toEqual({ [A]: { 9: { t: 'NOBET' } } });
+    expect(strip(rec.local?.monthPlans.find((p) => p.id === '2027-01')?.cells)).toEqual({ [A]: { 1: { t: 'TATIL' }, 9: { t: 'NOBET' }, 10: { t: 'DINLENME' } } });
     expect(rec.link.schedules['2026-12'].version).toBe(link.schedules['2026-12'].version);
     // Sonraki tur: Aralık sürüm çakışmasına düşer, bildirilir
     const next = await push(r, rec.link, rec.local!, r.id);

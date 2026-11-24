@@ -119,6 +119,15 @@ export default function ShareScreen() {
         </View>
       </>
     );
+  } else if (status === 'error' && !link) {
+    body = (
+      <>
+        <Alert tone="bad">{tr('v3.cloud.error', { message: lastError ?? '' })}</Alert>
+        <View style={{ marginTop: 12 }}>
+          <Button title={tr('v3.share.retry')} variant="secondary" onPress={() => void useCloud.getState().syncNow()} />
+        </View>
+      </>
+    );
   } else if (status === 'signedOut' || (!link && status !== 'syncing')) {
     body = (
       <>
@@ -170,6 +179,12 @@ export default function ShareScreen() {
             {links.length === 0 ? <Muted style={{ marginBottom: 12 }}>{tr('v3.share.noLinks')}</Muted> : null}
             {links.map((l) => {
               const url = shareUrl(l.token);
+              if (!url)
+                return (
+                  <Alert key={l.id} tone="info">
+                    {tr('v3.share.noSiteUrl')}
+                  </Alert>
+                );
               return (
                 <List key={l.id} padded style={{ marginBottom: 12, alignItems: 'center', gap: 12 }}>
                   <QrCode value={url} label={tr('v3.share.qrLabel')} />

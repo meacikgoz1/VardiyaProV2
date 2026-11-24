@@ -44,6 +44,7 @@ export default function SharedScheduleScreen() {
       return;
     }
     let alive = true;
+    setState({ kind: 'loading' });
     void db.rpc('get_shared_schedule', { p_token: token }).then(({ data, error }) => {
       if (!alive) return;
       const row = Array.isArray(data) ? (data[0] as Shared | undefined) : undefined;

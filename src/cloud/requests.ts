@@ -117,7 +117,8 @@ export async function approveJoin(db: SupabaseClient, id: string): Promise<strin
 }
 
 export async function rejectJoin(db: SupabaseClient, id: string): Promise<void> {
-  check(await db.from('unit_join_requests').update({ status: 'rejected' }).eq('id', id));
+  const rows = check(await db.from('unit_join_requests').update({ status: 'rejected' }).eq('id', id).select('id')) as { id: string }[];
+  if (!rows.length) throw new CloudError('not permitted', '42501');
 }
 
 /** Davet koduyla katılma isteği (isteğe bağlı: kendine ait olduğunu düşündüğü isim satırı). */

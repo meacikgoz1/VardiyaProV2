@@ -6,7 +6,7 @@ import { inviteCode } from '../cloud/requests';
 import { getSupabaseClient } from '../lib/supabase';
 import { useI18n, type Locale } from '../i18n';
 import { useApp } from '../store/appStore';
-import { useCloud } from '../store/cloudStore';
+import { useCloud, useReadOnly } from '../store/cloudStore';
 import { Alert, Button, Header, ICON, IconButton, LinkButton, Muted, Screen, SectionLabel, Segmented, T, TextField } from '../ui/kit';
 import { useTheme, useThemeControl } from '../ui/theme';
 
@@ -17,10 +17,12 @@ export default function SettingsScreen() {
   const { mode, setMode } = useThemeControl();
   const settings = useApp((s) => s.settings);
   const [unit, setUnit] = useState(settings.unitName);
+  const readOnly = useReadOnly();
 
   useEffect(() => setUnit(settings.unitName), [settings.unitName]);
 
   const saveUnit = () => {
+    if (useCloud.getState().link && useCloud.getState().link?.role !== 'manager') return;
     const v = unit.trim();
     if (v === settings.unitName) return;
     void useApp.getState().saveSettings({ ...useApp.getState().settings, unitName: v });
@@ -60,9 +62,13 @@ export default function SettingsScreen() {
           { value: 'en', label: 'English' },
         ]}
       />
-      <SectionLabel>{tr('v3.settings.unit')}</SectionLabel>
-      <TextField label={tr('v3.settings.unitLabel')} placeholder={tr('v3.today.unitFallback')} value={unit} onChangeText={setUnit} onSubmitEditing={saveUnit} />
-      <UnitBlur onBlurSave={saveUnit} />
+      {readOnly ? null : (
+        <>
+          <SectionLabel>{tr('v3.settings.unit')}</SectionLabel>
+          <TextField label={tr('v3.settings.unitLabel')} placeholder={tr('v3.today.unitFallback')} value={unit} onChangeText={setUnit} onSubmitEditing={saveUnit} />
+          <UnitBlur onBlurSave={saveUnit} />
+        </>
+      )}
       <SectionLabel>{tr('v3.cloud.section')}</SectionLabel>
       <CloudSection />
       <Muted style={{ marginTop: 8 }}>{tr('v3.settings.footer')}</Muted>

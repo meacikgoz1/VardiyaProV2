@@ -648,7 +648,9 @@
       "viewTeam": "Team",
       "viewMe": "Me",
       "notPublished": "The manager hasn't published this month's schedule yet.",
-      "readOnlyHint": "The manager edits the schedule. Send a swap or leave request from Requests."
+      "readOnlyHint": "The manager edits the schedule. Send a swap or leave request from Requests.",
+      "conflictNote": "This month changed on another device; the latest version was loaded. This device's previous version was backed up.",
+      "leaveCell": "This day is annual leave. To remove it, open the person in Team."
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} is the rest day after duty. 24-hour rest is required; this day can't be changed.",
@@ -761,7 +763,9 @@
       "conflict": "The schedule changed on another device; the latest version was loaded. Try again.",
       "noUnitTitle": "Set up your unit",
       "noUnitText": "Your account isn't linked to a unit yet. Set one up with the team and schedules on this device to start sharing.",
-      "joinInstead": "I have an invite code, I want to join"
+      "joinInstead": "I have an invite code, I want to join",
+      "retry": "Try again",
+      "noSiteUrl": "The app address isn't set (EXPO_PUBLIC_SITE_URL); the link can't be shared."
     },
     "cloud": {
       "section": "Account and backup",
@@ -795,7 +799,12 @@
       "inviteHint": "Your team sends a join request with this code; once you approve, they see their own shifts.",
       "inviteShare": "Share the code",
       "inviteCopied": "Invite code copied",
-      "inviteMessage": "Join our team on VardiyaPro. Invite code: {{code}}"
+      "inviteMessage": "Join our team on VardiyaPro. Invite code: {{code}}",
+      "errOffline": "No internet connection; try again.",
+      "errDenied": "You don't have permission for this.",
+      "errChanged": "The schedule changed in the meantime; the latest version was loaded, try again.",
+      "errInvalid": "The request is invalid or no longer current.",
+      "errGeneric": "Couldn't reach the server; try again shortly."
     },
     "shared": {
       "readOnly": "Read-only",

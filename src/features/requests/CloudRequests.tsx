@@ -14,7 +14,7 @@ import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { useCloud } from '../../store/cloudStore';
 import { usePlanContext } from '../../store/hooks';
-import { previewExchange, previewLeave, type EditPreview } from '../../store/planning';
+import { previewExchange, previewLeave, type EditPreview, type LeavePreview } from '../../store/planning';
 import { fmtDayShort } from '../../ui/format';
 import { Alert, Button, ICON, List, Muted, Pill, Segmented, Sheet, T, Title } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
@@ -167,12 +167,14 @@ function LeaveCard({ leave }: { leave: RemoteLeave }) {
     setBusy(true);
     const ok = await useCloud.getState().act(async (db) => {
       await req.decideLeave(db, leave.id, approve);
+      // Onaylanan yıllık izin o günün görevini siler ve personelin izinlerine yazılır; eşitlemeyle gönderilir
+      if (approve && preview && preview.level !== 'legal' && s) {
+        const st = useApp.getState();
+        const updated = (preview as LeavePreview).staff.find((x) => x.id === s.id);
+        if (updated) await st.saveStaff(updated);
+        if (st.plan.year === d.y && st.plan.month === d.m) await st.savePlan({ ...st.plan, cells: preview.cells, status: 'edited', diagnoses: [] });
+      }
     });
-    // Onaylanan izin bu ayın görevini siler (önizlemedeki hücreler); personel eşitlemeyle gelir
-    if (ok && approve && preview && preview.level !== 'legal') {
-      const st = useApp.getState();
-      if (st.plan.year === d.y && st.plan.month === d.m) await st.savePlan({ ...st.plan, cells: preview.cells, status: 'edited', diagnoses: [] });
-    }
     setBusy(false);
     useApp.getState().showToast(ok ? tr(approve ? 'v3.requests.approved' : 'v3.requests.rejected') : tr('v3.requests.failed', { message: useCloud.getState().lastError ?? '' }));
   };
@@ -192,14 +194,19 @@ function LeaveCard({ leave }: { leave: RemoteLeave }) {
       ) : null}
       {manager ? (
         <>
-          {preview && preview.level !== 'ok' ? (
+          {leave.request_type === 'annual_leave' && (!preview || preview.level !== 'ok') ? (
             <View style={{ marginBottom: 12 }}>
               <Verdict p={preview} leave />
             </View>
           ) : null}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button flex variant="secondary" title={tr('v3.requests.reject')} disabled={busy} onPress={() => void decide(false)} />
-            <Button flex title={tr('v3.requests.approve')} disabled={busy || preview?.level === 'legal'} onPress={() => void decide(true)} />
+            <Button
+              flex
+              title={tr('v3.requests.approve')}
+              disabled={busy || (leave.request_type === 'annual_leave' && (!preview || preview.level === 'legal'))}
+              onPress={() => void decide(true)}
+            />
           </View>
         </>
       ) : (
@@ -337,7 +344,7 @@ function NewRequestSheet({ visible, onClose }: { visible: boolean; onClose: () =
   const Chips = ({ items, isOn, onPress, label }: { items: number[]; isOn: (d: number) => boolean; onPress: (d: number) => void; label: (d: number) => string }) => (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 8 }}>
       {items.map((d) => (
-        <Button key={d} title={label(d)} variant={isOn(d) ? 'primary' : 'secondary'} onPress={() => onPress(d)} />
+        <Button key={d} title={label(d)} variant={isOn(d) ? 'secondary' : 'ghost'} icon={isOn(d) ? (c) => <Check size={16} strokeWidth={ICON} color={c} /> : undefined} onPress={() => onPress(d)} />
       ))}
     </ScrollView>
   );
@@ -375,7 +382,13 @@ function NewRequestSheet({ visible, onClose }: { visible: boolean; onClose: () =
               {staff
                 .filter((s) => s.id !== me && s.active && (link.accounts ?? []).includes(s.id))
                 .map((s) => (
-                  <Button key={s.id} title={s.name} variant={other === s.id ? 'primary' : 'secondary'} onPress={() => setOther(s.id)} />
+                  <Button
+                    key={s.id}
+                    title={s.name}
+                    variant={other === s.id ? 'secondary' : 'ghost'}
+                    icon={other === s.id ? (c) => <Check size={16} strokeWidth={ICON} color={c} /> : undefined}
+                    onPress={() => setOther(s.id)}
+                  />
                 ))}
             </ScrollView>
             {other ? (

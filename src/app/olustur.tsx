@@ -7,6 +7,7 @@ import { gapConfig } from '../core/gaps';
 import type { DayDemand, DayKind, Settings } from '../core/types';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
+import { useReadOnly } from '../store/cloudStore';
 import { usePlanContext } from '../store/hooks';
 import {
   Alert,
@@ -66,6 +67,7 @@ export default function BuildScreen() {
   const generation = useApp((s) => s.generation);
   const { calendar } = usePlanContext();
   const [step, setStep] = useState(1);
+  const readOnly = useReadOnly();
   const [sheet, setSheet] = useState<DaySheet | null>(null);
   const running = generation.running;
   const activeCount = useMemo(() => staff.filter((s) => s.active).length, [staff]);
@@ -144,6 +146,15 @@ export default function BuildScreen() {
       {node}
     </Row>
   );
+
+  // Personel cihazında çizelgeyi yönetici oluşturur
+  if (readOnly)
+    return (
+      <Screen>
+        <Muted style={{ marginTop: 24, marginBottom: 12 }}>{tr('v3.schedule.readOnlyHint')}</Muted>
+        <LinkButton title={tr('v3.common.back')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/cizelge'))} />
+      </Screen>
+    );
 
   let body: React.ReactNode;
   let footer: React.ReactNode;
