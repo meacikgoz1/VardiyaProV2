@@ -196,7 +196,9 @@ export default function IssuesScreen() {
   const actions = primary ? actionsFor(primary) : [];
   const runAction = actions.find((a) => a.key !== 'team');
   const others = actions.filter((a) => a !== runAction);
-  const manualDay = primary && typeof primary.day === 'number' ? primary.day : null;
+  // "Elle düzenle" yalnızca kapasite sorunlarında anlamlı: o gün düşük ihtiyaçla kurulur, açık elle kapatılır
+  const MANUAL_CODES = new Set(['CAP_NOBET', 'CAP_WORK', 'CAP_TWO_DAYS', 'CAP_AFTER_REST', 'CAP_GUN_ASIRI', 'SEARCH_FAILED']);
+  const manualDay = primary && typeof primary.day === 'number' && primary.code && MANUAL_CODES.has(primary.code) ? primary.day : null;
   const manualPatch = manualDay ? reducedDemand(demandOf(manualDay), primary) : null;
 
   const header = (

@@ -93,6 +93,13 @@ Neon'a her faz sonunda tek tur gözden geçirme yaptırılır (Claude token'ı h
   - Anonim link yalnızca `get_shared_schedule(token)` ile okunur ve sadece görünen isimler ile opak anahtarlar döner.
   - `profiles.plan_tier` kaldırıldı; tek kaynak entitlements.
   - 55 RLS testi PGlite ile Docker'sız çalışıyor; toplam 205 test geçiyor. Neon güvenlik incelemesinde 1 kritik ve 3 orta/düşük bulgu çıktı, hepsi test ve düzeltmeyle kapatıldı.
+- **Faz 3 — tamam (kullanıcı onayı bekliyor).** Onaylı maketten yeni arayüz:
+  - Sekmeler Bugün / Çizelge / Ekip / Talepler; Oluştur (3 adım), Sorunlar, Denge, Ayarlar (tema, dil, birim adı).
+  - Durum: Zustand (`src/store/appStore.ts`) + saf `src/store/planning.ts` (11 test). Eski `AppContext.tsx` ve eski ekranlar kaldırıldı.
+  - Sorunlar yalnızca yapılandırılmış `Diagnosis`'ten beslenir; yasal nedenler kilitli, gevşetme olarak sunulmaz. Gevşetme Durdur ile iptal edilirse geri alınır.
+  - Elle düzenleme: yasal ihlal kırmızı ve kaydedilmez; tercih ihlali sarı, onayla kaydedilir ve kilitlenir. "Elle düzenle" eksik günü geçici ihtiyaçla kurar ve sorunlu hücreyi parlatır.
+  - Geri alınabilir toast, kaydırınca bulanık başlık, açık/koyu tema, TR/EN. 216 test geçiyor, web derlemesi başarılı. Neon incelemesi yapıldı ve bulgular düzeltildi (statik parlayan çubuk ve kart başına Onayla maketteki gibi bırakıldı).
+  - Faz 4'e kalanlar: `sync.ts` yeni şemaya; Talepler şimdilik yerel; paylaşım linki/QR; Çizelge'de "Ekip/Ben" anahtarı ve personel navigasyonu; hücre menüsünde "İzin" seçeneği (izin şimdilik Ekip'ten girilir).
 - Faz 3/4 için açık noktalar:
   - `src/db/sync.ts` eski tablo ve kolonları kullanıyor, yeniden yazılacak.
   - Eski `shifts` tablosu v3'te gereksizse kaldırılacak.

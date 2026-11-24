@@ -617,6 +617,7 @@ export function TextField({
   onSubmitEditing?: () => void;
 }) {
   const t = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
     <View>
       <T size={13} muted>
@@ -643,7 +644,12 @@ export function TextField({
           marginTop: 6,
           marginBottom: 14,
           ...(fontSans ? { fontFamily: fontSans } : {}),
+          // Web: tarayıcının varsayılan odak çerçevesi yerine vurgu rengi kenarlık
+          ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
+          ...(focused ? { borderColor: t.primary } : {}),
         }}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
       />
     </View>
   );

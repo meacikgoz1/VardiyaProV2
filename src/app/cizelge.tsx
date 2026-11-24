@@ -106,20 +106,23 @@ const Cell = memo(function Cell({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={3}
-      style={({ pressed }) => ({
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: type === 'BOS' ? 'transparent' : c.bg,
-        borderWidth: dashed ? 1 : 0,
-        borderStyle: dashed ? 'dashed' : 'solid',
-        borderColor: t.border,
-        transform: pressed && !reduced ? [{ scale: 0.94 }] : [],
-      })}
+      style={{ width: COL, height: ROW_H, alignItems: 'center', justifyContent: 'center' }}
     >
+      {({ pressed }) => (
+      <View
+        style={{
+          width: 38,
+          height: 38,
+          borderRadius: 10,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: type === 'BOS' ? 'transparent' : c.bg,
+          borderWidth: dashed ? 1 : 0,
+          borderStyle: dashed ? 'dashed' : 'solid',
+          borderColor: t.border,
+          transform: pressed && !reduced ? [{ scale: 0.94 }] : [],
+        }}
+      >
       <T size={13} weight="700" color={c.fg}>
         {letter}
       </T>
@@ -128,6 +131,8 @@ const Cell = memo(function Cell({
         <View pointerEvents="none" style={{ position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: 13, borderWidth: 2, borderColor: t.primary }} />
       ) : null}
       {glow ? <GlowRing /> : null}
+      </View>
+      )}
     </Pressable>
   );
 });
@@ -275,6 +280,11 @@ export default function ScheduleScreen() {
   }
 
   const missing = short ? short.nobet + short.mesai : 0;
+  // Odak yokken de eksik günler görünür (ör. "Elle düzenle" taslağı yeniden açıldığında)
+  const shortDays = focus ? [] : days.filter((d) => {
+    const x = dayShortfall(ctx, cells, d.day);
+    return x.nobet + x.mesai > 0;
+  });
 
   return (
     <Screen>
@@ -291,6 +301,22 @@ export default function ScheduleScreen() {
               : tr('v3.schedule.focusNoOne', { count: missing, type: tr(`v3.cell.${focusValue}`) })}
           </T>
         </View>
+      ) : null}
+
+      {shortDays.length ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => useApp.getState().setFocus({ day: shortDays[0].day, staffId: null })}
+          style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.dangerSoft, marginBottom: 12, minHeight: 44 }}
+        >
+          <AlertTriangle size={18} strokeWidth={ICON} color={t.danger} />
+          <T size={13} color={t.danger} tabular style={{ flex: 1 }}>
+            {tr('v3.schedule.shortDays', {
+              count: shortDays.length,
+              days: shortDays.slice(0, 3).map((d) => fmtDayShort(year, month, d.day, locale)).join(', '),
+            })}
+          </T>
+        </Pressable>
       ) : null}
 
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 14, backgroundColor: t.surface, overflow: 'hidden', marginHorizontal: -4 }}>
@@ -336,7 +362,7 @@ export default function ScheduleScreen() {
                   const type: CellType = c?.t ?? 'BOS';
                   const off = d.dow === 0 || d.dow === 6 || d.kind === 'holiday';
                   return (
-                    <View key={d.day} style={{ width: COL, alignItems: 'center', justifyContent: 'center', backgroundColor: off ? t.surfaceAlt : 'transparent' }}>
+                    <View key={d.day} style={{ width: COL, backgroundColor: off ? t.surfaceAlt : 'transparent' }}>
                       <Cell
                         type={type}
                         locked={!!c?.locked}
@@ -385,6 +411,9 @@ export default function ScheduleScreen() {
         <Pill tone="neutral">{`${tr('v3.letter.IZIN')} · ${tr('v3.cell.IZIN')}`}</Pill>
       </View>
       <Muted style={{ marginTop: 14 }}>{tr('v3.schedule.editHint')}</Muted>
+      <View style={{ marginTop: 4 }}>
+        <LinkButton title={tr('v3.schedule.rebuild')} onPress={() => !running && router.push('/olustur')} />
+      </View>
 
       <Sheet visible={!!sel} onClose={closeSheet} closeLabel={tr('v3.common.close')}>
         {sel && selStaff && previews ? (
