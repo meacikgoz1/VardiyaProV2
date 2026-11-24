@@ -47,7 +47,7 @@ Müdürün Neon'dan ayrıştığı yerler:
 
 ## 4. Tasarım ilkeleri
 
-Mevcut `CLAUDE.md` anayasası korunur: kırık beyaz ve doğal gri zemin, tek vurgu rengi, düşük doygunluklu vardiya renkleri, 44px dokunma alanı, 220/120ms animasyonlar, azaltılmış hareket desteği.
+Mevcut `CLAUDE.md` anayasası korunur: kırık beyaz ve doğal gri zemin, tek vurgu rengi, düşük doygunluklu vardiya renkleri, 44px dokunma alanı, 300/170ms animasyonlar, azaltılmış hareket desteği.
 
 Eklenenler:
 - **Ana ekranda kart yığını yok.** Ekranın tek sorusu "bugün kim çalışıyor, sıradaki işim ne?" ve tek ana buton var.

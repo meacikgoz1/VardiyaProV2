@@ -53,9 +53,9 @@ Bu dosya, **VardiyaPro** reposunda çalışan tüm yapay zekâ ajanları ve geli
 
 ### 2.6. Hareket (Motion & Doherty Eşiği)
 - Yalnızca GPU-hızlandırmalı özellikler (`transform`, `opacity`) animasyonlanır.
-- **Açılış:** `220ms cubic-bezier(0.16, 1, 0.3, 1)`
-- **Kapanış:** `120ms cubic-bezier(0.7, 0, 0.84, 0)`
-- **Anlık Etkileşim (Doherty Eşiği):** Takvim hücresi boyama, sekme geçişi ve sık kullanılan kontrollerde **80–120ms** anlık tepki.
+- **Açılış:** `300ms cubic-bezier(0.16, 1, 0.3, 1)` (kullanıcı 220ms'i fazla hızlı buldu; hafif yavaşlatıldı, daha fazla yavaşlatma)
+- **Kapanış:** `170ms cubic-bezier(0.7, 0, 0.84, 0)`
+- **Anlık Etkileşim (Doherty Eşiği):** Takvim hücresi boyama, sekme geçişi ve sık kullanılan kontrollerde **100–150ms** anlık tepki (basma geri bildirimi ~130ms).
 - **Erişilebilirlik:** `prefers-reduced-motion` / `AccessibilityInfo.isReduceMotionEnabled()` desteği zorunludur (azaltılmış hareket açıksa animasyon süreleri sıfırlanır).
 
 ---
