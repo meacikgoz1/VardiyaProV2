@@ -471,7 +471,17 @@
       "step3Sub": "Rules are applied; you can still adjust cells by hand.",
       "step4": "Share with your team",
       "step4Sub": "With a QR code or link, no app download needed.",
-      "stepDone": "Done"
+      "stepDone": "Done",
+      "curMissing": "{{month}} has started, no schedule yet",
+      "curMissingHint_one": "{{left}} days left this month. {{count}} person and the rules are ready; it takes about a minute.",
+      "curMissingHint_other": "{{left}} days left this month. {{count}} people and the rules are ready; it takes about a minute.",
+      "nextSoon_one": "{{count}} day until {{month}}",
+      "nextSoon_other": "{{count}} days until {{month}}",
+      "nextSoonHint_one": "Build it now so your team sees it early. {{count}} person ready; takes about a minute.",
+      "nextSoonHint_other": "Build it now so your team sees it early. {{count}} people ready; takes about a minute.",
+      "pendingN_one": "{{count}} pending request",
+      "pendingN_other": "{{count}} pending requests",
+      "otherPlans": "Other schedules"
     },
     "team": {
       "summary": "{{nobet}} take on-call duty, {{mesai}} work day shifts only.",
@@ -856,6 +866,34 @@
       "invalidTitle": "This link can't be opened",
       "invalidText": "The link may have been revoked or expired, or the schedule was unpublished. Ask your unit manager for the current link.",
       "footer": "This page shows the latest schedule shared by the manager; reopen it to see changes."
+    },
+    "pay": {
+      "section": "Pay",
+      "rowTitle": "Hourly rates",
+      "none": "Not set · optional",
+      "nobetShort": "On call ₺{{v}}/h",
+      "otShort": "Overtime ₺{{v}}/h",
+      "privacy": "Stored only on this device; never shared with your team, backups or share links.",
+      "nobetLabel": "On-call hourly rate (₺)",
+      "otLabel": "Overtime hourly rate (₺)",
+      "formula": "Estimated extra pay = on-call hours × on-call rate + overtime hours × overtime rate. Salary not included.",
+      "estimate": "Estimated extra pay",
+      "myEstimate": "Your estimated extra pay",
+      "note": "An estimate; before tax and deductions.",
+      "setRate": "Add your rates to see estimated pay too."
+    },
+    "hours": {
+      "title": "Hours and overtime",
+      "planned": "Planned",
+      "worked": "So far",
+      "overtime": "Overtime",
+      "perPerson": "Per person",
+      "target": "Target",
+      "h": "{{v}} h",
+      "plus": "+{{v}} h",
+      "myMonth": "Your {{month}}",
+      "teamMonth": "{{month}} summary",
+      "personSub": "Planned {{planned}} h · target {{target}} h"
     }
   }
 }

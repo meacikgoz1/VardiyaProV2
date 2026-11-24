@@ -8,9 +8,12 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { usePlanContext, useStats } from '../store/hooks';
 import { initials } from '../store/planning';
-import { Button, DUR_OPEN, EASE_OPEN, Header, ICON, IconButton, IconTile, List, Muted, Screen, T, useNative, useReduceMotion } from '../ui/kit';
+import { Button, DUR_OPEN, EASE_OPEN, Header, ICON, IconButton, IconTile, List, Muted, Screen, SectionLabel, T, useNative, useReduceMotion } from '../ui/kit';
 import { fmtMonth } from '../ui/format';
 import { useTheme } from '../ui/theme';
+import { visibleEarnings } from '../features/pay/earnings';
+import { HoursList } from '../features/pay/HoursCard';
+import { useMonthHours, usePayRates, useViewer } from '../features/pay/hooks';
 
 const BAR_H = 80;
 
@@ -74,6 +77,10 @@ export default function BalanceScreen() {
   const settings = useApp((s) => s.settings);
   const ctx = usePlanContext();
   const stats = useStats(ctx);
+  const viewer = useViewer();
+  const rates = usePayRates();
+  const hours = useMonthHours(plan);
+  const hourRows = useMemo(() => visibleEarnings(hours, viewer), [hours, viewer]);
   const people = useMemo(() => (stats ? stats.persons.filter((p) => p.nobetCount > 0 || p.canNobet) : []), [stats]);
 
   const header = (
@@ -150,6 +157,13 @@ export default function BalanceScreen() {
         <Muted>{tr('v3.balance.totalSub', { min: totals.length ? Math.min(...totals) : 0, max: maxT })}</Muted>
         <Bars people={people} pick={(p) => p.nobetCount} />
       </List>
+
+      {hourRows.length ? (
+        <>
+          <SectionLabel>{tr('v3.hours.title')}</SectionLabel>
+          <HoursList rows={hourRows} rates={rates} />
+        </>
+      ) : null}
 
       <Muted style={{ marginTop: 14 }}>{tr('v3.balance.footer')}</Muted>
     </Screen>

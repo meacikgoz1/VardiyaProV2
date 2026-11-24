@@ -35,3 +35,13 @@ export function fmtWeekdayShort(y: number, m: number, d: number, l: Locale): str
   const s = new Intl.DateTimeFormat(tag(l), { weekday: 'short', timeZone: 'UTC' }).format(utc(y, m, d));
   return s.slice(0, 2);
 }
+
+/** "12.450 ₺" / "₺12,450" — kuruşsuz */
+export function fmtMoney(v: number, l: Locale): string {
+  return new Intl.NumberFormat(tag(l), { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 }).format(v);
+}
+
+/** Saat: "176" / "176,5" */
+export function fmtHours(v: number, l: Locale): string {
+  return new Intl.NumberFormat(tag(l), { maximumFractionDigits: 1 }).format(v);
+}

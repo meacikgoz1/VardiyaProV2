@@ -1,5 +1,8 @@
 import { useRouter } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { hasRates } from '../features/pay/earnings';
+import { usePayRates } from '../features/pay/hooks';
+import { parseMoney, usePay } from '../features/pay/payStore';
 import React, { useEffect, useState } from 'react';
 import { Platform, Share, View } from 'react-native';
 import { inviteCode } from '../cloud/requests';
@@ -7,7 +10,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { useI18n, type Locale } from '../i18n';
 import { useApp } from '../store/appStore';
 import { useCloud, useReadOnly } from '../store/cloudStore';
-import { Alert, Button, Header, ICON, IconButton, LinkButton, Muted, Screen, SectionLabel, Segmented, T, TextField } from '../ui/kit';
+import { Alert, Button, Header, ICON, IconButton, LinkButton, List, Muted, Row, RowText, Screen, SectionLabel, Segmented, Sheet, T, TextField } from '../ui/kit';
 import { useTheme, useThemeControl } from '../ui/theme';
 
 export default function SettingsScreen() {
@@ -62,6 +65,8 @@ export default function SettingsScreen() {
           { value: 'en', label: 'English' },
         ]}
       />
+      <SectionLabel>{tr('v3.pay.section')}</SectionLabel>
+      <PaySection />
       {readOnly ? null : (
         <>
           <SectionLabel>{tr('v3.settings.unit')}</SectionLabel>
@@ -73,6 +78,53 @@ export default function SettingsScreen() {
       <CloudSection />
       <Muted style={{ marginTop: 8 }}>{tr('v3.settings.footer')}</Muted>
     </Screen>
+  );
+}
+
+/** Saatlik ücret: yalnızca bu cihazda saklanır (bkz. features/pay/payStore). Düzenleme sheet'te (klavye için). */
+function PaySection() {
+  const { t: tr, locale } = useI18n();
+  const th = useTheme();
+  const rates = usePayRates();
+  const [edit, setEdit] = useState<{ nobet: string; ot: string } | null>(null);
+  const fmt = (v: number | null) => (v == null ? '' : new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { maximumFractionDigits: 2 }).format(v));
+  const summary = hasRates(rates)
+    ? [
+        rates.nobetHourly ? tr('v3.pay.nobetShort', { v: fmt(rates.nobetHourly) }) : null,
+        rates.overtimeHourly ? tr('v3.pay.otShort', { v: fmt(rates.overtimeHourly) }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : tr('v3.pay.none');
+  return (
+    <>
+      <List>
+        <Row label={tr('v3.pay.rowTitle')} onPress={() => setEdit({ nobet: fmt(rates.nobetHourly), ot: fmt(rates.overtimeHourly) })}>
+          <RowText title={tr('v3.pay.rowTitle')} sub={summary} titleSize={15} />
+          <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+        </Row>
+      </List>
+      <Muted style={{ marginTop: 6 }}>{tr('v3.pay.privacy')}</Muted>
+      <Sheet visible={!!edit} onClose={() => setEdit(null)} closeLabel={tr('v3.common.close')}>
+        {edit ? (
+          <View>
+            <T size={20} weight="700" style={{ marginBottom: 12 }}>
+              {tr('v3.pay.rowTitle')}
+            </T>
+            <TextField label={tr('v3.pay.nobetLabel')} placeholder="0" keyboardType="decimal-pad" value={edit.nobet} onChangeText={(v) => setEdit({ ...edit, nobet: v })} autoFocus />
+            <TextField label={tr('v3.pay.otLabel')} placeholder="0" keyboardType="decimal-pad" value={edit.ot} onChangeText={(v) => setEdit({ ...edit, ot: v })} />
+            <Muted style={{ marginBottom: 14 }}>{tr('v3.pay.formula')}</Muted>
+            <Button
+              title={tr('v3.common.save')}
+              onPress={() => {
+                void usePay.getState().save({ nobetHourly: parseMoney(edit.nobet), overtimeHourly: parseMoney(edit.ot) });
+                setEdit(null);
+              }}
+            />
+          </View>
+        ) : null}
+      </Sheet>
+    </>
   );
 }
 

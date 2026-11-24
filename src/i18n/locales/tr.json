@@ -468,7 +468,13 @@
       "step3Sub": "Kurallar uygulanır; istersen hücreleri elle düzeltirsin.",
       "step4": "Ekibinle paylaş",
       "step4Sub": "QR kod veya bağlantıyla, uygulama indirmeden görürler.",
-      "stepDone": "Tamamlandı"
+      "stepDone": "Tamamlandı",
+      "curMissing": "{{month}} başladı, çizelge henüz yok",
+      "curMissingHint": "Ayın bitmesine {{left}} gün var. {{count}} kişi ve kurallar hazır; oluşturmak yaklaşık 1 dakika sürer.",
+      "nextSoon": "{{month}} ayına {{count}} gün kaldı",
+      "nextSoonHint": "Çizelgeyi şimdi hazırla, ekibin önceden görsün. {{count}} kişi hazır; yaklaşık 1 dakika sürer.",
+      "pendingN": "{{count}} bekleyen talep",
+      "otherPlans": "Diğer çizelgeler"
     },
     "team": {
       "summary": "{{nobet}} kişi nöbet tutuyor, {{mesai}} kişi sadece mesaide.",
@@ -849,6 +855,34 @@
       "invalidTitle": "Bu link açılamıyor",
       "invalidText": "Link iptal edilmiş, süresi dolmuş ya da çizelge yayından kaldırılmış olabilir. Güncel linki birim yöneticinden iste.",
       "footer": "Bu sayfa yöneticinin paylaştığı güncel çizelgeyi gösterir; değişiklikler yeniden açınca görünür."
+    },
+    "pay": {
+      "section": "Ücret",
+      "rowTitle": "Saatlik ücret",
+      "none": "Girilmedi · isteğe bağlı",
+      "nobetShort": "Nöbet {{v}} ₺/sa",
+      "otShort": "Fazla mesai {{v}} ₺/sa",
+      "privacy": "Yalnızca bu cihazda saklanır; ekibinle, yedekle veya paylaşım bağlantısıyla paylaşılmaz.",
+      "nobetLabel": "Nöbet saat ücreti (₺)",
+      "otLabel": "Fazla mesai saat ücreti (₺)",
+      "formula": "Tahmini ek kazanç = nöbet saati × nöbet ücreti + fazla mesai saati × fazla mesai ücreti. Maaş dahil değildir.",
+      "estimate": "Tahmini ek kazanç",
+      "myEstimate": "Tahmini ek kazancın",
+      "note": "Tahminidir; vergi ve kesinti içermez.",
+      "setRate": "Ücret girersen tahmini kazancı da görürsün."
+    },
+    "hours": {
+      "title": "Saat ve fazla mesai",
+      "planned": "Planlanan",
+      "worked": "Şu ana kadar",
+      "overtime": "Fazla mesai",
+      "perPerson": "Kişi başı",
+      "target": "Hedef",
+      "h": "{{v}} sa",
+      "plus": "+{{v}} sa",
+      "myMonth": "{{month}} ayın",
+      "teamMonth": "{{month}} özeti",
+      "personSub": "Planlanan {{planned}} sa · hedef {{target}} sa"
     }
   }
 }

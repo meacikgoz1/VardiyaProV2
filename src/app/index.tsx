@@ -1,16 +1,22 @@
 import { useRouter } from 'expo-router';
-import { Check, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
+import { CalendarClock, CalendarDays, Check, ChevronRight, Inbox, SlidersHorizontal } from 'lucide-react-native';
 import React from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
-import { useReadOnly } from '../store/cloudStore';
+import { useCloud, useReadOnly } from '../store/cloudStore';
+import { daysInMonth, monthId } from '../core/dates';
+import { repository, type MonthPlanSummary } from '../data';
+import { useCloudPendingCount } from '../features/requests/CloudRequests';
+import { visibleEarnings } from '../features/pay/earnings';
+import { MonthSummaryCard } from '../features/pay/HoursCard';
+import { useMonthHours, usePayRates, useViewer } from '../features/pay/hooks';
 import { useMonthPlan } from '../store/hooks';
 import { initials, todayAssignments } from '../store/planning';
-import { Avatar, Button, Gap, Header, ICON, IconButton, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
+import { Avatar, Button, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import type { CellType } from '../core/types';
-import { fmtDayLong, fmtMonth } from '../ui/format';
+import { fmtDayLong, fmtMonth, fmtMonthYear } from '../ui/format';
 
 // Örnek çizelge önizlemesi: 4 kişi × 7 gün (yalnızca görsel; harf ve renkler gerçek hücre tipleri)
 const SAMPLE: CellType[][] = [
@@ -93,7 +99,10 @@ export default function TodayScreen() {
   const router = useRouter();
   const staff = useApp((s) => s.staff);
   const settings = useApp((s) => s.settings);
-  const swaps = useApp((s) => s.swaps.length);
+  const localSwaps = useApp((s) => s.swaps.length);
+  const cloudPending = useCloudPendingCount();
+  const linked = useCloud((s) => !!s.link);
+  const pending = linked ? cloudPending : localSwaps;
 
   const now = new Date();
   const y = now.getFullYear();
@@ -103,32 +112,65 @@ export default function TodayScreen() {
   const nm = m === 12 ? 1 : m + 1;
   const cur = useMonthPlan(y, m);
   const next = useMonthPlan(ny, nm);
+  const readOnly = useReadOnly();
+  const viewer = useViewer();
+  const rates = usePayRates();
+  const hours = useMonthHours(cur);
+  const hourRows = React.useMemo(() => visibleEarnings(hours, viewer), [hours, viewer]);
 
   const active = React.useMemo(() => staff.filter((s) => s.active), [staff]);
   const today = React.useMemo(() => todayAssignments(cur, active, d), [cur, active, d]);
   const hasCur = !!cur?.cells;
   const hasNext = !!next?.cells;
 
+  // Diğer ayların çizelgeleri (en yeni önce; bu ay hariç)
+  const curId = monthId(y, m);
+  const [othersList, setOthers] = React.useState<MonthPlanSummary[] | null>(null);
+  const others = othersList ?? [];
+  React.useEffect(() => {
+    let alive = true;
+    void repository.listMonthPlans().then((list) => {
+      if (alive) setOthers(list.filter((p) => p.id !== curId && p.status !== 'empty').sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [curId, cur, next]);
+
   const create = (yy: number, mm: number) => {
     useApp.getState().setMonth(yy, mm);
     router.push('/olustur');
   };
+  const open = (yy: number, mm: number, path: '/cizelge' | '/denge') => {
+    useApp.getState().setMonth(yy, mm);
+    if (path === '/cizelge') router.replace(path);
+    else router.push(path);
+  };
 
-  const buildBlock = (yy: number, mm: number) => (
+  // Bağlama göre ay kartı: bu ay başladı ama çizelge yok / gelecek ay yaklaşıyor
+  const monthBlock = (yy: number, mm: number, title: string, hint: string) => (
     <List padded style={{ marginBottom: 4 }}>
-      <T size={16} weight="500">
-        {tr('v3.today.notReady', { month: fmtMonth(yy, mm, locale) })}
-      </T>
-      <Muted style={{ marginTop: 4, marginBottom: 14 }}>{tr('v3.today.notReadyHint', { count: active.length })}</Muted>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+        <IconTile tone="accent">
+          <CalendarClock size={16} strokeWidth={ICON} color={th.primary} />
+        </IconTile>
+        <View style={{ flex: 1 }}>
+          <T size={16} weight="600">
+            {title}
+          </T>
+        </View>
+      </View>
+      <Muted style={{ marginBottom: 14 }}>{hint}</Muted>
       <Button title={tr('v3.today.create', { month: fmtMonth(yy, mm, locale) })} onPress={() => create(yy, mm)} />
     </List>
   );
 
-  const readOnly = useReadOnly();
+  const daysLeft = daysInMonth(y, m) - d + 1;
+  const firstRun = !readOnly && (active.length === 0 || (cur !== undefined && !hasCur && othersList !== null && others.length === 0));
   let block: React.ReactNode = null;
   if (readOnly) {
     // Personel cihazı: çizelgeyi yönetici kurar ve yayınlar
-  } else if (active.length === 0 || (cur !== undefined && !hasCur)) {
+  } else if (firstRun) {
     // İlk kullanım: nasıl çalıştığını anlatan 4 adımlı rehber; sıradaki adımda tek ana düğme
     const teamDone = active.length > 0;
     const steps: { state: StepState; title: string; sub: string }[] = [
@@ -164,9 +206,24 @@ export default function TodayScreen() {
         </List>
       </>
     );
-  } else if (cur !== undefined && d >= 15 && next !== undefined && !hasNext) {
-    block = buildBlock(ny, nm);
+  } else if (cur !== undefined && !hasCur) {
+    block = monthBlock(
+      y,
+      m,
+      tr('v3.today.curMissing', { month: fmtMonth(y, m, locale) }),
+      tr('v3.today.curMissingHint', { count: active.length, left: daysLeft }),
+    );
+  } else if (cur !== undefined && daysLeft <= 15 && next !== undefined && !hasNext) {
+    block = monthBlock(
+      ny,
+      nm,
+      tr('v3.today.nextSoon', { month: fmtMonth(ny, nm, locale), count: daysLeft }),
+      tr('v3.today.nextSoonHint', { count: active.length }),
+    );
   }
+
+  const summaryTitle =
+    viewer.role === 'staff' ? tr('v3.hours.myMonth', { month: fmtMonth(y, m, locale) }) : tr('v3.hours.teamMonth', { month: fmtMonth(y, m, locale) });
 
   return (
     <Screen>
@@ -188,7 +245,7 @@ export default function TodayScreen() {
       <Title>{fmtDayLong(y, m, d, locale)}</Title>
       {block}
 
-      {active.length > 0 ? (
+      {active.length > 0 && !firstRun ? (
         <>
           <SectionLabel first={!block}>{tr('v3.today.onDuty')}</SectionLabel>
           {hasCur ? (
@@ -200,7 +257,7 @@ export default function TodayScreen() {
                   <Pill tone="nobet">{tr('v3.cell.NOBET')}</Pill>
                 </Row>
               ))}
-              <Row onPress={() => router.replace('/cizelge')} label={tr('v3.today.onMesai', { count: today.mesai.length })}>
+              <Row onPress={() => open(y, m, '/cizelge')} label={tr('v3.today.onMesai', { count: today.mesai.length })}>
                 <RowText
                   title={tr('v3.today.onMesai', { count: today.mesai.length })}
                   sub={`${settings.mesaiStart} – ${settings.mesaiEnd}`}
@@ -215,14 +272,43 @@ export default function TodayScreen() {
         </>
       ) : null}
 
-      {swaps > 0 ? (
+      {hasCur && hourRows.length ? (
+        <>
+          <SectionLabel>{tr('v3.hours.title')}</SectionLabel>
+          <MonthSummaryCard rows={hourRows} mine={viewer.role === 'staff'} rates={rates} title={summaryTitle} onPress={() => open(y, m, '/denge')} />
+        </>
+      ) : null}
+
+      {pending > 0 ? (
         <>
           <SectionLabel>{tr('v3.today.pending')}</SectionLabel>
           <List>
-            <Row onPress={() => router.replace('/talepler')} label={tr('v3.today.swaps', { count: swaps })}>
-              <RowText title={tr('v3.today.swaps', { count: swaps })} titleSize={15} />
+            <Row onPress={() => router.replace('/talepler')} label={tr('v3.today.pendingN', { count: pending })}>
+              <IconTile tone="danger">
+                <Inbox size={16} strokeWidth={ICON} color={th.danger} />
+              </IconTile>
+              <RowText title={tr('v3.today.pendingN', { count: pending })} titleSize={15} />
               <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
             </Row>
+          </List>
+        </>
+      ) : null}
+
+      {others.length ? (
+        <>
+          <SectionLabel>{tr('v3.today.otherPlans')}</SectionLabel>
+          <List>
+            {others.map((p) => {
+              const [py, pm] = p.id.split('-').map(Number);
+              const label = fmtMonthYear(py, pm, locale);
+              return (
+                <Row key={p.id} onPress={() => open(py, pm, '/cizelge')} label={label}>
+                  <CalendarDays size={18} strokeWidth={ICON} color={th.textMuted} />
+                  <RowText title={label} titleSize={15} />
+                  <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+                </Row>
+              );
+            })}
           </List>
         </>
       ) : null}

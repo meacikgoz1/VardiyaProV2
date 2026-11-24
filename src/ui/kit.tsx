@@ -610,6 +610,7 @@ export function TextField({
   label,
   autoFocus,
   onSubmitEditing,
+  keyboardType,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -617,6 +618,7 @@ export function TextField({
   label: string;
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
+  keyboardType?: 'default' | 'decimal-pad';
 }) {
   const t = useTheme();
   const [focused, setFocused] = useState(false);
@@ -634,6 +636,7 @@ export function TextField({
         placeholderTextColor={t.textMuted}
         autoFocus={autoFocus}
         onSubmitEditing={onSubmitEditing}
+        keyboardType={keyboardType}
         returnKeyType="done"
         style={{
           minHeight: 52,
@@ -964,4 +967,83 @@ export function OptionGrid<V extends string>({
 /** Boşluk */
 export function Gap({ h = 16 }: { h?: number }) {
   return <View style={{ height: h }} />;
+}
+
+// ---------------------------------------------------------------------------
+// Giriş geçişi (sayfa / sihirbaz adımı)
+// ---------------------------------------------------------------------------
+
+/** Sekme geçişi: Doherty eşiği içinde (anlık); itilen sayfa ve adım: açılış süresi. */
+export const DUR_TAB = 140;
+
+/**
+ * Bağlandığında içeriği opacity + küçük kaydırmayla getirir (yalnızca transform/opacity).
+ * `key` değişince yeniden bağlanır; azaltılmış harekette animasyon yoktur. Yarıda kesilirse
+ * değer 1'e çekilir — ekran asla saydam kalmaz.
+ */
+export function EnterTransition({
+  children,
+  from = 'right',
+  duration = DUR_OPEN,
+  style,
+}: {
+  children: React.ReactNode;
+  from?: 'right' | 'below';
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReduceMotion();
+  const [v] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) {
+      v.setValue(1);
+      return;
+    }
+    const a = Animated.timing(v, { toValue: 1, duration, easing: EASE_OPEN, useNativeDriver: useNative });
+    a.start(({ finished }) => {
+      if (!finished) v.setValue(1);
+    });
+    return () => {
+      a.stop();
+      v.setValue(1);
+    };
+  }, [v, reduced, duration]);
+  const shift = v.interpolate({ inputRange: [0, 1], outputRange: [from === 'right' ? 24 : 8, 0] });
+  return (
+    <Animated.View style={[style, { opacity: v, transform: from === 'right' ? [{ translateX: shift }] : [{ translateY: shift }] }]}>{children}</Animated.View>
+  );
+}
+
+/**
+ * Yol değişiminde içeriği yeniden bağlamadan (gezinme geçmişi korunur) giriş geçişi oynatır.
+ * Değer boyamadan önce (layout effect) sıfırlanır; ilk açılışta animasyon yoktur.
+ */
+export function RouteTransition({ routeKey, tab, children }: { routeKey: string; tab: boolean; children: React.ReactNode }) {
+  const reduced = useReduceMotion();
+  const [v] = useState(() => new Animated.Value(1));
+  const dir: 'right' | 'below' = tab ? 'below' : 'right';
+  const first = useRef(true);
+  React.useLayoutEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (reduced) {
+      v.setValue(1);
+      return;
+    }
+    v.setValue(0);
+    const a = Animated.timing(v, { toValue: 1, duration: tab ? DUR_TAB : DUR_OPEN, easing: EASE_OPEN, useNativeDriver: useNative });
+    a.start(({ finished }) => {
+      if (!finished) v.setValue(1);
+    });
+    return () => {
+      a.stop();
+      v.setValue(1);
+    };
+  }, [routeKey, tab, reduced, v]);
+  const shift = v.interpolate({ inputRange: [0, 1], outputRange: [dir === 'right' ? 24 : 8, 0] });
+  return (
+    <Animated.View style={{ flex: 1, opacity: v, transform: dir === 'right' ? [{ translateX: shift }] : [{ translateY: shift }] }}>{children}</Animated.View>
+  );
 }
