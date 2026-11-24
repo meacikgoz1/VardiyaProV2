@@ -11,6 +11,7 @@ import { nextMonth, prevMonth } from '../core/dates';
 import type { CellType, LockValue } from '../core/types';
 import { useI18n } from '../i18n';
 import { commitCells, useApp } from '../store/appStore';
+import { useCloud, useReadOnly } from '../store/cloudStore';
 import { usePlanContext } from '../store/hooks';
 import { dayShortfall, previewCellEdit, previewLeave, shortName, suggestFocusStaff, type EditPreview, type LeavePreview } from '../store/planning';
 import { fmtDayLong, fmtDayShort, fmtMonth, fmtMonthYear, fmtWeekdayShort } from '../ui/format';
@@ -23,6 +24,7 @@ import {
   LinkButton,
   Muted,
   OptionGrid,
+  Segmented,
   Pill,
   Screen,
   Sheet,
@@ -182,6 +184,11 @@ export default function ScheduleScreen() {
     }
   }, [focus, short, tr, year, month, locale]);
 
+  // Personel cihazı: salt okunur, "Ekip / Ben" görünümü
+  const readOnly = useReadOnly();
+  const me = useCloud((s) => s.link?.memberId ?? null);
+  const [view, setView] = useState<'team' | 'me'>('team');
+  const rows = readOnly && me && view === 'me' ? ctx.staff.filter((s) => s.id === me) : ctx.staff;
   const selStaff = sel ? ctx.staff.find((s) => s.id === sel.staffId) : undefined;
   const selCell = sel && cells ? cells[sel.staffId]?.[sel.day] : undefined;
   const previews = useMemo(() => {
@@ -277,9 +284,11 @@ export default function ScheduleScreen() {
             <IconButton label={tr('v3.schedule.balance')} onPress={() => router.push('/denge')}>
               <BarChart3 size={20} strokeWidth={ICON} color={t.text} />
             </IconButton>
-            <IconButton label={tr('v3.schedule.share')} onPress={() => router.push('/paylas')}>
-              <Share2 size={20} strokeWidth={ICON} color={t.text} />
-            </IconButton>
+            {readOnly ? null : (
+              <IconButton label={tr('v3.schedule.share')} onPress={() => router.push('/paylas')}>
+                <Share2 size={20} strokeWidth={ICON} color={t.text} />
+              </IconButton>
+            )}
           </>
         ) : null
       }
@@ -293,8 +302,12 @@ export default function ScheduleScreen() {
         {header}
         <Title size={26}>{tr('v3.schedule.emptyTitle')}</Title>
         <Muted style={{ marginTop: -12, marginBottom: 20 }}>{tr('v3.schedule.emptyText', { month: fmtMonth(year, month, locale) })}</Muted>
-        <Button title={tr('v3.schedule.create', { month: fmtMonth(year, month, locale) })} onPress={() => router.push('/olustur')} />
-        {failed ? <Button title={tr('v3.schedule.seeIssues')} variant="ghost" onPress={() => router.push('/sorunlar')} style={{ marginTop: 4 }} /> : null}
+        {readOnly ? (
+          <Muted>{tr('v3.schedule.notPublished')}</Muted>
+        ) : (
+          <Button title={tr('v3.schedule.create', { month: fmtMonth(year, month, locale) })} onPress={() => router.push('/olustur')} />
+        )}
+        {failed && !readOnly ? <Button title={tr('v3.schedule.seeIssues')} variant="ghost" onPress={() => router.push('/sorunlar')} style={{ marginTop: 4 }} /> : null}
       </Screen>
     );
   }
@@ -339,6 +352,17 @@ export default function ScheduleScreen() {
         </Pressable>
       ) : null}
 
+      {readOnly && me ? (
+        <Segmented<'team' | 'me'>
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'team', label: tr('v3.schedule.viewTeam') },
+            { value: 'me', label: tr('v3.schedule.viewMe') },
+          ]}
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
       <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 14, backgroundColor: t.surface, overflow: 'hidden', marginHorizontal: -4 }}>
         {/* İsim sütunu */}
         <View style={{ width: NAME_W, borderRightWidth: 1, borderRightColor: t.border }}>
@@ -347,7 +371,7 @@ export default function ScheduleScreen() {
               {fmtMonth(year, month, locale)}
             </T>
           </View>
-          {ctx.staff.map((s) => (
+          {rows.map((s) => (
             <View key={s.id} style={{ height: ROW_H, justifyContent: 'center', paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
               <T size={13} weight="500" numberOfLines={1}>
                 {shortName(s.name)}
@@ -375,7 +399,7 @@ export default function ScheduleScreen() {
                 );
               })}
             </View>
-            {ctx.staff.map((s) => (
+            {rows.map((s) => (
               <View key={s.id} style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
                 {days.map((d) => {
                   const c = cells[s.id]?.[d.day];
@@ -391,6 +415,7 @@ export default function ScheduleScreen() {
                         letter={type === 'BOS' ? '' : tr(`v3.letter.${type}`)}
                         label={`${s.name}, ${fmtDayShort(year, month, d.day, locale)}, ${tr(`v3.cell.${type}`)}`}
                         onPress={() => {
+                          if (readOnly) return;
                           setMsg(null);
                           setSel({ staffId: s.id, day: d.day });
                         }}
@@ -410,7 +435,7 @@ export default function ScheduleScreen() {
               {tr('v3.letter.NOBET')}
             </T>
           </View>
-          {ctx.staff.map((s) => {
+          {rows.map((s) => {
             let n = 0;
             for (const d of days) if (cells[s.id]?.[d.day]?.t === 'NOBET') n++;
             return (
@@ -430,10 +455,12 @@ export default function ScheduleScreen() {
         <Pill tone="rest">{`${tr('v3.letter.DINLENME')} · ${tr('v3.cell.DINLENME')}`}</Pill>
         <Pill tone="neutral">{`${tr('v3.letter.IZIN')} · ${tr('v3.cell.IZIN')}`}</Pill>
       </View>
-      <Muted style={{ marginTop: 14 }}>{tr('v3.schedule.editHint')}</Muted>
-      <View style={{ marginTop: 4 }}>
-        <LinkButton title={tr('v3.schedule.rebuild')} onPress={() => !running && router.push('/olustur')} />
-      </View>
+      <Muted style={{ marginTop: 14 }}>{tr(readOnly ? 'v3.schedule.readOnlyHint' : 'v3.schedule.editHint')}</Muted>
+      {readOnly ? null : (
+        <View style={{ marginTop: 4 }}>
+          <LinkButton title={tr('v3.schedule.rebuild')} onPress={() => !running && router.push('/olustur')} />
+        </View>
+      )}
 
       <Sheet visible={!!sel} onClose={closeSheet} closeLabel={tr('v3.common.close')}>
         {sel && selStaff && previews ? (

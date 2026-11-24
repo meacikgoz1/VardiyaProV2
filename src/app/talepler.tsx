@@ -1,7 +1,9 @@
 import { ArrowLeftRight, Check, TriangleAlert } from 'lucide-react-native';
 import React from 'react';
 import { View } from 'react-native';
+import { CloudRequestsList } from '../features/requests/CloudRequests';
 import { useI18n } from '../i18n';
+import { useCloud } from '../store/cloudStore';
 import { commitCells, useApp, type SwapRequest } from '../store/appStore';
 import { usePlanContext } from '../store/hooks';
 import { previewExchange } from '../store/planning';
@@ -97,6 +99,7 @@ function SwapCard({ swap }: { swap: SwapRequest }) {
 export default function RequestsScreen() {
   const { t: tr } = useI18n();
   const swaps = useApp((s) => s.swaps);
+  const linked = useCloud((s) => !!s.link);
 
   return (
     <Screen>
@@ -107,7 +110,9 @@ export default function RequestsScreen() {
           </T>
         }
       />
-      {swaps.length === 0 ? (
+      {linked ? (
+        <CloudRequestsList />
+      ) : swaps.length === 0 ? (
         <>
           <Title style={{ marginBottom: 8 }}>{tr('v3.requests.noneTitle')}</Title>
           <Muted>{tr('v3.requests.noneHint')}</Muted>

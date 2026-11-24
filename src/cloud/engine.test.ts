@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type MonthPlan, type Staff } from '../core/types';
 import type { BackupFile } from '../data/repository';
-import { connect, push, setPublished, sync, type CloudLink, type Membership, type Remote } from './engine';
+import { connect, push, setPublished, sync, type CloudLink, type Membership, type Remote, type SyncOutcome } from './engine';
 import type { LeaveRow, MemberRow, ScheduleRow } from './mapping';
 
 /** Bellek içi sahte sunucu: RLS yok, sürüm ve benzersizlik kuralları 003_v3_core.sql ile aynı. */
@@ -105,10 +105,16 @@ const backup = (staff: Staff[], plans: MonthPlan[]): BackupFile => ({
 });
 
 describe('cloud engine', () => {
+  it('never creates a unit for an account that should join by invite', async () => {
+    const r = new FakeRemote();
+    expect(await connect(r, 'uid', backup([], []), r.id, false)).toBe('no_unit');
+    expect(r.unit).toBeNull();
+  });
+
   it('creates the unit on first connect and pushes local data', async () => {
     const r = new FakeRemote();
     const local = backup([st(A, 'Ayşe', { leaves: [{ start: '2026-12-01', end: '2026-12-02' }] }), st('p_old', 'Mehmet')], [plan({ [A]: { 3: { t: 'NOBET' } }, p_old: { 4: { t: 'MESAI' } } })]);
-    const out = await connect(r, 'uid', local, r.id);
+    const out = (await connect(r, 'uid', local, r.id, true)) as SyncOutcome;
     expect(r.unit?.name).toBe('Acil');
     expect(r.members.size).toBe(2);
     expect(r.leaves.size).toBe(2);
@@ -122,7 +128,7 @@ describe('cloud engine', () => {
   it('does not resend unchanged data and bumps the version on change', async () => {
     const r = new FakeRemote();
     const local = backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } })]);
-    let { link } = await connect(r, 'uid', local, r.id);
+    let { link } = (await connect(r, 'uid', local, r.id, true)) as SyncOutcome;
     const again = await push(r, link, local, r.id);
     expect(again.pushed).toBe(0);
     const edited = backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'MESAI' } } })]);
@@ -133,7 +139,7 @@ describe('cloud engine', () => {
   it('lets the server win on a version conflict and reports it', async () => {
     const r = new FakeRemote();
     const local = backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } })]);
-    const { link } = await connect(r, 'uid', local, r.id);
+    const { link } = (await connect(r, 'uid', local, r.id, true)) as SyncOutcome;
     const row = [...r.schedules.values()][0];
     await r.updateSchedule(row.id, 1, { cells: { [A]: { 9: { t: 'NOBET' } } } }); // başka cihaz
     const out = await push(r, link, backup([st(A, 'Ayşe')], [plan({ [A]: { 5: { t: 'MESAI' } } })]), r.id);
@@ -144,8 +150,8 @@ describe('cloud engine', () => {
 
   it('pulls on a second device instead of overwriting the server', async () => {
     const r = new FakeRemote();
-    await connect(r, 'uid', backup([st(A, 'Ayşe'), st(B, 'Can')], [plan({ [A]: { 3: { t: 'NOBET' } } })]), r.id);
-    const out = await connect(r, 'uid', backup([], []), r.id);
+    await connect(r, 'uid', backup([st(A, 'Ayşe'), st(B, 'Can')], [plan({ [A]: { 3: { t: 'NOBET' } } })]), r.id, true);
+    const out = (await connect(r, 'uid', backup([], []), r.id, false)) as SyncOutcome;
     expect(out.local?.staff.map((s) => s.name).sort()).toEqual(['Ayşe', 'Can']);
     expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 3: { t: 'NOBET' } } });
     expect(out.local?.settings?.unitName).toBe('Acil');
@@ -153,7 +159,7 @@ describe('cloud engine', () => {
 
   it('removes deleted staff and their leave days', async () => {
     const r = new FakeRemote();
-    const { link } = await connect(r, 'uid', backup([st(A, 'Ayşe', { leaves: [{ start: '2026-12-01', end: '2026-12-01' }] }), st(B, 'Can')], []), r.id);
+    const { link } = (await connect(r, 'uid', backup([st(A, 'Ayşe', { leaves: [{ start: '2026-12-01', end: '2026-12-01' }] }), st(B, 'Can')], []), r.id, true)) as SyncOutcome;
     await push(r, link, backup([st(B, 'Can')], []), r.id);
     expect([...r.members.keys()]).toEqual([B]);
     expect(r.leaves.size).toBe(0);
@@ -161,7 +167,7 @@ describe('cloud engine', () => {
 
   it('staff devices only see published months and never write', async () => {
     const r = new FakeRemote();
-    const { link } = await connect(r, 'uid', backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } })]), r.id);
+    const { link } = (await connect(r, 'uid', backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } })]), r.id, true)) as SyncOutcome;
     r.role = 'staff';
     const staffLink: CloudLink = { ...link, role: 'staff', schedules: {} };
     let out = await sync(r, staffLink, backup([], []), r.id);
@@ -173,12 +179,16 @@ describe('cloud engine', () => {
     out = await sync(r, staffLink, backup([], []), r.id);
     expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 3: { t: 'NOBET' } } });
     expect(out.pushed).toBe(0);
+    expect(out.link.accounts).toEqual([]);
+    r.members.set(A, { ...r.members.get(A)!, user_id: 'uid-a' });
+    out = await sync(r, staffLink, backup([], []), r.id);
+    expect(out.link.accounts).toEqual([A]);
   });
 
   it('a manager sync picks up a newer month written by another device', async () => {
     const r = new FakeRemote();
     const local = backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } })]);
-    const { link } = await connect(r, 'uid', local, r.id);
+    const { link } = (await connect(r, 'uid', local, r.id, true)) as SyncOutcome;
     const row = [...r.schedules.values()][0];
     await r.updateSchedule(row.id, 1, { cells: { [A]: { 7: { t: 'MESAI' } } } });
     const out = await sync(r, link, local, r.id);

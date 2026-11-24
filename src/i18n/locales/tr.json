@@ -503,7 +503,47 @@
       "approve": "Onayla",
       "rejected": "Talep reddedildi.",
       "approved": "Onaylandı. Çizelge güncellendi.",
-      "footer": "Onayladığında çizelge kendini günceller. Kurala uymayan değişimler onaylanamaz."
+      "footer": "Onayladığında çizelge kendini günceller. Kurala uymayan değişimler onaylanamaz.",
+      "status": {
+        "pending_counterpart": "Karşı tarafın yanıtı bekleniyor",
+        "pending_manager": "Yönetici onayı bekleniyor",
+        "declined": "Karşı taraf kabul etmedi",
+        "approved": "Onaylandı",
+        "rejected": "Reddedildi",
+        "cancelled": "İptal edildi"
+      },
+      "failed": "İşlem yapılamadı: {{message}}",
+      "decline": "Kabul etme",
+      "accept": "Kabul et",
+      "declined": "Talebi kabul etmedin",
+      "accepted": "Kabul ettin; yönetici onayına gitti",
+      "cancel": "Talebi iptal et",
+      "cancelled": "Talep iptal edildi",
+      "leave": {
+        "annual": "Yıllık izin · {{date}}",
+        "off": "Boş gün isteği · {{date}}"
+      },
+      "joinApproved": "Katılma onaylandı",
+      "joinClaims": "Kendini “{{name}}” olarak belirtti",
+      "joinNew": "Ekibe yeni kişi olarak eklenecek",
+      "noneStaff": "Değişim, izin veya boş gün isteğini buradan gönderebilirsin.",
+      "new": "Yeni talep",
+      "kind": {
+        "swap": "Değişim",
+        "annual": "İzin",
+        "off": "Boş gün"
+      },
+      "swapNeedsPublished": "Değişim talebi yalnızca yayınlanmış ayda, görevli olduğun bir gün için açılır.",
+      "pickMyDay": "Vermek istediğin günün",
+      "pickWho": "Kiminle",
+      "pickTheirDay": "Karşılığında alacağın gün (isteğe bağlı)",
+      "sameDayHint": "Gün seçmezsen aynı gün yer değiştirirsiniz.",
+      "pickDays": "Günleri seç",
+      "send": "Gönder",
+      "sent": "Talebin gönderildi",
+      "leaveLegal": "Bu gün izne çıkarsa yasal bir kural bozulur (ör. önceki günün nöbeti izne sarkar). Önce çizelgeyi düzenle.",
+      "leavePreference": "Onaylanabilir ama bir tercih kuralı bozulur (ör. uzun boşluk).",
+      "onlyJoined": "Yalnızca uygulamaya katılmış iş arkadaşlarınla değişim yapabilirsin."
     },
     "settings": {
       "appearance": "Görünüm",
@@ -599,7 +639,11 @@
       "shortDays_one": "{{days}}: ihtiyaç karşılanmıyor. Dokun ve eksik hücreyi göster.",
       "shortDays_other": "{{count}} günde ihtiyaç karşılanmıyor ({{days}}). Dokun ve ilkini göster.",
       "rebuild": "Yeniden oluştur (kilitli hücreler korunur)",
-      "leaveAdded": "{{name}} · {{date}}: izin eklendi"
+      "leaveAdded": "{{name}} · {{date}}: izin eklendi",
+      "viewTeam": "Ekip",
+      "viewMe": "Ben",
+      "notPublished": "Yönetici bu ayın çizelgesini henüz yayınlamadı.",
+      "readOnlyHint": "Çizelgeyi yönetici düzenler. Değişim veya izin için Talepler'den istek gönder."
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} nöbet sonrası dinlenme günü. 24 saat dinlenme zorunlu, bu gün değiştirilemez.",
@@ -727,7 +771,22 @@
       "signOutNote": "Çıkış yapınca veriler bu cihazda kalır.",
       "error": "Eşitleme başarısız: {{message}}",
       "conflict_one": "{{count}} ay başka bir cihazda değişmişti; güncel hâli alındı.",
-      "conflict_other": "{{count}} ay başka bir cihazda değişmişti; güncel hâlleri alındı."
+      "conflict_other": "{{count}} ay başka bir cihazda değişmişti; güncel hâlleri alındı.",
+      "noUnit": "Hesabın henüz bir birime bağlı değil. Yöneticinden aldığın davet koduyla katıl.",
+      "joinCode": "Davet kodu",
+      "joinName": "Adın ve soyadın",
+      "joinNamePh": "Ekipte görünecek ad",
+      "join": "Katılma isteği gönder",
+      "joinInvalid": "Bu davet kodu geçersiz. Kodu yöneticinden tekrar iste.",
+      "joinPending": "Katılma isteğin yöneticinin onayını bekliyor. Onaylanınca çizelge burada görünür.",
+      "refresh": "Yenile",
+      "createUnit": "Ben yöneticiyim, yeni birim kur",
+      "createUnitNote": "Birim kurarsan bu cihazdaki ekip ve çizelgeler hesabına yüklenir.",
+      "inviteLabel": "Davet kodu",
+      "inviteHint": "Ekibin bu kodla katılma isteği gönderir; onaylayınca kendi nöbetlerini görürler.",
+      "inviteShare": "Kodu paylaş",
+      "inviteCopied": "Davet kodu kopyalandı",
+      "inviteMessage": "VardiyaPro'da ekibimize katıl. Davet kodu: {{code}}"
     },
     "shared": {
       "readOnly": "Salt okunur",

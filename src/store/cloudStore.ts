@@ -11,6 +11,8 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { connect, setPublished, sync, type CloudLink, type SyncOutcome } from '../cloud/engine';
 import { newUuid, supabaseRemote } from '../cloud/remote';
+import * as req from '../cloud/requests';
+import { EMPTY_INBOX, type Inbox } from '../cloud/requests';
 import { repository } from '../data';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 
@@ -18,7 +20,8 @@ const K_LINK = 'vardiyapro:v3:cloudLink';
 const K_PRE_BACKUP = 'vardiyapro:v3:preCloudBackup';
 const SYNC_DELAY_MS = 1500;
 
-export type CloudStatus = 'off' | 'signedOut' | 'idle' | 'syncing' | 'error';
+/** noUnit: giriş yapıldı ama kullanıcı henüz bir birime bağlı değil (oluştur veya davetle katıl). */
+export type CloudStatus = 'off' | 'signedOut' | 'noUnit' | 'idle' | 'syncing' | 'error';
 
 export interface ShareLink {
   id: string;
@@ -35,7 +38,17 @@ interface CloudStore {
   lastError: string | null;
   /** Son eşitlemede sunucu sürümü kazanan aylar (bildirim için) */
   conflicts: string[];
+  /** Açık talepler (yönetici: onay bekleyenler; personel: kendisine gelen/kendi açtığı) */
+  inbox: Inbox;
+  /** Davet koduyla katılma isteği yönetici onayı bekliyor (noUnit durumunda) */
+  joinPending: boolean;
   init: () => void;
+  /** Bu cihazdaki ekiple yeni birim kurar (yönetici olur) */
+  createUnit: () => Promise<void>;
+  /** Davet koduyla katılma isteği; yönetici onaylayınca birim açılır */
+  joinUnit: (code: string, displayName: string) => Promise<'ok' | 'already' | 'invalid' | 'error'>;
+  /** Talep işlemleri; başarılıysa eşitleme ve kutu yenilemesi yapılır */
+  act: (fn: (db: NonNullable<ReturnType<typeof getSupabaseClient>>) => Promise<unknown>) => Promise<boolean>;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   syncNow: () => Promise<SyncOutcome | null>;
@@ -49,6 +62,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let running: Promise<SyncOutcome | null> | null = null;
 let again = false;
 let started = false;
+let wantCreate = false;
 
 async function saveLink(link: CloudLink | null) {
   try {
@@ -89,11 +103,22 @@ export const useCloud = create<CloudStore>((set, get) => {
       if (link && link.userId !== session.user.id) link = null;
       let out: SyncOutcome;
       if (!link) {
-        out = await connect(remote, session.user.id, local, newUuid);
+        // Bu cihazda ekip varsa (yöneticinin kendi verisi) birim kurulur; yoksa davetle katılım beklenir
+        const create = wantCreate || local.staff.length > 0;
+        const c = await connect(remote, session.user.id, local, newUuid, create);
+        wantCreate = false;
+        if (c === 'no_unit') {
+          const pending = await req.myPendingJoin(db, session.user.id).catch(() => false);
+          set({ status: 'noUnit', joinPending: pending, link: null, inbox: EMPTY_INBOX });
+          return null;
+        }
+        out = c;
         // Sunucu verisi yereli değiştirecekse önce yerel yedek alınır
         if (out.local) await AsyncStorage.setItem(K_PRE_BACKUP, JSON.stringify(local)).catch(() => {});
       } else out = await sync(remote, link, local, newUuid);
       await apply(out);
+      const inbox = await req.loadInbox(db, out.link.unitId, out.link.role === 'manager').catch(() => get().inbox);
+      set({ inbox, joinPending: false });
       return out;
     } catch (e) {
       set({ status: 'error', lastError: errText(e) });
@@ -137,6 +162,46 @@ export const useCloud = create<CloudStore>((set, get) => {
     link: null,
     lastError: null,
     conflicts: [],
+    inbox: EMPTY_INBOX,
+    joinPending: false,
+
+    createUnit: async () => {
+      wantCreate = true;
+      await syncNow();
+    },
+
+    joinUnit: async (code, displayName) => {
+      const db = getSupabaseClient();
+      if (!db) return 'error';
+      try {
+        const r = await req.requestJoin(db, code.trim(), displayName.trim());
+        if (!r) return 'error';
+        if (r.status === 'already_member') {
+          await syncNow();
+          return 'already';
+        }
+        set({ joinPending: true });
+        return 'ok';
+      } catch (e) {
+        const code_ = (e as { code?: string }).code;
+        if (code_ === '22023') return 'invalid';
+        set({ lastError: errText(e) });
+        return 'error';
+      }
+    },
+
+    act: async (fn) => {
+      const db = getSupabaseClient();
+      if (!db) return false;
+      try {
+        await fn(db);
+      } catch (e) {
+        set({ lastError: errText(e) });
+        return false;
+      }
+      await syncNow();
+      return true;
+    },
 
     init: () => {
       if (started || !isSupabaseConfigured) return;
@@ -168,7 +233,7 @@ export const useCloud = create<CloudStore>((set, get) => {
       await db.auth.signOut();
       // Yerel veri cihazda kalır; bağlantı bilgisi silinir (başka hesapla karışmasın)
       await saveLink(null);
-      set({ link: null, email: null, status: 'signedOut' });
+      set({ link: null, email: null, status: 'signedOut', inbox: EMPTY_INBOX, joinPending: false });
     },
 
     syncNow,
@@ -240,7 +305,7 @@ export const useCloud = create<CloudStore>((set, get) => {
 /** Yerel değişiklikten sonra çağrılır; kısa bir gecikmeyle tek eşitleme çalıştırır. */
 export function requestCloudSync(delay = SYNC_DELAY_MS): void {
   const { status, configured } = useCloud.getState();
-  if (!configured || status === 'off' || status === 'signedOut') return;
+  if (!configured || status === 'off' || status === 'signedOut' || status === 'noUnit') return;
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
@@ -256,3 +321,6 @@ export function shareUrl(token: string): string {
       : (process.env.EXPO_PUBLIC_SITE_URL ?? '').trim().replace(/\/$/, '');
   return `${base}/share/${token}`;
 }
+
+/** Personel / izleyici cihazı: veri yöneticiden gelir, yerel düzenleme kapalı. */
+export const useReadOnly = (): boolean => useCloud((s) => !!s.link && s.link.role !== 'manager');

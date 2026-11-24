@@ -5,6 +5,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import type { DateRange, Staff } from '../core/types';
 import { useI18n } from '../i18n';
 import { newStaff, useApp } from '../store/appStore';
+import { useReadOnly } from '../store/cloudStore';
 import { initials } from '../store/planning';
 import { fmtDayShort } from '../ui/format';
 import {
@@ -49,6 +50,7 @@ function parseIso(s: string): { y: number; m: number; d: number } | null {
 export default function TeamScreen() {
   const { t: tr } = useI18n();
   const router = useRouter();
+  const readOnly = useReadOnly();
   const th = useTheme();
   const staff = useApp((s) => s.staff);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -66,7 +68,7 @@ export default function TeamScreen() {
             {tr('v3.tabs.team')}
           </T>
         }
-        right={<LinkButton title={tr('v3.common.add')} onPress={() => setSheet({ kind: 'add' })} />}
+        right={readOnly ? null : <LinkButton title={tr('v3.common.add')} onPress={() => setSheet({ kind: 'add' })} />}
       />
       <Title style={{ marginBottom: 8 }}>{tr('v3.common.people', { count: active.length })}</Title>
       <Muted style={{ marginBottom: 16 }}>{tr('v3.team.summary', { nobet: nobetCount, mesai: active.length - nobetCount })}</Muted>
@@ -74,13 +76,13 @@ export default function TeamScreen() {
       {staff.length > 0 ? (
         <List>
           {staff.map((s) => (
-            <Row key={s.id} onPress={() => setSheet({ kind: 'edit', id: s.id })} label={s.name}>
+            <Row key={s.id} onPress={readOnly ? undefined : () => setSheet({ kind: 'edit', id: s.id })} label={s.name}>
               <Avatar text={initials(s.name)} />
               <RowText
                 title={s.name}
                 sub={tr(s.canNobet ? 'v3.team.roleBoth' : 'v3.team.roleMesai') + (s.active ? '' : ` · ${tr('v3.team.inactive')}`)}
               />
-              <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+              {readOnly ? null : <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />}
             </Row>
           ))}
         </List>
@@ -88,16 +90,20 @@ export default function TeamScreen() {
         <Muted>{tr('v3.team.empty')}</Muted>
       )}
 
-      <SectionLabel>{tr('v3.team.invite')}</SectionLabel>
-      <List>
-        <Row onPress={() => router.push('/paylas')} label={tr('v3.team.shareTitle')}>
-          <Avatar>
-            <QrCode size={18} strokeWidth={ICON} color={th.textMuted} />
-          </Avatar>
-          <RowText title={tr('v3.team.shareTitle')} sub={tr('v3.team.shareSub')} titleSize={15} />
-          <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
-        </Row>
-      </List>
+      {readOnly ? null : (
+        <>
+        <SectionLabel>{tr('v3.team.invite')}</SectionLabel>
+        <List>
+          <Row onPress={() => router.push('/paylas')} label={tr('v3.team.shareTitle')}>
+            <Avatar>
+              <QrCode size={18} strokeWidth={ICON} color={th.textMuted} />
+            </Avatar>
+            <RowText title={tr('v3.team.shareTitle')} sub={tr('v3.team.shareSub')} titleSize={15} />
+            <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+          </Row>
+        </List>
+        </>
+      )}
 
       <Sheet visible={sheet?.kind === 'add' || sheet?.kind === 'bulk'} onClose={close} closeLabel={tr('v3.common.close')}>
         <AddSheet bulk={sheet?.kind === 'bulk'} onBulk={() => setSheet({ kind: 'bulk' })} onDone={close} />

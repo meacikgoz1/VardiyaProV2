@@ -6,7 +6,9 @@ import React, { useEffect } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
+import { useCloudPendingCount } from '../features/requests/CloudRequests';
 import { useApp } from '../store/appStore';
+import { useCloud } from '../store/cloudStore';
 import { ICON, T } from '../ui/kit';
 import { ThemeProvider, useTheme, useThemeControl } from '../ui/theme';
 import { ToastHost } from '../ui/Toast';
@@ -26,7 +28,10 @@ function TabBar() {
   const { t: tr } = useI18n();
   const path = usePathname();
   const router = useRouter();
-  const pending = useApp((s) => s.swaps.length);
+  const local = useApp((s) => s.swaps.length);
+  const cloud = useCloudPendingCount();
+  const linked = useCloud((s) => !!s.link);
+  const pending = linked ? cloud : local;
   return (
     <View
       accessibilityRole="tablist"

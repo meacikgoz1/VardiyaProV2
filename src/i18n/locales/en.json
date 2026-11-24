@@ -507,7 +507,47 @@
       "approve": "Approve",
       "rejected": "Request declined.",
       "approved": "Approved. Schedule updated.",
-      "footer": "Approving updates the schedule automatically. Swaps that break the rules can't be approved."
+      "footer": "Approving updates the schedule automatically. Swaps that break the rules can't be approved.",
+      "status": {
+        "pending_counterpart": "Waiting for the other person",
+        "pending_manager": "Waiting for manager approval",
+        "declined": "The other person declined",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "cancelled": "Cancelled"
+      },
+      "failed": "Couldn't complete that: {{message}}",
+      "decline": "Decline",
+      "accept": "Accept",
+      "declined": "You declined the request",
+      "accepted": "Accepted; sent to the manager for approval",
+      "cancel": "Cancel request",
+      "cancelled": "Request cancelled",
+      "leave": {
+        "annual": "Annual leave · {{date}}",
+        "off": "Day-off request · {{date}}"
+      },
+      "joinApproved": "Join request approved",
+      "joinClaims": "Says they are “{{name}}”",
+      "joinNew": "Will be added to the team as a new person",
+      "noneStaff": "Send a swap, leave or day-off request from here.",
+      "new": "New request",
+      "kind": {
+        "swap": "Swap",
+        "annual": "Leave",
+        "off": "Day off"
+      },
+      "swapNeedsPublished": "Swap requests open only in a published month, for a day you're working.",
+      "pickMyDay": "The day you want to give",
+      "pickWho": "With whom",
+      "pickTheirDay": "The day you take in return (optional)",
+      "sameDayHint": "If you don't pick a day, you swap on the same day.",
+      "pickDays": "Pick the days",
+      "send": "Send",
+      "sent": "Your request was sent",
+      "leaveLegal": "Taking this day off breaks a legal rule (for example the previous day's duty runs into the leave). Edit the schedule first.",
+      "leavePreference": "Can be approved, but a preference rule is broken (for example a long gap).",
+      "onlyJoined": "You can only swap with teammates who have joined the app."
     },
     "settings": {
       "appearance": "Appearance",
@@ -604,7 +644,11 @@
       "shortDays_one": "{{days}}: the need isn't met. Tap to show the missing cell.",
       "shortDays_other": "The need isn't met on {{count}} days ({{days}}). Tap to show the first.",
       "rebuild": "Rebuild (locked cells are kept)",
-      "leaveAdded": "{{name}} · {{date}}: leave added"
+      "leaveAdded": "{{name}} · {{date}}: leave added",
+      "viewTeam": "Team",
+      "viewMe": "Me",
+      "notPublished": "The manager hasn't published this month's schedule yet.",
+      "readOnlyHint": "The manager edits the schedule. Send a swap or leave request from Requests."
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} is the rest day after duty. 24-hour rest is required; this day can't be changed.",
@@ -733,7 +777,22 @@
       "signOutNote": "Your data stays on this device after signing out.",
       "error": "Sync failed: {{message}}",
       "conflict_one": "{{count}} month changed on another device; the latest version was loaded.",
-      "conflict_other": "{{count}} months changed on another device; the latest versions were loaded."
+      "conflict_other": "{{count}} months changed on another device; the latest versions were loaded.",
+      "noUnit": "Your account isn't linked to a unit yet. Join with the invite code from your manager.",
+      "joinCode": "Invite code",
+      "joinName": "Your full name",
+      "joinNamePh": "Name shown to the team",
+      "join": "Send join request",
+      "joinInvalid": "This invite code isn't valid. Ask your manager for the code again.",
+      "joinPending": "Your join request is waiting for the manager's approval. The schedule will appear here once approved.",
+      "refresh": "Refresh",
+      "createUnit": "I'm a manager, set up a new unit",
+      "createUnitNote": "Setting up a unit uploads the team and schedules on this device to your account.",
+      "inviteLabel": "Invite code",
+      "inviteHint": "Your team sends a join request with this code; once you approve, they see their own shifts.",
+      "inviteShare": "Share the code",
+      "inviteCopied": "Invite code copied",
+      "inviteMessage": "Join our team on VardiyaPro. Invite code: {{code}}"
     },
     "shared": {
       "readOnly": "Read-only",

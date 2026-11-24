@@ -83,6 +83,8 @@ export interface CloudLink {
   settingsHash: string;
   staffHash: string;
   syncedAt: string | null;
+  /** Hesabı bağlı üyeler (değişim talebine yalnızca onlar yanıt verebilir) */
+  accounts?: string[];
 }
 
 export interface SyncOutcome {
@@ -110,11 +112,14 @@ const staffHash = (staff: Staff[]) => hashOf(staff.map((s) => [s.id, s.name, s.a
 const hasContent = (p: MonthPlan) => !!p.cells || Object.keys(p.demandOverrides ?? {}).length > 0;
 
 /**
- * İlk bağlanma. Sunucuda birim yoksa oluşturur ve yereli gönderir; varsa sunucudaki veriyi çeker.
+ * İlk bağlanma. Kullanıcının birimi varsa sunucudaki veri çekilir (yönetici ve sunucu boşsa yerel gönderilir).
+ * Birimi yoksa: `create` ise yeni birim kurulur ve yerel veri gönderilir; değilse 'no_unit'
+ * (personel davet koduyla katılacak; yanlışlıkla boş birim açılmaz).
  */
-export async function connect(remote: Remote, uid: string, local: BackupFile, newId: () => string): Promise<SyncOutcome> {
+export async function connect(remote: Remote, uid: string, local: BackupFile, newId: () => string, create: boolean): Promise<SyncOutcome | 'no_unit'> {
   let m = await remote.findMembership(uid);
   const created = !m;
+  if (!m && !create) return 'no_unit';
   if (!m) m = await remote.createUnit(uid, local.settings?.unitName?.trim() || 'Birim');
   const base: CloudLink = {
     userId: uid,
@@ -238,6 +243,7 @@ export async function sync(remote: Remote, link: CloudLink, local: BackupFile, n
 export async function pull(remote: Remote, link: CloudLink, local: BackupFile): Promise<SyncOutcome> {
   const next: CloudLink = { ...link, schedules: { ...link.schedules }, members: { ...link.members } };
   const members = await remote.listMembers(link.unitId);
+  next.accounts = members.filter((m) => m.user_id && m.active).map((m) => m.id);
   for (const m of members) if (!Object.values(next.members).includes(m.id)) next.members[m.id] = m.id;
   const reverse = invert(next.members);
   const leaves = isManager(link) ? await remote.listLeaves(link.unitId) : [];
