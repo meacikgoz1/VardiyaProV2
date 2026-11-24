@@ -104,9 +104,21 @@ export interface SyncOutcome {
 
 export const isManager = (link: Pick<CloudLink, 'role'>): boolean => link.role === 'manager';
 
-/** Kısa, kararlı özet (değişiklik tespiti için; güvenlik amaçlı değil). */
+/** Anahtar sırası sabit JSON (Postgres jsonb nesne anahtarlarını yeniden sıralar). */
+function canonical(v: unknown): string {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+    .join(',')}}`;
+}
+
+/** Kısa, kararlı özet (değişiklik tespiti için; güvenlik amaçlı değil). Anahtar sırasından bağımsız. */
 export function hashOf(v: unknown): string {
-  const s = JSON.stringify(v) ?? '';
+  const s = canonical(v);
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return `${s.length.toString(36)}.${(h >>> 0).toString(36)}`;
@@ -274,7 +286,8 @@ export async function pull(remote: Remote, link: CloudLink, local: BackupFile): 
   next.syncedAt = new Date().toISOString();
   const sorted = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
   const pulled = new Set(rows.map((r) => `${r.year}-${String(r.month).padStart(2, '0')}`));
-  const monthPlans = withDerivedCells(sorted, pulled, staff, settings ?? DEFAULT_SETTINGS, local.holidayEdits);
+  // Yalnızca yönetici: personel cihazı izinleri göremez (RLS), yeniden hesaplama İzin hücrelerini silerdi
+  const monthPlans = isManager(link) ? withDerivedCells(sorted, pulled, staff, settings ?? DEFAULT_SETTINGS, local.holidayEdits) : sorted;
   return {
     link: next,
     local: { ...local, staff, settings, monthPlans, exportedAt: new Date().toISOString() },

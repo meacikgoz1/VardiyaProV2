@@ -117,7 +117,8 @@ export const useCloud = create<CloudStore>((set, get) => {
       await AsyncStorage.setItem(K_CONFLICT_BACKUP, JSON.stringify({ at: new Date().toISOString(), monthPlans: lost })).catch(() => {});
     }
     if (r.local) await repository.importBackup(r.local);
-    if (r.rerun) again = true;
+    // Yönetici başka cihazın yazdığı ayı aldıysa, yeniden hesaplanan dinlenme günleri hemen geri gönderilir
+    if (r.rerun || (out.pulled > 0 && out.link.role === 'manager')) again = true;
     await saveLink(r.link);
     set({ link: r.link, conflicts: out.conflicts, status: 'idle', lastError: null });
   };

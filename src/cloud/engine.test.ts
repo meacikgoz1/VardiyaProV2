@@ -4,6 +4,14 @@ import type { BackupFile } from '../data/repository';
 import { connect, push, reconcileMidSync, setPublished, sync, type CloudLink, type Membership, type Remote, type SyncOutcome } from './engine';
 import type { LeaveRow, MemberRow, ScheduleRow } from './mapping';
 
+/** Postgres jsonb anahtar sırası: önce uzunluk, sonra bayt sırası. */
+function jsonbOrder<T>(v: T): T {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
+  return Object.fromEntries(keys.map((k) => [k, jsonbOrder(o[k])])) as T;
+}
+
 /** Bellek içi sahte sunucu: RLS yok, sürüm ve benzersizlik kuralları 003_v3_core.sql ile aynı. */
 class FakeRemote implements Remote {
   unit: { id: string; name: string; rules_json: unknown } | null = null;
@@ -56,14 +64,15 @@ class FakeRemote implements Remote {
   }
   async insertSchedule(row: Pick<ScheduleRow, 'unit_id' | 'year' | 'month' | 'settings' | 'cells'>) {
     if (await this.getSchedule('', row.year, row.month)) return 'exists' as const;
-    const r: ScheduleRow = { ...row, id: this.id(), version: 1, status: 'draft' };
+    const r: ScheduleRow = { ...jsonbOrder(row), id: this.id(), version: 1, status: 'draft' };
     this.schedules.set(r.id, r);
     return r;
   }
   async updateSchedule(id: string, version: number, patch: Partial<ScheduleRow>) {
     const r = this.schedules.get(id);
     if (!r || r.version !== version) return null;
-    const next = { ...r, ...patch, version: r.version + 1 };
+    // jsonb gibi: nesne anahtarları yeniden sıralanır
+    const next = { ...r, ...jsonbOrder(patch), version: r.version + 1 };
     this.schedules.set(id, next);
     return next;
   }
@@ -198,12 +207,34 @@ describe('cloud engine', () => {
     expect(typeof published).toBe('object');
     r.role = 'staff';
     out = await sync(r, staffLink, backup([], []), r.id);
-    expect(strip(out.local?.monthPlans[0].cells)).toEqual({ [A]: { 3: { t: 'NOBET' }, 4: { t: 'DINLENME' } } });
+    // Personel cihazı sunucu hücrelerine güvenir (izinleri göremez; yeniden hesaplamaz)
+    expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 3: { t: 'NOBET' } } });
     expect(out.pushed).toBe(0);
+    const row = [...r.schedules.values()][0];
+    row.cells = { [A]: { 3: { t: 'NOBET' }, 4: { t: 'DINLENME' }, 9: { t: 'IZIN' } } };
+    row.version++;
+    const again = await sync(r, { ...staffLink, schedules: {} }, backup([], []), r.id);
+    expect(again.local?.monthPlans[0].cells?.[A][9]).toEqual({ t: 'IZIN' });
     expect(out.link.accounts).toEqual([]);
     r.members.set(A, { ...r.members.get(A)!, user_id: 'uid-a' });
     out = await sync(r, staffLink, backup([], []), r.id);
     expect(out.link.accounts).toEqual([A]);
+  });
+
+  it('settles: repeated syncs push nothing once the server has the month (jsonb key order)', async () => {
+    const r = new FakeRemote();
+    const local = backup([st(B, 'Can'), st(A, 'Ayşe')], [{ ...plan({ [B]: { 5: { t: 'MESAI' } }, [A]: { 3: { t: 'NOBET' } } }), demandOverrides: { 3: { nobet: 1, mesai: 2 } } }]);
+    let { link } = (await connect(r, 'uid', local, r.id, true)) as SyncOutcome;
+    let cur = local;
+    for (let i = 0; i < 3; i++) {
+      const out = await sync(r, link, cur, r.id);
+      link = out.link;
+      if (out.local) cur = out.local;
+    }
+    const version = [...r.schedules.values()][0].version;
+    const last = await sync(r, link, cur, r.id);
+    expect(last.pushed).toBe(0);
+    expect([...r.schedules.values()][0].version).toBe(version);
   });
 
   it('a manager sync picks up a newer month written by another device', async () => {
