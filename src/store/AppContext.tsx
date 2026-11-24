@@ -136,7 +136,7 @@ interface AppState {
   user: AppUser | null;
   authChecked: boolean;
   canEdit: boolean;
-  repoKind: 'firebase' | 'local';
+  repoKind: 'local';
   /** Tüm personel (pasifler dahil) */
   staff: Staff[];
   activeStaff: Staff[];

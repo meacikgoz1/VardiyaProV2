@@ -20,6 +20,9 @@ import { computeGapDiagnostics, findLongGaps, gapCarry, gapConfig, G_BREAK, G_SK
 import { buildCells, computeStats, hourModel, targetInfo, type Assignment } from './hours';
 import type {
   Diagnosis,
+  RelaxOption,
+  UnavailableReason,
+  UnavailableStaff,
   LockValue,
   MonthCalendar,
   SolveInput,
@@ -264,6 +267,38 @@ interface PreResult {
   fatal: Diagnosis[];
 }
 
+const LEGAL_REASONS: ReadonlySet<UnavailableReason> = new Set(['IZIN', 'DINLENME_PREV']);
+
+/** Yalnızca yasal olmayan bir engel (istek / izin hafta sonu) varsa "isteği düzenle" önerilir. */
+function withRequestEdit(relax: RelaxOption[], unavailable: UnavailableStaff[]): RelaxOption[] {
+  return unavailable.some((u) => !u.legal && (u.reason === 'ISTEK' || u.reason === 'IZIN_HS')) ? [...relax, 'editRequest'] : relax;
+}
+
+/**
+ * d gününde (nöbet için ya da genel çalışma için) uygun olmayan personeli ve nedenini döndürür.
+ * Yalnızca girdi kaynaklı (izin/istek/kilit/ayar) nedenler; atamaya bağlı dinlenme burada bilinmez.
+ */
+function unavailableOn(m: Model, d: number, forNobet: boolean): UnavailableStaff[] {
+  const out: UnavailableStaff[] = [];
+  for (let p = 0; p < m.P; p++) {
+    const st = m.staff[p];
+    const i = p * m.S + d + 1;
+    let reason: UnavailableReason | null = null;
+    if (!m.avail[i]) reason = (m.blocks[st.id]?.byDay[d] as UnavailableReason | undefined) ?? 'IZIN';
+    else if (m.lock[i] === L_B) reason = 'LOCKED_OFF';
+    else if (forNobet && !m.canNobet[p]) reason = 'CANNOT_NOBET';
+    else if (forNobet && !m.nAllowed[i]) reason = 'NEXT_DAY_BLOCKED';
+    if (!reason) continue;
+    let legal = LEGAL_REASONS.has(reason);
+    if (reason === 'NEXT_DAY_BLOCKED') {
+      const nx = d < m.D ? m.blocks[st.id]?.byDay[d + 1] : undefined;
+      legal = nx === 'IZIN' || nx === 'DINLENME_PREV';
+    }
+    out.push({ staffId: st.id, reason, legal });
+  }
+  return out;
+}
+
 function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
   const { P, D, S, cal, staff } = m;
   const fatal: Diagnosis[] = [];
@@ -288,12 +323,14 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         staffId: st.id,
         message: ` için bu ay ${fc} nöbet istenmiş, ancak ${locked} güne NÖBET kilidi konmuş.`,
         suggestion: 'İstenen nöbet sayısını artırın veya bazı kilitleri kaldırın.',
+        code: 'OVERRIDE_LOCKS_EXCEED', relax: ['editOverride', 'removeLock'],
       });
     } else if (fc > ub) {
       fatal.push({
         staffId: st.id,
         message: ` için bu ay ${fc} nöbet istenmiş, ancak izin/istek ve dinlenme kuralları nedeniyle en fazla ${ub} nöbet yazılabilir.`,
         suggestion: 'İstenen nöbet sayısını azaltın veya izin/istek günlerini gözden geçirin.',
+        code: 'OVERRIDE_TOO_MANY', relax: ['editOverride'],
       });
     }
   }
@@ -312,6 +349,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
           day: d, staffId: st.id,
           message: `${st.name} için ${fmtDay(cal, d)} gününe NÖBET kilidi konmuş, ancak bu personel nöbet tutamaz.`,
           suggestion: 'Kilidi kaldırın ya da personelin "Nöbet tutabilir" ayarını açın.',
+          code: 'LOCK_CANNOT_NOBET', relax: ['removeLock', 'enableNobet'],
         });
         continue;
       }
@@ -320,6 +358,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
           day: d, staffId: st.id,
           message: `${st.name} ${fmtDay(cal, d)} günü ${BLOCK_TR[b.byDay[d]] ?? 'engelli'}; bu güne ${what} kilidi konamaz.`,
           suggestion: 'Kilidi kaldırın veya izin/istek tarihlerini düzenleyin.',
+          code: 'LOCK_ON_BLOCKED', relax: b.byDay[d] === 'ISTEK' || b.byDay[d] === 'IZIN_HS' ? ['removeLock', 'editRequest'] : ['removeLock'],
         });
         continue;
       }
@@ -330,6 +369,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
             day: d, staffId: st.id,
             message: `${st.name} için ${fmtDay(cal, d)} NÖBET kilidi çelişkili: nöbet 24 saat sürer ve ${nextTxt}.`,
             suggestion: 'Kilidi başka bir güne taşıyın veya izin/istek tarihini değiştirin.',
+            code: 'LOCK_NOBET_BEFORE_BLOCKED', relax: b.byDay[d + 1] === 'ISTEK' || b.byDay[d + 1] === 'IZIN_HS' ? ['removeLock', 'editRequest'] : ['removeLock'],
           });
           continue;
         }
@@ -339,6 +379,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
             day: d + 1, staffId: st.id,
             message: `${st.name}: ${fmtDay(cal, d)} NÖBET kilidinin ertesi günü zorunlu dinlenmedir, ancak ${fmtDay(cal, d + 1)} gününe ${ln === L_N ? 'NÖBET' : 'MESAİ'} kilidi konmuş.`,
             suggestion: 'Kilitlerden birini kaldırın.',
+            code: 'LOCK_AFTER_NOBET', relax: ['removeLock'],
           });
         }
         if (hardGA) {
@@ -351,6 +392,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
               day: d, staffId: st.id,
               message: `${st.name}: ${fmtDay(cal, d)} NÖBET kilidi ile ${other} arasında yalnızca bir boş gün var (nöbet – boş – nöbet). Gün aşırı nöbet yasağı nedeniyle bu kilit çelişkilidir.`,
               suggestion: 'Kilitlerden birini kaldırın veya başka bir güne taşıyın.',
+              code: 'LOCK_GUN_ASIRI', relax: ['removeLock', 'gunAsiriSoft'],
             });
           }
         }
@@ -370,6 +412,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)}: ${ln} kişiye NÖBET kilidi konmuş, ancak o gün nöbet ihtiyacı ${m.nDem[d]}.`,
         suggestion: 'Fazla kilitleri kaldırın veya o günün nöbet ihtiyacını artırın.',
+        code: 'LOCK_NOBET_EXCESS', relax: ['removeLock', 'increaseDemand'],
       });
     }
     if (lm > m.mDem[d] && !m.extraOK[d]) {
@@ -377,6 +420,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)}: ${lm} kişiye MESAİ kilidi konmuş, ancak o gün mesai ihtiyacı ${m.mDem[d]}${mode === 'exact' ? ' (kesin)' : ' (hafta sonu/tatilde fazladan mesai yazılmaz)'}.`,
         suggestion: 'Fazla kilitleri kaldırın veya o günün mesai ihtiyacını artırın.',
+        code: 'LOCK_MESAI_EXCESS', relax: ['removeLock', 'increaseDemand'],
       });
     }
   }
@@ -408,6 +452,9 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)}: ${n} nöbetçi gerekiyor, ancak o gün nöbete yazılabilecek yalnızca ${E[d].length} kişi var (nöbet tutabilen toplam ${nobetCapable} kişi; diğerleri izin/istek/dinlenme nedeniyle uygun değil).`,
         suggestion: 'Bu günün nöbet ihtiyacını azaltın, izin/istek tarihlerini kaydırın veya bir personelin "Nöbet tutabilir" ayarını açın.',
+        code: 'CAP_NOBET',
+        ...((u) => ({ unavailable: u, relax: withRequestEdit(['reduceDemand', 'enableNobet', 'addStaff'], u) }))(unavailableOn(m, d, true)),
+        need: n, available: E[d].length,
       });
       continue;
     }
@@ -416,6 +463,9 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)}: ${n} nöbet + ${mm} mesai = ${n + mm} kişi gerekiyor, ancak o gün çalışabilecek yalnızca ${A[d].length} kişi var.`,
         suggestion: 'Bu günün mesai/nöbet ihtiyacını azaltın veya izin/istek tarihlerini kaydırın.',
+        code: 'CAP_WORK',
+        ...((u) => ({ unavailable: u, relax: withRequestEdit(['reduceDemand', 'addStaff'], u) }))(unavailableOn(m, d, false)),
+        need: n + mm, available: A[d].length,
       });
       continue;
     }
@@ -424,6 +474,8 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)} ve ertesi gün toplam ${n + m.nDem[d + 1]} nöbet gerekiyor; nöbet sonrası zorunlu dinlenme nedeniyle aynı kişi iki gün üst üste nöbet tutamaz ve iki güne yazılabilecek farklı kişi sayısı yalnızca ${unionSize(E[d], E[d + 1])}.`,
         suggestion: 'Bu iki günden birinin nöbet ihtiyacını azaltın veya nöbet tutabilen personel sayısını artırın.',
+        code: 'CAP_TWO_DAYS', relax: ['reduceDemand', 'enableNobet', 'addStaff'],
+        need: n + m.nDem[d + 1], available: unionSize(E[d], E[d + 1]),
       });
       continue;
     }
@@ -432,6 +484,8 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `${fmtDay(cal, d)}: önceki günün ${m.nDem[d - 1]} nöbetçisi dinlenmede olacağından, bu günkü ${n} nöbet + ${mm} mesai ihtiyacı karşılanamıyor (uygun kişi sayısı yetersiz).`,
         suggestion: 'Bu günün mesai ihtiyacını veya önceki günün nöbet ihtiyacını azaltın.',
+        code: 'CAP_AFTER_REST', relax: ['reduceDemand', 'addStaff'],
+        need: m.nDem[d - 1] + n + mm, available: unionSize(E[d - 1], A[d]), unavailable: unavailableOn(m, d, false),
       });
       continue;
     }
@@ -441,6 +495,8 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         day: d,
         message: `Gün aşırı nöbet yasağı (nöbet – boş – nöbet) bu personel ve ihtiyaçla sağlanamıyor: ${fmtDay(cal, d)} ile başlayan 3 günde toplam ${need3} nöbet gerekiyor; bir kişi bu 3 günde en fazla bir nöbet tutabildiğinden ${need3} farklı kişi gerekir, ancak uygun kişi sayısı ${unionSize(E[d], E[d + 1], E[d + 2])}.`,
         suggestion: GA_SUGGESTION,
+        code: 'CAP_GUN_ASIRI', relax: ['gunAsiriSoft', 'reduceDemand', 'enableNobet', 'addStaff'],
+        need: need3, available: unionSize(E[d], E[d + 1], E[d + 2]),
       });
       continue;
     }
@@ -452,6 +508,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
       fatal.push({
         message: 'Nöbet tutabilen hiçbir personel yok, ancak nöbet ihtiyacı tanımlı.',
         suggestion: 'En az bir personelin "Nöbet tutabilir" ayarını açın veya nöbet ihtiyacını sıfırlayın.',
+        code: 'NO_NOBET_STAFF', relax: ['enableNobet', 'reduceDemand', 'addStaff'],
       });
     }
   }
@@ -1776,6 +1833,12 @@ export function solve(input: SolveInput): Promise<SolveResult> {
 
 export async function solveWithOptions(input: SolveInput, opts: SolverOptions): Promise<SolveResult> {
   const t0 = Date.now();
+  const aborted = () => !!input.signal?.aborted;
+  const cancelled: SolveResult = {
+    ok: false,
+    reason: 'cancelled',
+    diagnoses: [{ message: 'Oluşturma iptal edildi.', suggestion: 'İstediğiniz zaman yeniden başlatabilirsiniz.', code: 'CANCELLED' }],
+  };
   const settings = input.settings;
   const timeMs = Math.max(200, settings.solverTimeMs || 4000);
   const progress = input.onProgress ?? (() => {});
@@ -1783,11 +1846,12 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
   const staff = input.staff.filter((s) => s.active);
   const cal = input.calendar;
   progress(0, 'Ön kontrol yapılıyor');
+  if (aborted()) return cancelled;
 
   if (!staff.length) {
     return {
       ok: false,
-      diagnoses: [{ message: 'Aktif personel yok.', suggestion: 'Personel ekleyin veya mevcut personeli aktif hâle getirin.' }],
+      diagnoses: [{ message: 'Aktif personel yok.', suggestion: 'Personel ekleyin veya mevcut personeli aktif hâle getirin.', code: 'NO_STAFF', relax: ['addStaff'] }],
     };
   }
 
@@ -1795,6 +1859,7 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
   const hardGA = settings.gunAsiriMode === 'hard';
   const pre = precheck(m, settings.mesaiDemandMode, hardGA);
   if (pre.fatal.length) return { ok: false, diagnoses: pre.fatal };
+  if (aborted()) return cancelled;
 
   const warnings: string[] = [];
 
@@ -1812,23 +1877,24 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
         if (fillMesai(m, a, rng)) return { a, total };
       }
       // Not: geri izleme gün başına sınırlı sayıda seçenek denediği için başarısızlık bir kanıt DEĞİLDİR.
-      if (Date.now() - t0 > timeMs * 0.2) break;
+      if (Date.now() - t0 > timeMs * 0.2 || aborted()) break;
       if (k % 2 === 1) await yieldNow();
     }
     // İkinci strateji: min-conflicts onarımı, çoklu yeniden başlatma
-    for (let k = 0; k < 40; k++) {
+    for (let k = 0; k < 40 && !aborted(); k++) {
       const a = repairNobet(m, ga, mulberry32(seed * 31 + 104729 * (k + 1) + (ga ? 7 : 0)), 3000 + 1500 * Math.min(k, 20));
       if (a && fillMesai(m, a, rng)) return { a, total };
       await yieldNow();
-      if (k >= 3 && Date.now() - t0 > timeMs * 0.6) break;
+      if (aborted() || (k >= 3 && Date.now() - t0 > timeMs * 0.6)) break;
     }
     return { a: null as Int8Array | null, total };
   };
 
   const built = await tryConstruct(hardGA, 6);
+  if (aborted()) return cancelled;
   if (!built.a) {
-    const diags = diagnoseFailure(m, built.total);
-    if (hardGA) {
+    const diags = diagnoseFailure(m, built.total, hardGA);
+    if (hardGA && !aborted()) {
       // Yasak olmadan çözüm var mı? Varsa sorunun kaynağı gün aşırı yasağıdır.
       const soft =
         constructNobet(m, false, mulberry32(seed ^ 0x5bd1e995), 20000).a ?? repairNobet(m, false, mulberry32(seed ^ 0x2545f491), 20000);
@@ -1839,16 +1905,18 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
           day: worst,
           message: `Gün aşırı nöbet yasağı (nöbet – boş – nöbet) bu personel ve nöbet ihtiyacıyla sağlanamıyor. Yasak olmadan çizelge kurulabiliyor; en çok zorlanan gün: ${fmtDay(cal, worst)}.`,
           suggestion: GA_SUGGESTION,
+          code: 'GUN_ASIRI_INFEASIBLE', relax: ['gunAsiriSoft'],
         });
       }
     }
+    if (aborted()) return cancelled;
     return { ok: false, diagnoses: diags };
   }
 
   // --- Yerel arama ---
   const E = new Engine(m, built.a, hardGA, opts.restThenMesaiObjective !== false);
   if (!verifyAll(m, E.a, hardGA)) {
-    return { ok: false, diagnoses: [{ message: 'İç hata: başlangıç çizelgesi kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.' }] };
+    return { ok: false, diagnoses: [{ message: 'İç hata: başlangıç çizelgesi kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.', code: 'INTERNAL' }] };
   }
   const minMode = settings.mesaiDemandMode === 'min';
   const gapOn = m.maxGap > 0;
@@ -1869,7 +1937,7 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
       progress(Math.min(0.97, 0.05 + 0.92 * (iterDone / totalIters)), stage);
       await yieldNow();
       lastYield = Date.now();
-      if (lastYield > wallLimit) stopped = true;
+      if (lastYield > wallLimit || aborted()) stopped = true;
     }
   };
 
@@ -1912,6 +1980,7 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
     }
   }
 
+  if (aborted()) return cancelled;
   // --- Cilalama: sözlük sıralı katı iyileşme + eşit değerde gezinme ---
   E.a.set(best.a);
   E.recomputeAll();
@@ -1941,10 +2010,11 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
   }
   E.a.set(best.a);
   E.recomputeAll();
-  await systematicDescent(E, () => Date.now() > wallLimit);
+  await systematicDescent(E, () => Date.now() > wallLimit || aborted());
+  if (aborted()) return cancelled;
 
   if (!verifyAll(m, E.a, hardGA)) {
-    return { ok: false, diagnoses: [{ message: 'İç hata: çözüm kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.' }] };
+    return { ok: false, diagnoses: [{ message: 'İç hata: çözüm kuralları sağlamıyor.', suggestion: 'Lütfen hatayı bildirin.', code: 'INTERNAL' }] };
   }
 
   // --- Çıktı ---
@@ -1971,6 +2041,8 @@ export async function solveWithOptions(input: SolveInput, opts: SolverOptions): 
           message: `${g.name}: ${fmtRange(cal, g.from, g.to)} arasında ${g.length} gün üst üste boşluk kalıyor (en fazla ${m.maxGap} gün olmalı).`,
           suggestion:
             'Mesai ihtiyacını "en az" moduna alın, izin/istekleri gözden geçirin veya Ayarlar\'da en uzun boşluğu artırın / "yalnızca azalt" yapın.',
+          code: 'LONG_GAP' as const,
+          relax: ['gapIncrease', 'gapSoft'] as RelaxOption[],
         })),
       };
     }
@@ -2052,7 +2124,7 @@ async function systematicDescent(E: Engine, timeUp: () => boolean) {
   }
 }
 
-function diagnoseFailure(m: Model, failCount: Int32Array): Diagnosis[] {
+function diagnoseFailure(m: Model, failCount: Int32Array, hardGA: boolean): Diagnosis[] {
   const { cal, D, P, S } = m;
   let worst = 1;
   for (let d = 1; d <= D; d++) if (failCount[d] > failCount[worst]) worst = d;
@@ -2071,6 +2143,12 @@ function diagnoseFailure(m: Model, failCount: Int32Array): Diagnosis[] {
       day: d,
       message: `${fmtDay(cal, d)}: nöbet sonrası dinlenme ve diğer kesin kurallarla birlikte ihtiyaç karşılanamadı. O gün nöbete yazılabilecek ${e} kişi, çalışabilecek ${w} kişi var; ihtiyaç ${m.nDem[d]} nöbet + ${m.mDem[d]} mesai (önceki günün nöbetçileri dinlenmede).`,
       suggestion: 'Bu gün ve komşu günlerin nöbet/mesai ihtiyacını azaltın, izin/istek tarihlerini kaydırın, kilitleri gözden geçirin veya nöbet tutabilen personel ekleyin.',
+      code: 'SEARCH_FAILED',
+      ...((u) => ({
+        unavailable: u,
+        relax: withRequestEdit(hardGA ? ['gunAsiriSoft', 'reduceDemand', 'removeLock', 'addStaff'] : ['reduceDemand', 'removeLock', 'addStaff'], u),
+      }))(unavailableOn(m, d, false)),
+      need: m.nDem[d] + m.mDem[d], available: w,
     });
   }
   return out;

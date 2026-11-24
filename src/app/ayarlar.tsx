@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { durationHours, fromUTC, toUTC } from '../core/dates';
 import { computeFeasibleGapBounds } from '../core/gaps';
 import { DayKind, DEFAULT_SETTINGS, type GapRuleMode, Holiday, Settings } from '../core/types';
-import { isFirebaseConfigured, repository } from '../data';
+import { repository } from '../data';
 import type { BackupFile } from '../data';
 import { downloadBackup, pickBackupFile } from '../data/backupIO';
 import { useI18n, type Currency, type Locale } from '../i18n';
@@ -813,14 +813,12 @@ export default function AyarlarScreen() {
 
         <Section title="8. Veri ve güvenlik">
           <View style={{ gap: 4 }}>
-            <T weight="700">{isFirebaseConfigured ? 'Firebase bağlı' : 'Yerel kayıt'}</T>
-            {!isFirebaseConfigured ? (
-              <T size={12.5} muted>
-                Veriler yalnızca bu cihazda saklanıyor. Birden çok kullanıcı ve bulut kaydı için proje kökündeki .env.example dosyasındaki Firebase değişkenlerini .env olarak doldurup uygulamayı yeniden başlatın.
-              </T>
-            ) : null}
+            <T weight="700">Yerel kayıt</T>
             <T size={12.5} muted>
-              Kullanıcı: {app.user ? (isFirebaseConfigured ? app.user.email : 'Yerel kullanıcı') : '—'} · Rol: {app.canEdit ? 'Yönetici' : 'Yalnızca görüntüleme'}
+              Veriler yalnızca bu cihazda saklanıyor.
+            </T>
+            <T size={12.5} muted>
+              Kullanıcı: {app.user ? 'Yerel kullanıcı' : '—'} · Rol: {app.canEdit ? 'Yönetici' : 'Yalnızca görüntüleme'}
             </T>
             <T size={12.5} muted>
               Otomatik kayıt açıktır; geçmiş aylar silinmez.
@@ -836,20 +834,6 @@ export default function AyarlarScreen() {
             {locked ? null : (
               <Button title="Yedekten geri yükle" variant="secondary" icon={<Upload size={16} color={t.text} />} disabled={dataBusy} onPress={doPick} />
             )}
-            {isFirebaseConfigured ? (
-              <Button
-                title="Çıkış yap"
-                variant="ghost"
-                icon={<LogOut size={16} color={t.text} />}
-                onPress={async () => {
-                  try {
-                    await app.signOut();
-                  } catch (e) {
-                    setDataMsg({ tone: 'danger', text: errMsg(e) });
-                  }
-                }}
-              />
-            ) : null}
           </View>
         </Section>
 

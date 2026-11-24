@@ -245,11 +245,76 @@ export interface Violation {
   message: string; // Türkçe
 }
 
+/** Çizelge kurulamadığında sorunun türü (UI bunu i18n anahtarına çevirir). */
+export type DiagnosisCode =
+  | 'NO_STAFF'
+  | 'NO_NOBET_STAFF'
+  | 'OVERRIDE_LOCKS_EXCEED'
+  | 'OVERRIDE_TOO_MANY'
+  | 'LOCK_CANNOT_NOBET'
+  | 'LOCK_ON_BLOCKED'
+  | 'LOCK_NOBET_BEFORE_BLOCKED'
+  | 'LOCK_AFTER_NOBET'
+  | 'LOCK_GUN_ASIRI'
+  | 'LOCK_NOBET_EXCESS'
+  | 'LOCK_MESAI_EXCESS'
+  | 'CAP_NOBET'
+  | 'CAP_WORK'
+  | 'CAP_TWO_DAYS'
+  | 'CAP_AFTER_REST'
+  | 'CAP_GUN_ASIRI'
+  | 'GUN_ASIRI_INFEASIBLE'
+  | 'SEARCH_FAILED'
+  | 'LONG_GAP'
+  | 'CANCELLED'
+  | 'INTERNAL';
+
+/**
+ * Kullanıcının sorunu çözmek için değiştirebileceği şeyler. Yasal kurallar (nöbet sonrası dinlenme,
+ * izin) burada ASLA yer almaz: bunlar gevşetilemez.
+ */
+export type RelaxOption =
+  | 'gunAsiriSoft' // gün aşırı nöbet yasağını "yalnızca azalt" yap
+  | 'gapSoft' // en uzun boşluk kuralını "yalnızca azalt" yap
+  | 'gapIncrease' // en uzun boşluk sınırını artır
+  | 'reduceDemand' // o günün ihtiyacını azalt
+  | 'increaseDemand' // kilit sayısı ihtiyacı aşıyorsa ihtiyacı artır
+  | 'removeLock' // elle konmuş kilidi kaldır
+  | 'editRequest' // personelin boş gün isteğini düzenle (yalnızca yasal olmayan istekler; yıllık izin değil)
+  | 'enableNobet' // bir personelin "nöbet tutabilir" ayarını aç
+  | 'addStaff'
+  | 'editOverride'; // kişiye özel nöbet sayısını değiştir
+
+/** Bir personelin o gün neden kullanılamadığı. */
+export type UnavailableReason =
+  | 'IZIN' // yıllık izin (yasal)
+  | 'IZIN_HS' // izne bitişik hafta sonu
+  | 'ISTEK' // personelin boş gün isteği
+  | 'DINLENME_PREV' // önceki ay son gün nöbeti sonrası dinlenme (yasal)
+  | 'NEXT_DAY_BLOCKED' // nöbet 24 saat sürer, ertesi gün izinli/istekli
+  | 'CANNOT_NOBET' // personel nöbet tutmuyor
+  | 'LOCKED_OFF'; // elle BOŞ kilidi
+
+export interface UnavailableStaff {
+  staffId: string;
+  reason: UnavailableReason;
+  /** true: yasal/kesin neden, kullanıcı normal müdahaleyle aşamaz. */
+  legal: boolean;
+}
+
 export interface Diagnosis {
   day?: number;
   staffId?: string;
   message: string; // Sorunun nedeni (Türkçe)
   suggestion: string; // Çözüm önerisi (Türkçe)
+  code?: DiagnosisCode;
+  /** Gevşetilebilecek ayarlar; boşsa yalnızca elle düzenleme/ihtiyaç değişikliği çözer. */
+  relax?: RelaxOption[];
+  /** Gün bazlı kapasite sorunlarında: gereken ve uygun kişi sayısı. */
+  need?: number;
+  available?: number;
+  /** O gün kullanılamayan personel ve nedenleri (Sorunlar ekranı için). */
+  unavailable?: UnavailableStaff[];
 }
 
 /** Kullanıcı kilitleri: yalnızca atanabilir durumlar. */
@@ -271,6 +336,8 @@ export interface SolveInput {
    */
   nobetOverrides?: NobetOverrides;
   seed?: number;
+  /** İptal: kullanıcı "Durdur" dediğinde çözücü en geç ~30 ms içinde ok:false/reason 'cancelled' döner. */
+  signal?: AbortSignal;
   /** 0..1 ilerleme ve aşama adı */
   onProgress?: (fraction: number, stage: string) => void;
 }
@@ -290,7 +357,7 @@ export type SolveResult =
       ok: false;
       diagnoses: Diagnosis[];
       /** 'gap': yalnızca en uzun boşluk kuralı (gapMode 'hard') sağlanamadı; 'soft' ile çözüm denenebilir. */
-      reason?: 'gap';
+      reason?: 'gap' | 'cancelled';
     };
 
 export interface MonthPlan {

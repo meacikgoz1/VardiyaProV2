@@ -26,13 +26,11 @@ export interface BackupFile {
 export type Unsubscribe = () => void;
 
 /**
- * Kalıcı veri katmanı. İki uygulama vardır:
- *  - FirebaseRepository (Firestore + Auth) — EXPO_PUBLIC_FIREBASE_* ortam değişkenleri varsa
- *  - LocalRepository (AsyncStorage) — Firebase yapılandırılmamışsa
+ * Kalıcı veri katmanı. Uygulama: LocalRepository (AsyncStorage).
  * Tüm save* çağrıları otomatik kayıt içindir; abonelikler anında ilk değeri de iletir.
  */
 export interface Repository {
-  kind: 'firebase' | 'local';
+  kind: 'local';
 
   /** Local modda hemen sabit bir admin kullanıcı ile çağrılır. */
   onAuth(cb: (user: AppUser | null) => void): Unsubscribe;

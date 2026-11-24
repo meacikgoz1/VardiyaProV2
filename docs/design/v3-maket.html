@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VardiyaPro v3 Maket</title>
+<style>
+:root{
+  --bg:#F5F5F7; --surface:#FFFFFF; --surface2:#F0F0F3; --line:rgba(0,0,0,.08);
+  --text:#111113; --text2:#6E6E73; --accent:#0A84FF; --accentText:#fff;
+  --nobet:#BE123C; --nobetBg:rgba(190,18,60,.12);
+  --mesai:#B45309; --mesaiBg:rgba(180,83,9,.12);
+  --rest:#15803D; --restBg:rgba(21,128,61,.12);
+  --warn:#B45309; --danger:#C0262D; --dangerBg:rgba(192,38,45,.08);
+  --page:#E9E9EC;
+  --open:220ms cubic-bezier(.16,1,.3,1); --close:120ms cubic-bezier(.7,0,.84,0);
+}
+[data-theme="dark"]{
+  --bg:#0B0B0D; --surface:#141417; --surface2:#1C1C21; --line:rgba(255,255,255,.08);
+  --text:#F5F5F7; --text2:#8E8E93;
+  --nobet:#FB7185; --nobetBg:rgba(251,113,133,.14);
+  --mesai:#FBBF24; --mesaiBg:rgba(251,191,36,.13);
+  --rest:#4ADE80; --restBg:rgba(74,222,128,.12);
+  --warn:#FBBF24; --danger:#FF6B6B; --dangerBg:rgba(255,107,107,.10);
+  --page:#050506;
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Plus Jakarta Sans","Segoe UI",sans-serif;background:var(--page);color:var(--text);-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* sayfa */
+.page{max-width:1080px;margin:0 auto;padding:24px 16px 48px;display:grid;grid-template-columns:390px 1fr;gap:40px;align-items:start}
+.top{max-width:1080px;margin:0 auto;padding:20px 16px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.top h1{font-size:15px;font-weight:600;margin-right:auto}
+.chip{min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:transparent}
+.notes h2{font-size:22px;font-weight:650;letter-spacing:-.02em;margin-bottom:12px}
+.notes p,.notes li{font-size:14px;line-height:1.6;color:var(--text2)}
+.notes ul{padding-left:18px;display:grid;gap:6px}
+@media (max-width:860px){.page{grid-template-columns:1fr;gap:24px}.phone{margin:0 auto}}
+
+/* telefon */
+.phone{width:100%;max-width:390px;height:812px;background:var(--bg);border-radius:44px;border:1px solid var(--line);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.status{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:14px;font-weight:600}
+.screen{flex:1;overflow-y:auto;overflow-x:hidden;padding:0 20px 24px;animation:in var(--open)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.tabs{display:flex;border-top:1px solid var(--line);background:var(--surface);padding:6px 8px 22px}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:48px;justify-content:center;border:0;background:none;color:var(--text2);font:inherit;font-size:11px;cursor:pointer;position:relative}
+.tab[aria-current="page"]{color:var(--accent)}
+.badge{position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:var(--danger);color:#fff;font-size:10px;line-height:16px;text-align:center;padding:0 4px}
+
+/* tipografi ve ortak */
+.eyebrow{font-size:13px;color:var(--text2);display:flex;align-items:center;gap:4px}
+.title{font-size:30px;font-weight:700;letter-spacing:-.025em;margin:2px 0 20px}
+.h{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin:24px 0 8px}
+.row{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.list{background:var(--surface);border-radius:14px;padding:0 16px;border:1px solid var(--line)}
+.grow{flex:1;min-width:0}
+.name{font-size:16px;font-weight:500}
+.sub{font-size:13px;color:var(--text2);margin-top:2px}
+.av{width:36px;height:36px;border-radius:18px;background:var(--surface2);display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--text2);flex:none}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap}
+.pill.n{color:var(--nobet);background:var(--nobetBg)} .pill.m{color:var(--mesai);background:var(--mesaiBg)} .pill.r{color:var(--rest);background:var(--restBg)}
+.pill.x{color:var(--danger);background:var(--dangerBg)} .pill.g{color:var(--text2);background:var(--surface2)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:14px;border:0;font:inherit;font-size:16px;font-weight:600;cursor:pointer;transition:transform 100ms}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--accent);color:var(--accentText)}
+.btn.secondary{background:var(--surface2);color:var(--text)}
+.btn.ghost{background:none;color:var(--accent);min-height:44px}
+.iconbtn{width:44px;height:44px;border-radius:22px;border:0;background:none;color:var(--text);display:grid;place-items:center;cursor:pointer}
+.hdr{display:flex;align-items:center;justify-content:space-between;min-height:52px}
+.link{color:var(--accent);background:none;border:0;font:inherit;font-size:15px;cursor:pointer;min-height:44px}
+.muted{color:var(--text2);font-size:13px;line-height:1.5}
+
+/* çizelge ızgarası */
+.seg{display:flex;background:var(--surface2);border-radius:10px;padding:2px;margin-bottom:16px}
+.seg button{flex:1;min-height:36px;border:0;background:none;border-radius:8px;font:inherit;font-size:14px;color:var(--text);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+.grid{display:grid;overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin:0 -4px}
+.gtable{border-collapse:collapse}
+.gtable th,.gtable td{height:48px;min-width:44px;text-align:center;font-size:12px;border-bottom:1px solid var(--line)}
+.gtable thead th{height:40px;color:var(--text2);font-weight:500;line-height:1.15}
+.gtable th.nm{position:sticky;left:0;background:var(--surface);text-align:left;padding:0 10px 0 12px;min-width:84px;white-space:nowrap;font-size:13px;font-weight:500;color:var(--text);z-index:1;border-right:1px solid var(--line)}
+.gtable .we{background:var(--surface2)}
+.cell{width:38px;height:38px;border-radius:10px;display:inline-grid;place-items:center;font-size:13px;font-weight:700;border:0;cursor:pointer;background:none;color:var(--text2);position:relative}
+.cell.N{color:var(--nobet);background:var(--nobetBg)} .cell.M{color:var(--mesai);background:var(--mesaiBg)} .cell.D{color:var(--rest);background:var(--restBg)} .cell.I{color:var(--text2);background:var(--surface2);border:1px dashed var(--line)}
+.cell.lk::after{content:"";position:absolute;top:3px;right:3px;width:5px;height:5px;border-radius:3px;background:currentColor}
+.gtable td.tot{position:sticky;right:0;background:var(--surface);border-left:1px solid var(--line);min-width:40px;font-weight:600;color:var(--text)}
+.dim{opacity:.4;pointer-events:none}
+.cell.sel{outline:2px solid var(--accent);outline-offset:1px}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity var(--close)}
+.scrim.on{opacity:1;pointer-events:auto;transition:opacity var(--open)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:20px 20px 0 0;padding:8px 20px 28px;transform:translateY(105%);transition:transform var(--close)}
+.sheet.on{transform:none;transition:transform var(--open)}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px}
+.field{width:100%;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);color:var(--text);font:inherit;font-size:16px;padding:0 14px;margin:6px 0 14px}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.opt{min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.opt[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.alert{display:flex;gap:10px;padding:12px;border-radius:12px;font-size:13px;line-height:1.45}
+.alert.bad{background:var(--dangerBg);color:var(--danger)} .alert.ok{background:var(--restBg);color:var(--rest)} .alert.soft{background:var(--mesaiBg);color:var(--mesai)}
+
+/* oluşturma */
+.steps{display:flex;gap:6px;margin:4px 0 20px}
+.steps span{flex:1;height:4px;border-radius:2px;background:var(--surface2);transition:background var(--open)}
+.steps span.on{background:var(--accent)}
+.stepper{display:flex;align-items:center;gap:4px}
+.stepper button{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:grid;place-items:center;cursor:pointer}
+.stepper b{min-width:28px;text-align:center;font-size:17px}
+.switch{width:51px;height:31px;border-radius:16px;background:var(--surface2);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;transition:background var(--open)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:25px;height:25px;border-radius:13px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform var(--open)}
+.switch[aria-checked="true"]{background:#34C759;border-color:transparent}
+.switch[aria-checked="true"]::after{transform:translateX(20px)}
+.progress{height:6px;border-radius:3px;background:var(--surface2);overflow:hidden;margin:16px 0 8px}
+.progress i{display:block;height:100%;width:0;background:var(--accent);transition:width 1.4s cubic-bezier(.16,1,.3,1)}
+.bar{display:flex;gap:3px;margin-top:8px}
+.bar span{flex:1;height:6px;border-radius:3px;background:var(--surface2)}
+.bar span.f{background:var(--text)}
+/* logo */
+.brand{display:flex;align-items:center;gap:8px}
+.mark{width:30px;height:30px;border-radius:9px;background:var(--text);display:grid;place-items:center;flex:none}
+.mark svg{width:20px;height:20px}
+/* kaydırınca beliren bulanık başlık */
+.topblur{position:absolute;top:44px;left:0;right:0;height:64px;pointer-events:none;opacity:0;transition:opacity 160ms;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  -webkit-mask-image:linear-gradient(to bottom,#000 35%,transparent);mask-image:linear-gradient(to bottom,#000 35%,transparent);
+  background:linear-gradient(to bottom,var(--bg),transparent)}
+.topblur.on{opacity:1}
+/* sorunlu hücre vurgusu */
+@keyframes glow{0%,100%{box-shadow:0 0 0 0 rgba(10,132,255,0)}50%{box-shadow:0 0 0 6px rgba(10,132,255,.28)}}
+.cell.glow{outline:2px solid var(--accent);outline-offset:1px;animation:glow 1.2s ease-in-out 4}
+.gtable th.glowcol{color:var(--accent)}
+.gtable th.glowcol b{color:var(--accent)!important}
+.hint{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;background:rgba(10,132,255,.10);color:var(--accent);font-size:13px;margin-bottom:12px;animation:in var(--open)}
+/* istatistik */
+.stat{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1.05}
+.bars{display:flex;align-items:flex-end;gap:10px;height:96px;margin:18px 0 8px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.bars i{display:block;width:8px;border-radius:4px;background:var(--surface2);transition:height var(--open)}
+.bars i.hi{background:var(--accent);box-shadow:0 0 14px rgba(10,132,255,.45)}
+.bars span{font-size:11px;color:var(--text2)}
+.tile{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;flex:none}
+.toast{position:absolute;left:20px;right:20px;bottom:96px;background:var(--text);color:var(--bg);border-radius:14px;padding:14px 16px;font-size:14px;display:flex;gap:10px;align-items:center;opacity:0;transform:translateY(8px);transition:all var(--close);pointer-events:none}
+.toast.on{opacity:1;transform:none;transition:all var(--open);pointer-events:auto}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></symbol>
+  <symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M8 17V11M13 17V7M18 17v-4"/></symbol>
+  <symbol id="userplus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></symbol>
+</svg>
+
+<div class="top">
+  <h1>VardiyaPro v3 · Tasarım maketi</h1>
+  <div id="screenChips" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <button class="chip" id="themeBtn">Koyu tema</button>
+</div>
+
+<div class="page">
+  <div class="phone" id="phone">
+    <div class="status num"><span>09:41</span><span style="font-size:12px">5G ▪︎ 82%</span></div>
+    <div class="screen" id="screen"></div>
+    <div class="topblur" id="topblur"></div>
+    <nav class="tabs" id="tabs"></nav>
+    <div class="scrim" id="scrim"></div>
+    <div class="sheet" id="sheet"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+  <aside class="notes" id="notes"></aside>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const ic=(id,sz)=>`<svg class="i" ${sz?`style="width:${sz}px;height:${sz}px"`:''}><use href="#${id}"/></svg>`;
+
+/* ---- veri ---- */
+const staff=[
+ {n:'Ayşe Kaya',s:'AK',r:'Nöbet + mesai'},{n:'Mehmet Demir',s:'MD',r:'Nöbet + mesai'},
+ {n:'Elif Şahin',s:'EŞ',r:'Nöbet + mesai'},{n:'Burak Tunç',s:'BT',r:'Nöbet + mesai'},
+ {n:'Zeynep Arslan',s:'ZA',r:'Nöbet + mesai'},{n:'Can Yılmaz',s:'CY',r:'Sadece mesai'},
+ {n:'Deniz Öztürk',s:'DÖ',r:'Sadece mesai'}];
+const DOW=['Pz','Pt','Sa','Ça','Pe','Cu','Ct'];
+/* Logo: döngü yayı = vardiya rotasyonu; yayın iki ucu gündüz ve gece vardiyası, mavi nokta "şimdi". */
+const LOGO=`<span class="mark" aria-label="VardiyaPro"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round">
+ <path d="M12 4a8 8 0 0 1 8 8" stroke="var(--bg)" stroke-width="2.6"/>
+ <path d="M20 12a8 8 0 1 1-8-8" stroke="var(--bg)" stroke-width="2.6" opacity=".45"/>
+ <circle cx="20" cy="12" r="2.4" fill="var(--accent)"/></svg></span>`;
+const first=2; // 1 Aralık 2026 = Salı
+const dow=d=>(first+d-1)%7, we=d=>[0,6].includes(dow(d));
+const cells=staff.map((p,i)=>{const row={};for(let d=1;d<=31;d++){
+  if(i<5&&(d+i*2)%5===0){row[d]='N'}else if(i<5&&row[d-1]==='N'){row[d]='D'}
+  else if(i===4&&d>=21&&d<=25){row[d]='I'}else if(!we(d)&&(d+i)%3!==0){row[d]='M'}else row[d]='';
+ }return row});
+const LBL={N:'Nöbet',M:'Mesai',D:'Dinlenme',I:'İzin','':'Boş'};
+
+let state={screen:'home',step:1,need:{wn:1,wm:3,sn:1,sm:0},maxGap:3,noGap:false,gunAsiri:true,eq:true,solved:false,tab:'team'};
+
+/* ---- ekranlar ---- */
+const S={};
+S.home=()=>`
+ <div class="hdr"><div class="brand">${LOGO}<button class="link eyebrow" style="color:var(--text2)">Acil Servis ${ic('down',16)}</button></div>
+   <button class="iconbtn" aria-label="Ayarlar">${ic('sliders')}</button></div>
+ <div class="title">24 Kasım, Salı</div>
+ ${state.solved?'':`
+ <div class="list" style="padding:16px">
+   <div class="name">Aralık çizelgesi hazır değil</div>
+   <p class="muted" style="margin:4px 0 14px">7 kişi, varsayılan kurallar hazır. Yaklaşık 1 dakika sürer.</p>
+   <button class="btn primary" onclick="go('build')">Aralık çizelgesini oluştur</button>
+ </div>`}
+ <div class="h">Bugün nöbette</div>
+ <div class="list">
+   ${[0,2].map(i=>`<div class="row"><div class="av">${staff[i].s}</div><div class="grow"><div class="name">${staff[i].n}</div><div class="sub num">08:00 → yarın 08:00</div></div><span class="pill n">Nöbet</span></div>`).join('')}
+   <div class="row" style="cursor:pointer" onclick="go('schedule')"><div class="grow"><div class="name" style="font-size:15px">Mesaide 4 kişi</div><div class="sub num">08:00 – 17:00</div></div>${ic('right')}</div>
+ </div>
+ <div class="h">Bekleyen</div>
+ <div class="list"><div class="row" style="cursor:pointer" onclick="go('requests')"><div class="grow"><div class="name" style="font-size:15px">2 değişim talebi</div><div class="sub">En eskisi 3 saat önce</div></div>${ic('right')}</div></div>`;
+
+function gridHTML(){
+ const days=[...Array(31)].map((_,i)=>i+1);
+ return `<div class="grid"><table class="gtable num"><thead><tr><th class="nm" style="font-weight:500;color:var(--text2)">Aralık</th>
+ ${days.map(d=>`<th class="${we(d)?'we':''} ${state.focus&&state.focus.d===d?'glowcol':''}">${DOW[dow(d)]}<br><b style="color:var(--text)">${d}</b></th>`).join('')}<td class="tot" style="color:var(--text2);font-weight:500">N</td></tr></thead><tbody>
+ ${staff.map((p,i)=>`<tr><th class="nm">${p.n.split(' ')[0]} ${p.s[1]}.</th>${days.map(d=>{const t=cells[i][d];return `<td class="${we(d)?'we':''}"><button class="cell ${t} ${locked[i+'-'+d]?'lk':''} ${state.focus&&state.focus.d===d&&state.focus.i===i?'glow':''}" data-i="${i}" data-d="${d}" aria-label="${p.n} ${d} Aralık ${LBL[t]}" onclick="cellTap(${i},${d})">${t==='I'?'İ':t}</button></td>`}).join('')}<td class="tot num">${Object.values(cells[i]).filter(x=>x==='N').length}</td></tr>`).join('')}
+ </tbody></table></div>`}
+S.schedule=()=>`
+ <div class="hdr"><div style="display:flex;align-items:center"><button class="iconbtn" aria-label="Önceki ay">${ic('left')}</button><b style="font-size:17px">Aralık 2026</b><button class="iconbtn" aria-label="Sonraki ay">${ic('right')}</button></div>
+  <div style="display:flex"><button class="iconbtn" aria-label="Denge" onclick="go('stats')">${ic('chart')}</button><button class="iconbtn" aria-label="Paylaş" onclick="shareSheet()">${ic('share')}</button></div></div>
+ ${state.focus?`<div class="hint">${ic('alert',18)}<span><b>12 Aralık:</b> 1 mesai eksik. Mavi hücreye dokun ve Mesai seç.</span></div>`:''}
+ <div class="seg"><button aria-pressed="true">Ekip</button><button aria-pressed="false">Ben</button></div>
+ ${gridHTML()}
+ <div class="legend"><span class="pill n">N · Nöbet</span><span class="pill m">M · Mesai</span><span class="pill r">D · Dinlenme</span><span class="pill g">İ · İzin</span></div>
+ <p class="muted" style="margin-top:14px">Bir hücreye dokunarak elle değiştir. Kurallar anında kontrol edilir.</p>`;
+
+S.team=()=>`
+ <div class="hdr"><b style="font-size:17px">Ekip</b><button class="link" onclick="addSheet()">Ekle</button></div>
+ <div class="title" style="margin-bottom:8px">7 kişi</div>
+ <p class="muted" style="margin-bottom:16px">5 kişi nöbet tutuyor, 2 kişi sadece mesaide.</p>
+ <div class="list">${staff.map(p=>`<div class="row"><div class="av">${p.s}</div><div class="grow"><div class="name">${p.n}</div><div class="sub">${p.r}</div></div>${ic('right')}</div>`).join('')}</div>
+ <div class="h">Ekibi davet et</div>
+ <div class="list"><div class="row" style="cursor:pointer" onclick="shareSheet()"><div class="av">${ic('qr',18)}</div><div class="grow"><div class="name" style="font-size:15px">QR veya bağlantı</div><div class="sub">Uygulama indirmeden çizelgeyi görürler</div></div>${ic('right')}</div></div>`;
+
+const stepper=(k)=>`<div class="stepper"><button aria-label="Azalt" onclick="bump('${k}',-1)">${ic('minus',16)}</button><b class="num">${state.need[k]}</b><button aria-label="Artır" onclick="bump('${k}',1)">${ic('plus',16)}</button></div>`;
+S.build=()=>{
+ const s=state.step;
+ const head=`<div class="hdr"><button class="iconbtn" aria-label="Geri" onclick="${s>1?'prevStep()':"go('home')"}">${ic('left')}</button><span class="muted num">Adım ${Math.min(s,3)} / 3</span><span style="width:44px"></span></div>
+  <div class="steps">${[1,2,3].map(i=>`<span class="${i<=s?'on':''}"></span>`).join('')}</div>`;
+ if(s===1) return head+`
+  <div class="title" style="font-size:26px">Her gün kaç kişi lazım?</div>
+  <div class="h" style="margin-top:0">Hafta içi</div>
+  <div class="list"><div class="row"><div class="grow name">Nöbet</div>${stepper('wn')}</div><div class="row"><div class="grow name">Mesai</div>${stepper('wm')}</div></div>
+  <div class="h">Hafta sonu ve tatil</div>
+  <div class="list"><div class="row"><div class="grow name">Nöbet</div>${stepper('sn')}</div><div class="row"><div class="grow name">Mesai</div>${stepper('sm')}</div></div>
+  <div class="h">Özel günler</div>
+  <div class="list">
+   <div class="row"><div class="grow"><div class="name num">12 Aralık, Cumartesi</div><div class="sub">Kongre günü</div></div><span class="pill n num">1 nöbet</span><span class="pill m num">4 mesai</span></div>
+   <div class="row"><div class="grow"><div class="name num">15 Aralık, Salı</div></div><span class="pill n num">1 nöbet</span><span class="pill m num">4 mesai</span></div>
+   <div class="row"><button class="link" style="display:flex;gap:6px;align-items:center">${ic('plus',18)} Gün ekle</button></div>
+  </div>
+  <div style="height:16px"></div><button class="btn primary" onclick="nextStep()">Devam</button>`;
+ if(s===2) return head+`
+  <div class="title" style="font-size:26px">Kurallar</div>
+  <p class="muted" style="margin:-12px 0 8px">Sektörüne göre hazır geldi. Değiştirmen gerekmiyorsa geç.</p>
+  <div class="h">Yasal · değiştirilemez</div>
+  <div class="list">
+   <div class="row"><span style="color:var(--text2)">${ic('lock',18)}</span><div class="grow name" style="font-size:15px">Nöbet sonrası 24 saat dinlenme</div></div>
+   <div class="row"><span style="color:var(--text2)">${ic('lock',18)}</span><div class="grow name" style="font-size:15px">İzinli kişiye görev yazılmaz</div></div>
+  </div>
+  <div class="h">Tercihler</div>
+  <div class="list">
+   <div class="row"><div class="grow"><div class="name" style="font-size:15px">İki nöbet arası en az 2 gün</div><div class="sub">Pazartesi nöbet → en erken Perşembe</div></div><button class="switch" role="switch" aria-checked="${state.gunAsiri}" onclick="tog('gunAsiri')"></button></div>
+   <div class="row ${state.noGap?'dim':''}"><div class="grow"><div class="name" style="font-size:15px">En fazla ardışık boş gün</div>${state.noGap?'<div class="sub">Aşağıdaki ayar açıkken gerekmez</div>':''}</div><div class="stepper"><button aria-label="Azalt" onclick="gap(-1)">${ic('minus',16)}</button><b class="num">${state.maxGap}</b><button aria-label="Artır" onclick="gap(1)">${ic('plus',16)}</button></div></div>
+   <div class="row"><div class="grow"><div class="name" style="font-size:15px">Hiç fazladan boşluk olmasın</div><div class="sub">Yasal dinlenme günleri boşluk sayılmaz</div></div><button class="switch" role="switch" aria-checked="${state.noGap}" onclick="tog('noGap')"></button></div>
+   <div class="row"><div class="grow"><div class="name" style="font-size:15px">Nöbetleri eşit dağıt</div></div><button class="switch" role="switch" aria-checked="${state.eq}" onclick="tog('eq')"></button></div>
+  </div>
+  <div style="height:16px"></div><button class="btn primary" onclick="nextStep()">Devam</button>`;
+ return head+`
+  <div class="title" style="font-size:26px">Hazır</div>
+  <div class="list">
+   <div class="row"><div class="grow name" style="font-size:15px">Ay</div><span class="muted">Aralık 2026</span></div>
+   <div class="row"><div class="grow name" style="font-size:15px">Ekip</div><span class="muted num">7 kişi</span></div>
+   <div class="row"><div class="grow name" style="font-size:15px">Özel gün</div><span class="muted num">2 gün</span></div>
+   <div class="row"><div class="grow name" style="font-size:15px">Ardışık boş gün</div><span class="muted num">En fazla ${state.maxGap}</span></div>
+  </div>
+  <div id="prog" style="display:none"><div class="progress"><i id="pbar"></i></div><p class="muted" id="ptext">Nöbetler dağıtılıyor…</p></div>
+  <div style="height:16px"></div><button class="btn primary" id="runBtn" onclick="run()">Çizelgeyi oluştur</button>`;
+};
+
+S.issues=()=>`
+ <div class="hdr"><button class="iconbtn" aria-label="Geri" onclick="go('build')">${ic('left')}</button><span></span><span style="width:44px"></span></div>
+ <div class="title" style="font-size:26px;margin-bottom:6px">1 gün kurulamadı</div>
+ <p class="muted" style="margin-bottom:20px">Diğer 30 gün hazır. Aşağıdaki çözümlerden birini seç, gerisini sistem halleder.</p>
+ <div class="list" style="padding:16px">
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="name num">12 Aralık, Cumartesi</div><span class="pill x num">1 mesai eksik</span></div>
+  <div class="sub num" style="margin-top:6px">Gerekli 5 (1 nöbet, 4 mesai) · Yerleşen 4</div>
+  <div class="bar"><span class="f"></span><span class="f"></span><span class="f"></span><span class="f"></span><span></span></div>
+  <div class="h" style="margin-top:18px">Neden atanamadı</div>
+  <div class="row"><div class="av">BT</div><div class="grow"><div class="name" style="font-size:15px">Burak Tunç</div><div class="sub">11 Aralık nöbet sonrası dinlenme</div></div><span class="pill g">${ic('lock',13)} Yasal</span></div>
+  <div class="row"><div class="av">ZA</div><div class="grow"><div class="name" style="font-size:15px">Zeynep Arslan</div><div class="sub">Yıllık izinde</div></div><span class="pill g">${ic('lock',13)} İzin</span></div>
+  <div class="row"><div class="av">CY</div><div class="grow"><div class="name" style="font-size:15px">Can Yılmaz</div><div class="sub">Ardışık boş gün kuralıyla çakışıyor</div></div><span class="pill m">Tercih</span></div>
+ </div>
+ <div class="h">Çözüm</div>
+ <div class="list" style="padding:16px">
+  <div class="name" style="font-size:15px">Ardışık boş gün sınırını ${state.maxGap} → ${state.maxGap+1} yap</div>
+  <p class="muted" style="margin:4px 0 14px">Can Yılmaz 12 Aralık mesaisine yazılır. <b style="color:var(--text)">Açığın tamamını kapatır.</b> Diğer günler değişmez.</p>
+  <button class="btn primary" onclick="relax()">Gevşet ve yeniden oluştur</button>
+  <button class="btn secondary" style="margin-top:8px">12 Aralık mesaisini 3 kişi yap</button>
+  <button class="btn ghost" style="margin-top:4px" onclick="manualFix()">Elle düzenle</button>
+ </div>
+ <p class="muted" style="margin-top:14px;display:flex;gap:6px">${ic('lock',16)} Yasal dinlenme ve izin kuralları gevşetilemez.</p>`;
+
+function nobetCount(i){return Object.values(cells[i]).filter(x=>x==='N').length}
+function weNobet(i){return Object.entries(cells[i]).filter(([d,x])=>x==='N'&&we(+d)).length}
+S.stats=()=>{
+ // Örnek değerler: çözücünün eşitleme sonrası tipik çıktısı
+ const ns=staff.slice(0,5), wk=[2,2,2,1,2], all=[6,6,7,6,6];
+ const mx=Math.max(...wk,1), diff=Math.max(...all)-Math.min(...all);
+ const bars=(vals,max,lbl)=>`<div class="bars">${vals.map((v,k)=>`<div><i class="${v===Math.max(...vals)?'hi':''}" style="height:${Math.max(6,v/max*80)}px"></i><span>${lbl[k]}</span></div>`).join('')}</div>`;
+ return `
+ <div class="hdr"><div style="display:flex;align-items:center"><button class="iconbtn" aria-label="Geri" onclick="go('schedule')">${ic('left')}</button><b style="font-size:17px">Denge · Aralık</b></div><span></span></div>
+ <div class="list" style="padding:18px 16px">
+  <div class="sub">Nöbet farkı (en çok − en az)</div>
+  <div class="stat num">${diff}</div>
+  <div class="sub" style="margin-top:4px;display:flex;gap:4px;align-items:center;color:var(--rest)">${ic('check',14)} Eşit dağıtılmış</div>
+ </div>
+ <div class="list" style="padding:18px 16px;margin-top:12px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="name">Hafta sonu nöbeti</div><span class="tile" style="background:var(--nobetBg);color:var(--nobet)">${ic('cal',16)}</span></div>
+  <div class="sub">Cumartesi ve Pazar · eşitleme açık</div>
+  ${bars(wk,mx,ns.map(p=>p.s))}
+ </div>
+ <div class="list" style="padding:18px 16px;margin-top:12px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="name">Toplam nöbet</div><span class="tile" style="background:var(--mesaiBg);color:var(--mesai)">${ic('users',16)}</span></div>
+  <div class="sub num">Kişi başı ${Math.min(...all)}–${Math.max(...all)}</div>
+  ${bars(all,Math.max(...all,1),ns.map(p=>p.s))}
+ </div>
+ <p class="muted" style="margin-top:14px">En yüksek değer mavi gösterilir. Fark büyükse sistem önce bunu düzeltir.</p>`};
+
+S.requests=()=>`
+ <div class="hdr"><b style="font-size:17px">Talepler</b><span></span></div>
+ <div class="title">2 bekliyor</div>
+ ${[['Elif Şahin','18 Ara nöbeti','Ayşe Kaya','21 Ara nöbeti'],['Mehmet Demir','24 Ara nöbeti','Burak Tunç','27 Ara nöbeti']].map(([a,ad,b,bd],k)=>`
+ <div class="list" style="padding:16px;margin-bottom:12px">
+  <div class="row" style="min-height:0;padding:0 0 8px;border:0"><div class="grow"><div class="name" style="font-size:15px">${a}</div><div class="sub num">${ad} verir</div></div><span style="color:var(--text2)">${ic('swap',18)}</span><div class="grow" style="text-align:right"><div class="name" style="font-size:15px">${b}</div><div class="sub num">${bd} verir</div></div></div>
+  <div class="sub" style="margin:0 0 12px;display:flex;gap:4px;align-items:center;color:var(--rest)">${ic('check',14)} İkisi için de kurallara uygun</div>
+  <div style="display:flex;gap:8px"><button class="btn secondary" onclick="reject(this)">Reddet</button><button class="btn primary" onclick="approve(this)">Onayla</button></div>
+ </div>`).join('')}
+ <p class="muted">Onayladığında iki kişiye ve ekibe bildirim gider, çizelge kendini günceller.</p>`;
+
+/* ---- açıklamalar ---- */
+const NOTES={
+ home:['Ana ekran','Tek soru: bugün kim çalışıyor, sıradaki işim ne?',['Kart yığını yok. Yalnızca tek bir ana buton var.','Çizelge hazırsa üstteki blok kaybolur; ekran “bugün”e döner.','Birim adına dokunarak birimler arasında geçiş (v1.1).']],
+ schedule:['Çizelge','Ay görünümü ana yüzey. Kişiler satırda, günler yatay kayar.',['Hafta sonu sütunları hafif gri.','Renk tek başına anlam taşımaz: her hücrede harf var.','Hücreye dokun → elle değiştir → kural anında kontrol edilir. Örn. Ayşe’nin dinlenme gününe nöbet yazmayı dene.']],
+ team:['Ekip','Personel eklemek tek alan + tek seçim.',['“Ekle” → yalnızca ad ve görev türü. İzinler sonradan.','Davet: QR veya bağlantı, uygulama indirmeden görüntüleme.','Toplu ekleme: listeden yapıştır.']],
+ build:['Çizelge oluşturma','3 adım: ihtiyaç → kurallar → oluştur.',['12 Aralık 5 kişi gibi güne özel ihtiyaç ilk adımda.','Yasal kurallar kilitli gösterilir, tercihler anahtarla.','“Hiç fazladan boşluk olmasın” yasal dinlenmeyi saymaz.','Sonda “Çizelgeyi oluştur” → bu demoda bilerek 1 gün kurulamıyor.']],
+ issues:['Sorunlar','“Oluşturulamadı” yerine: hangi gün, kaç kişi eksik, kim neden atanamadı.',['Neden etiketleri: Yasal / İzin (kilitli) ve Tercih (gevşetilebilir).','Tek ana çözüm önerilir; alternatifler ikincil.','Elle düzenleme her zaman açık. Yasal kurallar gevşetilemez.']],
+ stats:['Denge','Çizelge sağ üstündeki grafik simgesi. Adalet görünür olsun.',['Hafta sonu ve toplam nöbet dağılımı ince çubuklarla.','Yalnızca en yüksek çubuk renkli ve hafif parlak; geri kalanı nötr.','Büyük tek sayı: nöbet farkı. 0–1 ise yeşil onay.']],
+ requests:['Talepler','Değişim talebi sistem tarafından önceden kontrol edilir.',['Yönetici yalnızca uygun talepleri onay/red ile görür.','Kurala uymayan talep personele gönderilmeden önce söylenir.']]
+};
+
+/* ---- akış ---- */
+const TABS=[['home','home','Bugün'],['schedule','cal','Çizelge'],['team','users','Ekip'],['requests','inbox','Talepler']];
+const SCREENS=[['home','Ana ekran'],['schedule','Çizelge'],['team','Ekip'],['build','Oluştur'],['issues','Sorunlar'],['stats','Denge'],['requests','Talepler']];
+function render(){
+ $('#screen').innerHTML=S[state.screen](); $('#screen').style.animation='none';$('#screen').offsetHeight;$('#screen').style.animation='';
+ $('#topblur').classList.remove('on');
+ const flow=['build','issues'].includes(state.screen);
+ $('#tabs').style.display=flow?'none':'flex';
+ $('#tabs').innerHTML=TABS.map(([k,i,l])=>`<button class="tab" ${state.screen===k?'aria-current="page"':''} onclick="go('${k}')">${ic(i,24)}${l}${k==='requests'?'<span class="badge num">2</span>':''}</button>`).join('');
+ $('#screenChips').innerHTML=SCREENS.map(([k,l])=>`<button class="chip" aria-pressed="${state.screen===k}" onclick="go('${k}')">${l}</button>`).join('');
+ const [t,lead,items]=NOTES[state.screen];
+ $('#notes').innerHTML=`<h2>${t}</h2><p style="margin-bottom:14px">${lead}</p><ul>${items.map(x=>`<li>${x}</li>`).join('')}</ul>`;
+}
+function manualFix(){state.focus={i:5,d:12};go('schedule');
+ requestAnimationFrame(()=>{const c=document.querySelector('.cell.glow');if(c)c.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})})}
+$('#screen').addEventListener('scroll',e=>$('#topblur').classList.toggle('on',e.target.scrollTop>8));
+function go(s){closeSheet();if(s!=='schedule')state.focus=null;if(s==='build'&&state.screen!=='build')state.step=1;state.screen=s;render()}
+function nextStep(){state.step++;render()} function prevStep(){state.step--;render()}
+function bump(k,v){state.need[k]=Math.max(0,state.need[k]+v);render()}
+function gap(v){state.maxGap=Math.min(15,Math.max(1,state.maxGap+v));render()}
+function tog(k){state[k]=!state[k];render()}
+function run(){
+ $('#prog').style.display='block';$('#runBtn').disabled=true;$('#runBtn').textContent='Oluşturuluyor…';
+ requestAnimationFrame(()=>$('#pbar').style.width='100%');
+ setTimeout(()=>$('#ptext').textContent='Kurallar kontrol ediliyor…',700);
+ setTimeout(()=>go('issues'),1500);
+}
+function relax(){state.maxGap++;state.solved=true;toast(`${ic('check',18)} Aralık çizelgesi hazır. 31 günün hepsi dolu.`);go('schedule')}
+function approve(b){const c=b.closest('.list');c.innerHTML=`<div class="alert ok">${ic('check',18)} Onaylandı. Çizelge güncellendi.</div>`;setTimeout(()=>c.remove(),1400)}
+function reject(b){const c=b.closest('.list');c.style.display='none';toast(`Talep reddedildi <button class="link" style="margin-left:auto;color:var(--accent);min-height:0" onclick="this.closest('.toast').classList.remove('on');document.querySelectorAll('.list').forEach(x=>x.style.display='')">Geri al</button>`,5000)}
+const locked={};
+function toast(h,ms=2400){const t=$('#toast');t.innerHTML=h;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),ms)}
+
+/* sheet'ler */
+function openSheet(h){$('#sheet').innerHTML='<div class="grab"></div>'+h;$('#sheet').classList.add('on');$('#scrim').classList.add('on')}
+function closeSheet(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on');document.querySelectorAll('.cell.sel').forEach(c=>c.classList.remove('sel'))}
+$('#scrim').onclick=closeSheet;
+function cellTap(i,d){
+ document.querySelectorAll('.cell.sel').forEach(c=>c.classList.remove('sel'));
+ document.querySelector(`.cell[data-i="${i}"][data-d="${d}"]`).classList.add('sel');
+ const cur=cells[i][d];
+ openSheet(`<div class="name">${staff[i].n}</div><div class="sub num">${d} Aralık · şu an ${LBL[cur]}</div>
+  <div class="opts" style="grid-template-columns:repeat(4,1fr)">${['N','M','I',''].map(t=>`<button class="opt" aria-pressed="${cur===t}" onclick="setCell(${i},${d},'${t}')">${LBL[t]}</button>`).join('')}</div>
+  <div id="vmsg"></div>`);
+}
+function setCell(i,d,t){
+ const prev=cells[i][d-1], cur=cells[i][d], m=$('#vmsg');
+ if(t==='N'&&staff[i].r==='Sadece mesai'){m.innerHTML=`<div class="alert soft">${ic('alert',18)}<span>${staff[i].n} nöbet tutmuyor olarak ayarlı. Yine de yazmak için ekip ayarından değiştir.</span></div>`;return}
+ if(t!==''&&t!=='I'&&(cur==='D'||prev==='N')){m.innerHTML=`<div class="alert bad">${ic('lock',18)}<span>${d-1} Aralık nöbetinden sonra 24 saat dinlenme zorunlu. Bu gün değiştirilemez.</span></div>`;return}
+ if((t==='N'||t==='M')&&cur==='I'){m.innerHTML=`<div class="alert bad">${ic('lock',18)}<span>${staff[i].n} bu tarihte izinli.</span></div>`;return}
+ if(t==='N'&&cells[i][d-2]==='N'){m.innerHTML=`<div class="alert soft">${ic('alert',18)}<span>Gün aşırı nöbet oluşur (tercih kuralı). Yine de kaydedildi ve kilitlendi.</span></div>`}
+ if(state.focus&&state.focus.i===i&&state.focus.d===d&&t==='M'){state.focus=null;state.solved=true}
+ const old={t:cur,next:cells[i][d+1],lk:locked[i+'-'+d]};
+ cells[i][d]=t; locked[i+'-'+d]=true; if(t==='N'&&d<31)cells[i][d+1]='D';
+ setTimeout(()=>{render();
+  toast(`${ic('lock',18)} ${staff[i].n.split(' ')[0]} · ${d} Ara: ${LBL[t]} (kilitli) <button class="link" style="margin-left:auto;color:var(--accent);min-height:0" id="undoBtn">Geri al</button>`,5000);
+  $('#undoBtn').onclick=()=>{cells[i][d]=old.t;if(d<31)cells[i][d+1]=old.next;delete locked[i+'-'+d];$('#toast').classList.remove('on');render()};
+ },m.innerHTML?900:0);
+ closeSheet();
+}
+function addSheet(){
+ openSheet(`<div class="name" style="font-size:20px;font-weight:650;margin-bottom:12px">Personel ekle</div>
+  <label class="sub">Ad soyad veya kısa ad</label><input class="field" placeholder="Örn. Selin K. veya S-104">
+  <label class="sub">Görev</label>
+  <div class="seg" style="margin-top:6px"><button aria-pressed="true" onclick="segSel(this)">Nöbet + mesai</button><button aria-pressed="false" onclick="segSel(this)">Sadece mesai</button></div>
+  <button class="btn primary" onclick="closeSheet();toast('${ic('check',18)} Selin K. eklendi')">Ekle</button>
+  <button class="btn ghost" style="margin-top:4px">Listeden toplu ekle</button>`);
+ setTimeout(()=>$('#sheet input')?.focus(),230);
+}
+function segSel(b){b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))}
+function shareSheet(){
+ openSheet(`<div class="name" style="font-size:20px;font-weight:650">Aralık çizelgesini paylaş</div>
+  <p class="muted" style="margin:4px 0 16px">Bağlantıyı açan herkes uygulama indirmeden görür. İstediğin zaman iptal edebilirsin.</p>
+  <div style="display:grid;place-items:center;padding:16px;background:var(--surface2);border-radius:14px;margin-bottom:16px;color:var(--text)">${ic('qr',120)}</div>
+  <button class="btn primary">${ic('share',18)} Bağlantıyı gönder</button>
+  <button class="btn secondary" style="margin-top:8px">WhatsApp için görsel · PDF</button>
+  <button class="btn ghost" style="margin-top:4px;color:var(--danger)">Bağlantıyı iptal et</button>`);
+}
+
+/* tema */
+function setTheme(d){document.documentElement.dataset.theme=d?'dark':'light';$('#themeBtn').textContent=d?'Açık tema':'Koyu tema'}
+let dark=matchMedia('(prefers-color-scheme: dark)').matches;setTheme(dark);
+$('#themeBtn').onclick=()=>{dark=!dark;setTheme(dark)};
+render();
+</script>
+</body>
+</html>

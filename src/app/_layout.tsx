@@ -5,7 +5,6 @@ import {
   BarChart3,
   CalendarDays,
   History,
-  LogOut,
   Moon,
   Settings as SettingsIcon,
   Sun,
@@ -253,11 +252,6 @@ function Shell() {
           <View style={{ flex: 1 }} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
             {themeBtn}
-            {app.repoKind === 'firebase' ? (
-              <IconBtn label="Çıkış yap" onPress={() => app.signOut()}>
-                <LogOut size={18} strokeWidth={1.5} color={t.text} />
-              </IconBtn>
-            ) : null}
           </View>
         </View>
         <View style={{ flex: 1 }}>
