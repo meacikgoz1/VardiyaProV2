@@ -752,7 +752,10 @@
       "revoked": "Link iptal edildi",
       "qrLabel": "Linkin QR kodu",
       "error": "İşlem yapılamadı: {{message}}",
-      "conflict": "Çizelge başka bir cihazda değişti; güncel hâli alındı. Tekrar dene."
+      "conflict": "Çizelge başka bir cihazda değişti; güncel hâli alındı. Tekrar dene.",
+      "noUnitTitle": "Birimini kur",
+      "noUnitText": "Hesabın henüz bir birime bağlı değil. Bu cihazdaki ekip ve çizelgelerle birim kurarsan paylaşabilirsin.",
+      "joinInstead": "Davet kodum var, katılmak istiyorum"
     },
     "cloud": {
       "section": "Hesap ve yedek",

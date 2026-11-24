@@ -758,7 +758,10 @@
       "revoked": "Link revoked",
       "qrLabel": "QR code for the link",
       "error": "Couldn't complete that: {{message}}",
-      "conflict": "The schedule changed on another device; the latest version was loaded. Try again."
+      "conflict": "The schedule changed on another device; the latest version was loaded. Try again.",
+      "noUnitTitle": "Set up your unit",
+      "noUnitText": "Your account isn't linked to a unit yet. Set one up with the team and schedules on this device to start sharing.",
+      "joinInstead": "I have an invite code, I want to join"
     },
     "cloud": {
       "section": "Account and backup",

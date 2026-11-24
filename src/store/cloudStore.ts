@@ -9,7 +9,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
-import { connect, setPublished, sync, type CloudLink, type SyncOutcome } from '../cloud/engine';
+import { connect, reconcileMidSync, setPublished, sync, type CloudLink, type SyncOutcome } from '../cloud/engine';
+import type { BackupFile } from '../data/repository';
 import { newUuid, supabaseRemote } from '../cloud/remote';
 import * as req from '../cloud/requests';
 import { EMPTY_INBOX, type Inbox } from '../cloud/requests';
@@ -86,10 +87,17 @@ async function loadLink(): Promise<CloudLink | null> {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const useCloud = create<CloudStore>((set, get) => {
-  const apply = async (out: SyncOutcome) => {
-    if (out.local) await repository.importBackup(out.local);
-    await saveLink(out.link);
-    set({ link: out.link, conflicts: out.conflicts, status: 'idle', lastError: null });
+  /**
+   * Sonucu yerele uygular. Eşitleme sürerken kullanıcı kaydettiyse yeni yerel değişiklik ezilmez
+   * (`reconcileMidSync`), bir tur daha eşitlenir.
+   */
+  const apply = async (out: SyncOutcome, snapshot: BackupFile, before: CloudLink | null) => {
+    const current = out.local ? await repository.exportBackup() : snapshot;
+    const r = reconcileMidSync(snapshot, current, out, before);
+    if (r.local) await repository.importBackup(r.local);
+    if (r.rerun) again = true;
+    await saveLink(r.link);
+    set({ link: r.link, conflicts: out.conflicts, status: 'idle', lastError: null });
   };
 
   const runSync = async (session: Session): Promise<SyncOutcome | null> => {
@@ -116,7 +124,7 @@ export const useCloud = create<CloudStore>((set, get) => {
         // Sunucu verisi yereli değiştirecekse önce yerel yedek alınır
         if (out.local) await AsyncStorage.setItem(K_PRE_BACKUP, JSON.stringify(local)).catch(() => {});
       } else out = await sync(remote, link, local, newUuid);
-      await apply(out);
+      await apply(out, local, link);
       const inbox = await req.loadInbox(db, out.link.unitId, out.link.role === 'manager').catch(() => get().inbox);
       set({ inbox, joinPending: false });
       return out;

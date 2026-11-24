@@ -23,7 +23,7 @@ import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const MIGRATIONS = ['001_initial_schema.sql', '002_b2b2c_rls_hardening.sql', '003_v3_core.sql'];
+const MIGRATIONS = ['001_initial_schema.sql', '002_b2b2c_rls_hardening.sql', '003_v3_core.sql', '004_v3_integrity.sql'];
 
 const BOOTSTRAP = `
 create role anon nologin noinherit;
@@ -197,7 +197,7 @@ beforeAll(async () => {
   await su(
     `insert into public.swap_requests (unit_id, schedule_id, requester_member_id, counterpart_member_id, requester_date)
      values ($1, $2, $3, $4, '2026-12-01')`,
-    [ids.unitB, ids.sB, ids.mStaffB, ids.mNameOnlyB],
+    [ids.unitB, ids.sB, ids.mNameOnlyB, ids.mStaffB],
   );
   await su(
     `insert into public.swap_requests (unit_id, schedule_id, requester_member_id, counterpart_member_id, requester_date)
@@ -520,7 +520,22 @@ describe('swap requests', () => {
     await expect(insertSwap(user(U.staffA), ids.mStaffA, ids.mStaffA2, '2027-01-05', null, ids.sA1Draft)).rejects.toThrow(
       /not available/,
     );
-    await expect(insertSwap(user(U.staffA), ids.mStaffA, ids.mA2, '2026-12-05', null)).rejects.toThrow(/foreign key/);
+    await expect(insertSwap(user(U.staffA), ids.mStaffA, ids.mA2, '2026-12-05', null)).rejects.toThrow(/foreign key|counterpart is not/);
+  });
+
+  it('rejects a counterpart without a linked account (004): nobody could ever answer it', async () => {
+    await expect(insertSwap(user(U.staffA), ids.mStaffA, ids.mNameOnlyA, '2026-12-05', null)).rejects.toThrow(/counterpart is not/);
+    await expect(insertSwap(user(U.staffA), ids.mStaffA, ids.mViewerA, '2026-12-05', null)).rejects.toThrow(/counterpart is not/);
+  });
+
+  it('leave rows must name a member of the same unit (004)', async () => {
+    await expect(
+      rows(
+        user(U.mgrA),
+        `insert into public.leave_requests (unit_id, member_id, request_date, request_type, status) values ($1, $2, '2026-12-03', 'annual_leave', 'approved')`,
+        [ids.unitA1, ids.mStaffB],
+      ),
+    ).rejects.toThrow(/foreign key/);
   });
 
   it('pending_counterpart: nobody but the counterpart can move it forward', async () => {
@@ -624,7 +639,7 @@ describe('swap requests', () => {
   });
 
   it('requester can cancel while pending_*; cannot re-open; manager rejects only from pending_manager', async () => {
-    const [a] = await insertSwap(user(U.staffA), ids.mStaffA, ids.mNameOnlyA, '2026-12-05', null);
+    const [a] = await insertSwap(user(U.staffA), ids.mStaffA, ids.mStaffA2, '2026-12-05', null);
     expect(await setStatus(user(U.staffA), a.id, 'cancelled')).toBe(1);
     expect(await setStatus(user(U.staffA), a.id, 'pending_counterpart')).toBe(0);
     expect(await status(a.id)).toBe('cancelled');

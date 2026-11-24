@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
-export const MIGRATIONS = ['001_initial_schema.sql', '002_b2b2c_rls_hardening.sql', '003_v3_core.sql'];
+export const MIGRATIONS = ['001_initial_schema.sql', '002_b2b2c_rls_hardening.sql', '003_v3_core.sql', '004_v3_integrity.sql'];
 
 const BOOTSTRAP = `
 create role anon nologin noinherit;

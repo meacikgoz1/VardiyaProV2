@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type MonthPlan, type Staff } from '../core/types';
 import type { BackupFile } from '../data/repository';
-import { connect, push, setPublished, sync, type CloudLink, type Membership, type Remote, type SyncOutcome } from './engine';
+import { connect, push, reconcileMidSync, setPublished, sync, type CloudLink, type Membership, type Remote, type SyncOutcome } from './engine';
 import type { LeaveRow, MemberRow, ScheduleRow } from './mapping';
 
 /** Bellek içi sahte sunucu: RLS yok, sürüm ve benzersizlik kuralları 003_v3_core.sql ile aynı. */
@@ -194,5 +194,34 @@ describe('cloud engine', () => {
     const out = await sync(r, link, local, r.id);
     expect(out.conflicts).toEqual([]);
     expect(out.local?.monthPlans[0].cells).toEqual({ [A]: { 7: { t: 'MESAI' } } });
+  });
+});
+
+describe('saves made while a sync is running', () => {
+  it('keeps the new local staff and months, takes only untouched server months', async () => {
+    const r = new FakeRemote();
+    const snapshot = backup([st(A, 'Ayşe')], [plan({ [A]: { 3: { t: 'NOBET' } } }), { ...plan({ [A]: { 1: { t: 'MESAI' } } }), id: '2027-01', year: 2027, month: 1 }]);
+    const { link } = (await connect(r, 'uid', snapshot, r.id, true)) as SyncOutcome;
+    // Başka cihaz iki ayı da değiştirdi
+    for (const row of r.schedules.values()) await r.updateSchedule(row.id, row.version, { cells: { [A]: { 9: { t: 'NOBET' } } } });
+    const out = await sync(r, link, snapshot, r.id);
+    // Eşitleme sürerken kullanıcı yeni personel ekledi ve Aralık'ı düzenledi
+    const current = { ...snapshot, staff: [...snapshot.staff, st(B, 'Can')], monthPlans: [plan({ [A]: { 4: { t: 'MESAI' } } }), snapshot.monthPlans[1]] };
+    const rec = reconcileMidSync(snapshot, current, out, link);
+    expect(rec.rerun).toBe(true);
+    expect(rec.local?.staff.map((s) => s.name)).toEqual(['Ayşe', 'Can']);
+    expect(rec.link.staffHash).toBe('');
+    expect(rec.local?.monthPlans.find((p) => p.id === '2026-12')?.cells).toEqual({ [A]: { 4: { t: 'MESAI' } } });
+    expect(rec.local?.monthPlans.find((p) => p.id === '2027-01')?.cells).toEqual({ [A]: { 9: { t: 'NOBET' } } });
+    expect(rec.link.schedules['2026-12'].version).toBe(link.schedules['2026-12'].version);
+    // Sonraki tur: Aralık sürüm çakışmasına düşer, bildirilir
+    const next = await push(r, rec.link, rec.local!, r.id);
+    expect(next.conflicts).toEqual(['2026-12']);
+  });
+
+  it('applies the server state as is when nothing changed locally', () => {
+    const b = backup([st(A, 'Ayşe')], []);
+    const out = { link: {} as CloudLink, local: backup([st(B, 'Can')], []), conflicts: [], pushed: 0, pulled: 1 };
+    expect(reconcileMidSync(b, b, out, null)).toEqual({ local: out.local, link: out.link, rerun: false });
   });
 });

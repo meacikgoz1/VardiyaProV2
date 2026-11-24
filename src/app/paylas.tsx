@@ -108,6 +108,17 @@ export default function ShareScreen() {
   let body: React.ReactNode;
   if (!configured) {
     body = <Alert tone="info">{tr('v3.share.notConfigured')}</Alert>;
+  } else if (status === 'noUnit') {
+    body = (
+      <>
+        <Title size={24}>{tr('v3.share.noUnitTitle')}</Title>
+        <Muted style={{ marginTop: -12, marginBottom: 20 }}>{tr('v3.share.noUnitText')}</Muted>
+        <Button title={tr('v3.cloud.createUnit')} onPress={() => void useCloud.getState().createUnit()} />
+        <View style={{ marginTop: 4 }}>
+          <LinkButton title={tr('v3.share.joinInstead')} onPress={() => router.push('/ayarlar')} />
+        </View>
+      </>
+    );
   } else if (status === 'signedOut' || (!link && status !== 'syncing')) {
     body = (
       <>

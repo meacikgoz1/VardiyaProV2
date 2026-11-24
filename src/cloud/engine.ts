@@ -243,7 +243,7 @@ export async function sync(remote: Remote, link: CloudLink, local: BackupFile, n
 export async function pull(remote: Remote, link: CloudLink, local: BackupFile): Promise<SyncOutcome> {
   const next: CloudLink = { ...link, schedules: { ...link.schedules }, members: { ...link.members } };
   const members = await remote.listMembers(link.unitId);
-  next.accounts = members.filter((m) => m.user_id && m.active).map((m) => m.id);
+  next.accounts = members.filter((m) => m.user_id && m.active && m.role !== 'viewer').map((m) => m.id);
   for (const m of members) if (!Object.values(next.members).includes(m.id)) next.members[m.id] = m.id;
   const reverse = invert(next.members);
   const leaves = isManager(link) ? await remote.listLeaves(link.unitId) : [];
@@ -282,4 +282,40 @@ export async function setPublished(remote: Remote, link: CloudLink, monthId: str
   const row = await remote.updateSchedule(s.id, s.version, { status: published ? 'published' : 'draft' });
   if (!row) return 'conflict';
   return { ...link, schedules: { ...link.schedules, [monthId]: { ...s, version: row.version, status: row.status } } };
+}
+
+const snapHash = (b: BackupFile) => hashOf([b.staff, b.settings, b.holidayEdits, b.monthPlans]);
+const monthHash = (p: MonthPlan | undefined) => (p ? hashOf(p) : '');
+
+/**
+ * Eşitleme sürerken kullanıcı yerelde kaydettiyse (`current` ≠ `snapshot`), sunucudan gelen durum
+ * bu yeni değişikliği ezmemeli. Kural:
+ * - Personel / ayarlar: yerel kazanır; özet sıfırlanır, bir sonraki turda gönderilir.
+ * - Aylar: yalnızca sunucuda değişip yerelde dokunulmamış aylar alınır. İkisinde de değişen ay
+ *   yerelde kalır, bağlantıdaki sürümü eşitleme öncesine döner: bir sonraki gönderim sürüm
+ *   çakışmasına düşer ve (sunucu kazanır kuralıyla) çakışma olarak bildirilir.
+ */
+export function reconcileMidSync(
+  snapshot: BackupFile,
+  current: BackupFile,
+  out: SyncOutcome,
+  before: CloudLink | null,
+): { local: BackupFile | null; link: CloudLink; rerun: boolean } {
+  if (!out.local || snapHash(current) === snapHash(snapshot)) return { local: out.local, link: out.link, rerun: false };
+  const link: CloudLink = { ...out.link, schedules: { ...out.link.schedules } };
+  if (hashOf(current.staff) !== hashOf(snapshot.staff)) link.staffHash = '';
+  if (hashOf(current.settings) !== hashOf(snapshot.settings)) link.settingsHash = '';
+  const snap = new Map(snapshot.monthPlans.map((p) => [p.id, p]));
+  const cur = new Map(current.monthPlans.map((p) => [p.id, p]));
+  const monthPlans = new Map(cur);
+  for (const p of out.local.monthPlans) {
+    const serverChanged = monthHash(p) !== monthHash(snap.get(p.id));
+    const userChanged = monthHash(cur.get(p.id)) !== monthHash(snap.get(p.id));
+    if (!serverChanged) continue;
+    if (!userChanged) monthPlans.set(p.id, p);
+    else if (before?.schedules[p.id]) link.schedules[p.id] = before.schedules[p.id];
+    else delete link.schedules[p.id];
+  }
+  const local: BackupFile = { ...current, monthPlans: [...monthPlans.values()].sort((a, b) => a.id.localeCompare(b.id)) };
+  return { local, link, rerun: true };
 }
