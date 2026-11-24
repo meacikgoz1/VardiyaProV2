@@ -1,95 +1,61 @@
-# VardiyaPro — Production & Store Deployment Kontrol Listesi
+# VardiyaPro v3 — Yayın Kontrol Listesi
 
-Bu kontrol listesi VardiyaPro'nun Web, iOS (App Store), Android (Google Play), Supabase ve Google Cloud Run (OR-Tools) ortamlarına güvenli ve sıfır hatalı çıkışı için hazırlanmıştır.
-
----
-
-## 1. Güvenlik ve Gizli Anahtar Kontrolü
-- [ ] Frontend `.env` dosyasında **yalnızca** `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_RC_IOS_KEY`, `EXPO_PUBLIC_RC_ANDROID_KEY` bulunuyor.
-- [ ] `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` ve `REVENUECAT_WEBHOOK_AUTH` frontend kodunda veya client bundle'da (`dist/`) **kesinlikle yok**.
-- [ ] Supabase `public` şemasındaki tüm 7 tabloda RLS aktif (`001_initial_schema.sql` + `002_b2b2c_rls_hardening.sql`).
-- [ ] Tüm RLS politikalarında `(select auth.uid())` kullanılıyor; birim onay yetkileri (`leave_requests`, `shift_exchanges`) yalnızca `is_unit_manager` ile sınırlandırılmış.
+Expo (EAS Build) + Supabase (EU) + RevenueCat. Capacitor kaldırıldı (Faz 5).
+Kod tarafı hazır; aşağıdaki **[Sen]** maddeleri hesap, anahtar veya mağaza kaydı gerektirir ve yalnızca hesap sahibi yapabilir.
 
 ---
 
-## 2. Supabase Veritabanı ve Edge Functions
-```bash
-# 1. Projeyi bağla ve migration'ları uygula
-npx supabase login
-npx supabase link --project-ref <PROJECT_REF>
-npx supabase db push
+## 1. Gizli anahtar kuralları
+- İstemcide (`.env`, `EXPO_PUBLIC_*`) yalnızca herkese açık değerler bulunur: Supabase URL ve anon anahtarı, site adresi, RevenueCat SDK anahtarları. Şablon: `.env.example`.
+- `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` ve RevenueCat webhook sırrı **asla** istemciye veya `EXPO_PUBLIC_*` değişkenine yazılmaz; yalnızca Supabase secrets'ta durur.
+- EAS'ta değişkenleri **EAS Environment Variables** ile tanımla (`preview` ve `production` ortamları). `.env` dosyası depoya girmez.
 
-# 2. Sunucu gizli anahtarlarını tanımla
-npx supabase secrets set GEMINI_API_KEY=<YOUR_GEMINI_API_KEY>
-npx supabase secrets set REVENUECAT_WEBHOOK_AUTH=<STRONG_RANDOM_BEARER_SECRET>
+## 2. Supabase (bulut, paylaşım, talepler) — [Sen]
+1. supabase.com'da **EU bölgesinde** proje aç.
+2. Migration'ları uygula:
+   ```powershell
+   npx supabase login
+   npx supabase link --project-ref <PROJECT_REF>
+   npx supabase db push
+   ```
+   (`001` → `004` sırasıyla uygulanır.)
+3. Auth → Providers → **Google** aç. Yönlendirme adresleri: `https://<site>/ayarlar` ve `vardiyapro://ayarlar`.
+4. `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_SITE_URL` değerlerini EAS ortamına ekle.
+5. Web paylaşım sayfası için siteyi yayınla (`npm run build` → `dist/`; EAS Hosting veya başka statik barındırma).
+- [ ] İki gerçek hesapla uçtan uca: yönetici birim kurar → davet kodu → personel katılır → onay → yayınla → link/QR → değişim talebi → onay.
 
-# 3. Edge Functions yayınla
-npx supabase functions deploy parse-shift-schedule
-npx supabase functions deploy revenuecat-webhook
-```
-- [ ] Supabase Auth → Providers → **Google OAuth** aktif ve redirect URL'ler (`https://<domain>/ayarlar`, `vardiyapro://ayarlar`) tanımlı.
-- [ ] `parse-shift-schedule` 401 (JWT yok), 402 (free kota aşımı), 413 (>5MB) ve 200 (geçerli JSON) test edildi.
-- [ ] `revenuecat-webhook` RevenueCat Dashboard → Integrations → Webhooks URL'ine bağlandı (`https://<PROJECT_REF>.supabase.co/functions/v1/revenuecat-webhook`) ve Authorization header'ı eşleştirildi.
+## 3. RevenueCat ve mağaza ürünleri — [Sen]
+Kod beklentisi (`src/features/billing/provider.ts`):
+- Entitlement: `small` (en fazla 15 kişi), `unit` (en fazla 40 kişi)
+- Ürünler (abonelik): `small_monthly`, `small_yearly`, `unit_monthly`, `unit_yearly`; hepsi **current (varsayılan) offering** içinde.
+- Fiyat önerisi (PLAN §3, test edilecek): Küçük ekip ~149 ₺/ay, Birim ~299 ₺/ay; yıllık %30 indirimli. Fiyatı mağaza yerelleştirir.
+- **Deneme süresi tanımlama:** ilk ay ücretsizliği uygulama içinde (ilk oluşturulan ay) sağlanır; mağazada ayrıca deneme açılırsa çift ücretsiz dönem olur.
 
----
+Adımlar:
+1. Google Play Console'da uygulamayı oluştur (`com.vardiyapro.app`), abonelik ürünlerini tanımla.
+2. RevenueCat projesi aç, Play uygulamasını bağla, entitlement ve offering'i yukarıdaki kimliklerle kur.
+3. `EXPO_PUBLIC_RC_ANDROID_KEY` (ve iOS için `EXPO_PUBLIC_RC_IOS_KEY`) değerini EAS ortamına ekle.
+   **Anahtar yoksa uygulama test modunda çalışır ve satın alma ücretsiz simüle edilir — production derlemesi anahtarsız yayınlanmamalı.**
+4. (İsteğe bağlı, kurumsal yetki için) RevenueCat webhook → Supabase Edge Function; sırrı `npx supabase secrets set` ile tanımla.
+- [ ] Play "lisans testi" hesabıyla: 2. ayın çizelgesinde paywall → satın alma → çizelge oluşur; "Satın alımları geri yükle"; iptal edilen abonelikte paywall geri gelir.
 
-## 3. Google Cloud Run — OR-Tools CP-SAT Servisi (Scale-to-Zero)
-```bash
-# Tek komutla Google Cloud Run'a deploy (istek gelmedikçe 0 instance = 0 TL maliyet)
-gcloud run deploy vardiyapro-ortools \
-  --source ./ortools-service \
-  --region europe-west1 \
-  --allow-unauthenticated \
-  --min-instances 0 \
-  --max-instances 5 \
-  --memory 1Gi \
-  --cpu 2 \
-  --timeout 60
-```
-- [ ] `GET https://<CLOUD_RUN_URL>/health` → `{"status":"ok","service":"vardiyapro-ortools"}` dönüyor.
-- [ ] `POST https://<CLOUD_RUN_URL>/solve` örnek nöbet yüküyle 24 saat dinlenme ve fazla mesai eşitliği doğrulandı.
+## 4. Derleme ve sürüm
+- Sürüm: `app.json` → `expo.version` (kullanıcıya görünen, ör. `1.0.0`), `android.versionCode` (her mağaza yüklemesinde +1), `ios.buildNumber`.
+- Test APK: `npx eas-cli build --platform android --profile preview` (aynı imza; önceki APK'nın üzerine kurulur, veri korunur).
+- Mağaza: `npx eas-cli build --platform android --profile production` (AAB) → `npx eas-cli submit --platform android`.
+- [ ] Production derlemesinde RevenueCat ve Supabase değişkenleri tanımlı (test modu uyarısı görünmüyor).
 
----
+## 5. Mağaza kaydı — [Sen]
+- Metinler: `docs/release/magaza-metinleri.md` (TR/EN).
+- Gizlilik politikası: `docs/release/gizlilik-politikasi.md` taslağı → şirket bilgileri doldurulup herkese açık bir adreste yayınlanmalı; adres Play Console'a girilir.
+- Play **Veri güvenliği** formu: ad (personel listesi), e-posta (Google girişi, isteğe bağlı), satın alma geçmişi (RevenueCat); reklam ve takip yok; veriler şifreli aktarılır; silme talebi desteklenir.
+- Ekran görüntüleri: Bugün, Çizelge, Oluştur (4 adım), Sorunlar, Paylaş (QR), Denge. Açık ve koyu tema.
 
-## 4. RevenueCat & Abonelik Ürünleri (App Store Connect & Google Play Console)
-- [ ] Ürün kimlikleri her iki mağazada tanımlandı:
-  - `pro_monthly` (7 gün ücretsiz deneme)
-  - `pro_yearly` (7 gün ücretsiz deneme)
-  - `pro_lifetime` (tek seferlik)
-  - `team_monthly` (7 gün ücretsiz deneme)
-- [ ] RevenueCat Entitlements oluşturuldu: `pro` ve `team`.
-- [ ] Sandbox test hesabıyla satın alma, 7 gün deneme bitiş tarihi gösterimi, "Satın Alımları Geri Yükle" ve webhook → `profiles.plan_tier` güncellemesi doğrulandı.
-
----
-
-## 5. Capacitor iOS & Android Build ve Mağaza Gönderimi
-```bash
-# 1. Web production bundle oluştur (dist/)
-npm run typecheck
-npm test
-npm run build
-
-# 2. Capacitor platformlarını ilk kez ekle (yoksa)
-npx cap add ios
-npx cap add android
-
-# 3. Web bundle + eklentileri native projelere senkronize et
-npx cap sync
-
-# 4. Native IDE'lerde aç ve imzala
-npx cap open ios      # Xcode -> Archive -> App Store Connect
-npx cap open android  # Android Studio -> Generate Signed AAB -> Google Play Console
-```
-- [ ] **iOS (`Info.plist`)**: Kamera, Fotoğraf Galerisi ve Bildirim izin açıklamaları eklendi (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`).
-- [ ] **Android (`AndroidManifest.xml`)**: `POST_NOTIFICATIONS` ve `SCHEDULE_EXACT_ALARM` izinleri kontrol edildi.
-- [ ] Vardiyaya duyarlı akıllı bildirim testi: Çalışma gününde alarm planlanıyor, `leave` / `off` günlerinde çalmıyor.
-
----
-
-## 6. Son Kalite Kapısı (Pre-Launch QA)
+## 6. Son kalite kapısı
 - [ ] `npm run typecheck` — 0 hata
-- [ ] `npm test` — tüm Vitest çekirdek + payroll + biyoritim + B2B2C + bildirim testleri yeşil
-- [ ] `npm run build` — `dist/` hatasız üretiliyor
-- [ ] Çevrimdışı (uçak modu) testi: Uygulama giriş duvarı olmadan açılıyor, Dexie'ye yazıyor, bağlantı gelince senkronize oluyor.
-- [ ] `TR` ve `EN` dil geçişi + `TRY` / `USD` / `EUR` para birimi geçişi doğrulandı.
-- [ ] Salt-okunur `/share/:token` linki gizli sekmede girişsiz açılıyor ve özel notları gizliyor.
+- [ ] `npm test` — tümü yeşil (çekirdek, RLS, bulut akışları, gizlilik, ücretlendirme, senaryolar)
+- [ ] `npm run build` — web paketi hatasız
+- [ ] Uçak modu: uygulama girişsiz açılır, çizelge oluşturulur ve düzenlenir; bağlantı gelince eşitlenir.
+- [ ] TR/EN dil geçişi, açık/koyu tema, azaltılmış hareket.
+- [ ] `/share/:token` gizli sekmede girişsiz açılır; iptal edilen link açılmaz.
+- [ ] Personel cihazında ücret/kazanç yalnızca kişinin kendisine görünür; paylaşılan çizelgede ücret yok.
