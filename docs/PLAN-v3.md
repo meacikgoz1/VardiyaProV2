@@ -113,6 +113,10 @@ Neon'a her faz sonunda tek tur gözden geçirme yaptırılır (Claude token'ı h
   - `private.*` izin kontrolleri başka bir kullanıcının üyeliğini sorgulamaya izin veriyor (`p_uid` parametresi); `auth.uid()`'yi içeride okuyacak şekilde daraltılacak (tüm politikaları etkiler, ayrı migration).
   - Eski `shifts` tablosu v3'te kullanılmıyor; kaldırılabilir.
   - Birden çok yönetici cihazında personel listesi son yazan kazanır (aylar sürümlü, personel değil).
+  - `approve_swap` sunucuda yasal kural (24 saat dinlenme, izin, nöbet tutabilir) doğrulamaz; şimdilik yalnızca yöneticinin istemcisi engeller.
+  - Personel cihazı izinleri göremez (RLS), bu yüzden Denge'deki hedef saatler personel cihazında izinsiz hesaplanır.
+  - Herkese açık link tam görünen adı ve izin günlerini gösterir; KVKK açısından ürün kararı gerekiyor (kısa kod / baş harf seçeneği).
+  - CLAUDE.md §3.1 hâlâ Dexie + `src/db/sync.ts` diyor; gerçek yapı AsyncStorage + `src/cloud/engine.ts`.
 - Capacitor sökümü Faz 3/5'e ertelendi (Expo karşılıkları gelince), çünkü bildirim/ödeme kodu hâlâ ona bağlı.
 - Hafta sonu ve tatil nöbet eşitlemesi (`equalizeWeekend` / `equalizeHoliday`) motorda mevcut ve korunuyor.
 
