@@ -119,13 +119,14 @@ export default function TodayScreen() {
   const hourRows = React.useMemo(() => visibleEarnings(hours, viewer), [hours, viewer]);
 
   const active = React.useMemo(() => staff.filter((s) => s.active), [staff]);
-  const today = React.useMemo(() => todayAssignments(cur, active, d), [cur, active, d]);
+  // Çizelgedeki herkes (sonradan pasife alınan da) bugün/yarın listesinde görünür
+  const today = React.useMemo(() => todayAssignments(cur, staff, d), [cur, staff, d]);
   const hasCur = !!cur?.cells;
   const hasNext = !!next?.cells;
   // Yarın nöbette olanlar (ayın son günüyse gelecek ayın 1'i)
   const tomorrow = React.useMemo(
-    () => (d < daysInMonth(y, m) ? todayAssignments(cur, active, d + 1) : todayAssignments(next, active, 1)).nobet,
-    [cur, next, active, d, y, m],
+    () => (d < daysInMonth(y, m) ? todayAssignments(cur, staff, d + 1) : todayAssignments(next, staff, 1)).nobet,
+    [cur, next, staff, d, y, m],
   );
   // Personel cihazı: kişinin sıradaki nöbeti
   const myNext = React.useMemo(
@@ -140,7 +141,7 @@ export default function TodayScreen() {
   React.useEffect(() => {
     let alive = true;
     void repository.listMonthPlans().then((list) => {
-      if (alive) setOthers(list.filter((p) => p.id !== curId && p.status !== 'empty').sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4));
+      if (alive) setOthers(list.filter((p) => p.id !== curId && (p.status === 'generated' || p.status === 'edited')).sort((a, b) => b.id.localeCompare(a.id)).slice(0, 4));
     });
     return () => {
       alive = false;

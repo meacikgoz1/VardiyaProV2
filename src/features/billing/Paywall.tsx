@@ -11,7 +11,7 @@ import { Alert, Button, ICON, LinkButton, List, Muted, Pill, Row, RowText, Segme
 import { fmtMonth } from '../../ui/format';
 import { useTheme } from '../../ui/theme';
 import { useBilling } from './billingStore';
-import { recommendedTier, type Period, type Tier } from './policy';
+import { recommendedTier, SEAT_LIMIT, type Period, type Tier } from './policy';
 
 export function PaywallHost() {
   const { t: tr, locale } = useI18n();
@@ -72,10 +72,15 @@ export function PaywallHost() {
         </T>
         <Muted style={{ marginBottom: 14 }}>{lead}</Muted>
         <Segmented
-          options={[
-            { value: 'small', label: tr('v3.paywall.small') },
-            { value: 'unit', label: tr('v3.paywall.unit') },
-          ]}
+          options={
+            // Ekibe yetmeyen paket seçilemez
+            activeStaff > SEAT_LIMIT.small
+              ? [{ value: 'unit', label: tr('v3.paywall.unit') }]
+              : [
+                  { value: 'small', label: tr('v3.paywall.small') },
+                  { value: 'unit', label: tr('v3.paywall.unit') },
+                ]
+          }
           value={tier}
           onChange={setTier}
         />

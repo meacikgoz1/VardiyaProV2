@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { access, claimFreeMonth, inferFreeMonth, INITIAL_BILLING, recommendedTier } from './policy';
+import { access, claimFreeMonth, inferFreeMonth, INITIAL_BILLING, parseProduct, recommendedTier, tierFromEntitlements } from './policy';
 
 const base = { moment: 'generate' as const, monthId: '2026-12', readOnly: false, activeStaff: 8 };
 
@@ -29,6 +29,14 @@ describe('ücretlendirme kuralları', () => {
     expect(access({ ...base, activeStaff: 16, state: { tier: 'small', freeMonthId: '2026-11' } })).toBe('needsBiggerPlan');
     expect(access({ ...base, moment: 'export', activeStaff: 16, state: { tier: 'small', freeMonthId: '2026-11' } })).toBe('allowed');
     expect(access({ ...base, activeStaff: 40, state: { tier: 'unit', freeMonthId: null } })).toBe('allowed');
+  });
+
+  it('mağaza ürün kimlikleri (Play base plan eki dahil) ve yetkiler', () => {
+    expect(parseProduct('small_yearly')).toEqual({ tier: 'small', period: 'yearly' });
+    expect(parseProduct('unit_monthly:p1m')).toEqual({ tier: 'unit', period: 'monthly' });
+    expect(parseProduct('pro_monthly')).toBeNull();
+    expect(tierFromEntitlements({ small: {}, unit: {} })).toBe('unit');
+    expect(tierFromEntitlements({})).toBe('free');
   });
 
   it('önerilen paket ve eski kullanıcının ilk ayı', () => {

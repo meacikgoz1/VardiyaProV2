@@ -9,7 +9,7 @@ import { exportExcel, exportPdf } from '../../export/actions';
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { usePlanContext, useStats } from '../../store/hooks';
-import { Alert, ICON, IconTile, LinkButton, List, Muted, Row, RowText, Sheet, T } from '../../ui/kit';
+import { Alert, DUR_CLOSE, ICON, IconTile, LinkButton, List, Muted, Row, RowText, Sheet, T } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
 import { useBilling } from '../billing/billingStore';
 
@@ -26,11 +26,17 @@ export function ExportSheet({ visible, onClose }: { visible: boolean; onClose: (
 
   const run = async (kind: 'pdf' | 'xlsx') => {
     if (!plan.cells || !stats || busy) return;
-    onClose();
-    if (!(await useBilling.getState().requestAccess('export', plan.id))) return;
+    const args = { cal: ctx.calendar, staff: ctx.staff, cells: plan.cells, stats, settings: ctx.settings };
+    const monthId = plan.id;
     setBusy(kind);
+    onClose();
+    // Kapanış animasyonu bitmeden ikinci bir Modal (paywall) açılmaz
+    await new Promise((r) => setTimeout(r, DUR_CLOSE + 60));
+    if (!(await useBilling.getState().requestAccess('export', monthId))) {
+      setBusy(null);
+      return;
+    }
     try {
-      const args = { cal: ctx.calendar, staff: ctx.staff, cells: plan.cells, stats, settings: ctx.settings };
       if (kind === 'pdf') await exportPdf(args);
       else await exportExcel(args);
       useApp.getState().showToast(tr('v3.export.done'));

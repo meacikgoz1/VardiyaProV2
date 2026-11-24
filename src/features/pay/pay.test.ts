@@ -93,6 +93,8 @@ describe('tahmini kazanç', () => {
   it('para girişi ayrıştırma', () => {
     expect(parseMoney('1.234,50')).toBe(1234.5);
     expect(parseMoney('85.5')).toBe(85.5);
+    expect(parseMoney('1.250')).toBe(1250);
+    expect(parseMoney('1.000.000')).toBe(1000000);
     expect(parseMoney('')).toBeNull();
     expect(parseMoney('abc')).toBeNull();
     expect(parseMoney('-5')).toBeNull();

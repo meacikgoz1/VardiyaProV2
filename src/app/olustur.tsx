@@ -149,7 +149,17 @@ export default function BuildScreen() {
   // Pazartesiden Pazara kısa gün adları (Intl kısaltmaları Türkçede belirsiz: Pzt/Paz → "Pz"/"Pa")
   const weekdayLabels = tr('v3.build.weekdaysShort').split(' ');
 
+  const starting = React.useRef(false);
   const run = async () => {
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      await runOnce();
+    } finally {
+      starting.current = false;
+    }
+  };
+  const runOnce = async () => {
     // Ödeme anı: ücretsiz ay dışındaki bir ayın çizelgesi (personel ve ilk ay hep ücretsiz)
     if (!(await useBilling.getState().requestAccess('generate', plan.id))) return;
     const r = await useApp.getState().generate();

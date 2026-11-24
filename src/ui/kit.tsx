@@ -3,7 +3,7 @@
  * Yalnızca transform/opacity animasyonu; azaltılmış hareket desteklenir; dokunma hedefleri ≥ 44px.
  */
 import { Minus, Plus } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -1042,8 +1042,8 @@ export function RouteTransition({ routeKey, tab, children }: { routeKey: string;
       v.setValue(1);
     };
   }, [routeKey, tab, reduced, v]);
-  const shift = v.interpolate({ inputRange: [0, 1], outputRange: [dir === 'right' ? 24 : 8, 0] });
-  return (
-    <Animated.View style={{ flex: 1, opacity: v, transform: dir === 'right' ? [{ translateX: shift }] : [{ translateY: shift }] }}>{children}</Animated.View>
-  );
+  // Dönüşüm yapısı sabit (yerel sürücüde eksen değişince eski kayma takılmasın)
+  const tx = useMemo(() => v.interpolate({ inputRange: [0, 1], outputRange: [dir === 'right' ? 24 : 0, 0] }), [v, dir]);
+  const ty = useMemo(() => v.interpolate({ inputRange: [0, 1], outputRange: [dir === 'below' ? 8 : 0, 0] }), [v, dir]);
+  return <Animated.View style={{ flex: 1, opacity: v, transform: [{ translateX: tx }, { translateY: ty }] }}>{children}</Animated.View>;
 }

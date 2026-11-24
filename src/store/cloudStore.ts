@@ -46,6 +46,8 @@ interface CloudStore {
   inbox: Inbox;
   /** Davet koduyla katılma isteği yönetici onayı bekliyor (noUnit durumunda) */
   joinPending: boolean;
+  /** Kayıtlı bulut bağlantısı okundu mu (okunana kadar personel/yönetici ayrımı bilinmez) */
+  linkLoaded: boolean;
   init: () => void;
   /** Bu cihazdaki ekiple yeni birim kurar (yönetici olur) */
   createUnit: () => Promise<void>;
@@ -188,6 +190,7 @@ export const useCloud = create<CloudStore>((set, get) => {
 
   return {
     configured: isSupabaseConfigured,
+    linkLoaded: !isSupabaseConfigured,
     status: isSupabaseConfigured ? 'signedOut' : 'off',
     email: null,
     link: null,
@@ -241,11 +244,14 @@ export const useCloud = create<CloudStore>((set, get) => {
       if (started || !isSupabaseConfigured) return;
       started = true;
       const db = getSupabaseClient();
-      if (!db) return;
+      if (!db) {
+        set({ linkLoaded: true });
+        return;
+      }
       // Bağlantı bilgisi okunmadan eşitleme başlamaz: aksi hâlde ilk bağlanma sanılıp sunucu
       // verisi çevrimdışı yapılmış yerel değişikliklerin üzerine yazılırdı.
       void loadLink().then((link) => {
-        set({ link });
+        set({ link, linkLoaded: true });
         db.auth.onAuthStateChange((event, session) => {
         if (!session) {
           set({ email: null, status: 'signedOut' });

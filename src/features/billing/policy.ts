@@ -64,3 +64,20 @@ export function inferFreeMonth(state: BillingState, generatedMonthIds: string[])
   if (state.freeMonthId != null || generatedMonthIds.length === 0) return state;
   return { ...state, freeMonthId: [...generatedMonthIds].sort()[0] };
 }
+
+// Mağaza ürün kimlikleri: small|unit _ monthly|yearly (RevenueCat / Play)
+const PRODUCT = /^(small|unit)_(monthly|yearly)$/;
+
+export function parseProduct(id: string): { tier: Exclude<Tier, 'free'>; period: Period } | null {
+  // Google Play (Billing 5+) kimliği "small_monthly:p1m" gibi base plan eki taşıyabilir
+  const m = PRODUCT.exec(id.split(':')[0]);
+  return m ? { tier: m[1] as Exclude<Tier, 'free'>, period: m[2] as Period } : null;
+}
+
+/** Aktif yetkilerden en yüksek paket. */
+export function tierFromEntitlements(active: Record<string, unknown>): Tier {
+  if (active.unit) return 'unit';
+  if (active.small) return 'small';
+  return 'free';
+}
+

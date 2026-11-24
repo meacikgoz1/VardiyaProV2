@@ -55,7 +55,9 @@ export const usePay = create<PayStore>((set, get) => ({
 export function parseMoney(text: string): number | null {
   const t = text.trim().replace(/\s/g, '');
   if (!t) return null;
-  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
+  // "1.250" ve "1.000.000" Türkçe binlik ayırıcıdır; "85.5" ondalık
+  const thousands = /^\d{1,3}(\.\d{3})+$/.test(t);
+  const normalized = t.includes(',') || thousands ? t.replace(/\./g, '').replace(',', '.') : t;
   const n = Number(normalized);
   return clean(n);
 }

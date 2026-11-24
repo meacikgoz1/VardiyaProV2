@@ -38,6 +38,9 @@ interface BillingStore {
 }
 
 let provider: Provider | null = null;
+let loading: Promise<void> | null = null;
+/** Ücretsiz ay yalnızca gerçekten çizelgesi olan aylardan çıkarılır (çözülemeyen deneme sayılmaz). */
+const HAS_SCHEDULE = new Set(['generated', 'edited']);
 const prov = () => (provider ??= createProvider());
 let pending: ((ok: boolean) => void) | null = null;
 
@@ -59,6 +62,25 @@ export const useBilling = create<BillingStore>((set, get) => {
     // Mağaza yalnızca ücretli yetkiyi bildirir; test modunda yerel durum korunur
     if (tier !== 'free' || get().mode === 'store') await setState({ ...get().state, tier });
   };
+  const verdictFor = (moment: Moment, monthId: string): Verdict => {
+    const link = useCloud.getState().link;
+    const readOnly = !!link && link.role !== 'manager';
+    const activeStaff = useApp.getState().staff.filter((s) => s.active).length;
+    return access({ moment, monthId, readOnly, activeStaff, state: get().state });
+  };
+  /** Satın alma / geri yüklemeden sonra: paket ekibe yetmiyorsa paywall "daha büyük paket" ile açık kalır. */
+  const settle = (): boolean => {
+    const req = get().paywall;
+    if (req && req.moment !== 'browse') {
+      const v = verdictFor(req.moment, req.monthId);
+      if (v !== 'allowed') {
+        set({ paywall: { ...req, verdict: v }, busy: false });
+        return false;
+      }
+    }
+    finish(true);
+    return true;
+  };
   const finish = (ok: boolean) => {
     pending?.(ok);
     pending = null;
@@ -74,8 +96,7 @@ export const useBilling = create<BillingStore>((set, get) => {
     busy: false,
     error: null,
 
-    load: async () => {
-      if (get().loaded) return;
+    load: () => (loading ??= (async () => {
       let s = INITIAL_BILLING;
       try {
         const raw = await AsyncStorage.getItem(BILLING_KEY);
@@ -83,23 +104,23 @@ export const useBilling = create<BillingStore>((set, get) => {
       } catch {
         s = INITIAL_BILLING;
       }
-      const months = (await repository.listMonthPlans().catch(() => [])).filter((p) => p.status !== 'empty').map((p) => p.id);
+      const months = (await repository.listMonthPlans().catch(() => [])).filter((p) => HAS_SCHEDULE.has(p.status)).map((p) => p.id);
       const next = inferFreeMonth(s, months);
-      set({ loaded: true, state: next });
+      set({ state: next });
       if (next !== s) await persist(next);
       try {
+        // Karar vermeden önce mağazadaki güncel yetki beklenir (süresi dolan / başka cihazda alınan abonelik)
         await applyTier(await prov().currentTier());
         set({ offers: await prov().offers() });
       } catch {
         // Mağazaya ulaşılamazsa son bilinen durum geçerlidir
       }
-    },
+      set({ loaded: true });
+    })()),
 
     requestAccess: async (moment, monthId) => {
       await get().load();
-      const readOnly = !!useCloud.getState().link && useCloud.getState().link?.role !== 'manager';
-      const activeStaff = useApp.getState().staff.filter((s) => s.active).length;
-      const verdict = access({ moment, monthId, readOnly, activeStaff, state: get().state });
+      const verdict = verdictFor(moment, monthId);
       if (verdict === 'allowed') return true;
       pending?.(false);
       if (!get().offers.length) set({ offers: await prov().offers().catch(() => []) });
@@ -124,8 +145,7 @@ export const useBilling = create<BillingStore>((set, get) => {
           return false;
         }
         await setState({ ...get().state, tier });
-        finish(true);
-        return true;
+        return settle();
       } catch (e) {
         // Kullanıcının iptali hata sayılmaz
         const cancelled = (e as { userCancelled?: boolean }).userCancelled;
@@ -140,8 +160,7 @@ export const useBilling = create<BillingStore>((set, get) => {
         const tier = await prov().restore();
         if (tier && tier !== 'free') {
           await setState({ ...get().state, tier });
-          finish(true);
-          return true;
+          return settle();
         }
       } catch (e) {
         set({ error: (e as Error).message });

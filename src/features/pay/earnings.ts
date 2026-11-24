@@ -110,7 +110,7 @@ export function monthHours(input: MonthHoursInput): PersonHours[] {
     staffId: p.staffId,
     name: p.name,
     plannedHours: r1(p.totalHours),
-    workedHours: r1(worked.get(p.staffId)?.totalHours ?? 0),
+    workedHours: done === 0 ? 0 : r1(worked.get(p.staffId)?.totalHours ?? 0),
     nobetHours: r1(p.nobetHours),
     targetHours: r1(p.target),
     overtimeHours: r1(p.overtime),

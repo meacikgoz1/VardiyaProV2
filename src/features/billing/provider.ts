@@ -9,7 +9,9 @@
  *   Ürünler: small_monthly, small_yearly, unit_monthly, unit_yearly (varsayılan offering)
  */
 import { Platform } from 'react-native';
-import type { Period, Tier } from './policy';
+import { parseProduct, tierFromEntitlements, type Period, type Tier } from './policy';
+
+export { parseProduct, tierFromEntitlements };
 
 export interface Offer {
   /** Ürün kimliği, ör. small_yearly */
@@ -26,20 +28,6 @@ export interface Provider {
   offers(): Promise<Offer[]>;
   purchase(offerId: string): Promise<Tier | null>;
   restore(): Promise<Tier | null>;
-}
-
-const PRODUCT = /^(small|unit)_(monthly|yearly)$/;
-
-export function parseProduct(id: string): Pick<Offer, 'tier' | 'period'> | null {
-  const m = PRODUCT.exec(id);
-  return m ? { tier: m[1] as Offer['tier'], period: m[2] as Period } : null;
-}
-
-/** Aktif yetkilerden en yüksek paket. */
-export function tierFromEntitlements(active: Record<string, unknown>): Tier {
-  if (active.unit) return 'unit';
-  if (active.small) return 'small';
-  return 'free';
 }
 
 /** Test modu: mağaza bağlı değilken akış uçtan uca denenebilsin; gerçek ödeme alınmaz. */

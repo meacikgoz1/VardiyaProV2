@@ -20,11 +20,14 @@ export function usePayRates() {
 /** Kazancı kimin göreceği: personel cihazında yalnızca bağlı üyenin kendi satırı. */
 export function useViewer(): Viewer {
   const link = useCloud((s) => s.link);
+  const linkLoaded = useCloud((s) => s.linkLoaded);
   return useMemo<Viewer>(() => {
+    // Bağlantı henüz okunmadıysa kimse gösterilmez (personel cihazında başkasının kazancı bir an bile görünmesin)
+    if (!linkLoaded) return { role: 'staff', staffId: null };
     if (!link || link.role === 'manager') return { role: 'manager' };
     if (!link.memberId) return { role: 'staff', staffId: null };
     return { role: 'staff', staffId: invert(link.members)[link.memberId] ?? link.memberId };
-  }, [link]);
+  }, [link, linkLoaded]);
 }
 
 /** Verilen ay planının kişi başı saatleri (önceki ay devri dahil). */
