@@ -103,6 +103,7 @@ interface AppStore {
 let controller: AbortController | null = null;
 let planUnsubs: (() => void)[] = [];
 let toastSeq = 0;
+let idSeq = 0;
 
 const now = new Date();
 
@@ -160,7 +161,15 @@ export const useApp = create<AppStore>((set, get) => {
       const u3 = repository.subscribeHolidayEdits((e) => set({ holidayEdits: e }));
       AsyncStorage.getItem(K_SWAPS)
         .then((raw) => {
-          if (raw) set({ swaps: JSON.parse(raw) as SwapRequest[] });
+          if (!raw) return;
+          const list: unknown = JSON.parse(raw);
+          if (!Array.isArray(list)) return;
+          const ok = (x: unknown): x is SwapRequest => {
+            const r = x as SwapRequest;
+            return !!r && typeof r.id === 'string' && /^\d{4}-\d{2}$/.test(r.monthId) && typeof r.aStaffId === 'string' &&
+              typeof r.bStaffId === 'string' && Number.isInteger(r.aDay) && Number.isInteger(r.bDay) && typeof r.createdAt === 'string';
+          };
+          set({ swaps: list.filter(ok) });
         })
         .catch(() => {});
       const { year, month } = get();
@@ -192,7 +201,8 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     savePlan: async (p) => {
-      set({ plan: p });
+      // Geri alma başka ay açıkken gelebilir: yalnızca o ay seçiliyse ekrandaki planı değiştir
+      if (get().year === p.year && get().month === p.month) set({ plan: p });
       await repository.saveMonthPlan(p);
     },
 
@@ -254,11 +264,8 @@ export const useApp = create<AppStore>((set, get) => {
       set({ generation: { running: true, fraction: 0.94, stage: 'check' } });
       if (result.ok) {
         // Bağımsız doğrulayıcı: kesin kural ihlali varsa çizelge başarılı sayılmaz.
-        // Not: doğrulama gerçek ihtiyaçla (demandPatch'siz değil) "Elle düzenle" taslağında eksik günü gösterir;
-        // bu yüzden yalnızca ihtiyaç dışı kesin ihlaller başarısızlık sayılır.
-        const v = validateSchedule(cal, active, result.cells, runSettings, prev, overrides).filter(
-          (x) => x.code !== 'DEMAND_MESAI' && x.code !== 'DEMAND_NOBET',
-        );
+        // `cal` geçici ihtiyaç yamasını (demandPatch) zaten içerir; tüm kesin ihlaller denetlenir
+        const v = validateSchedule(cal, active, result.cells, runSettings, prev, overrides);
         if (hasHardViolations(v)) {
           result = {
             ok: false,
@@ -316,7 +323,7 @@ export const useApp = create<AppStore>((set, get) => {
 
 export function newStaff(name: string, canNobet = true): Staff {
   return {
-    id: 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    id: globalThis.crypto?.randomUUID?.() ?? 'p_' + Date.now().toString(36) + (idSeq++).toString(36) + Math.random().toString(36).slice(2, 9),
     name: name.trim(),
     active: true,
     canNobet,

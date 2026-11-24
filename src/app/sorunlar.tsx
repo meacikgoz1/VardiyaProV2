@@ -5,9 +5,9 @@
  */
 import { useRouter } from 'expo-router';
 import { ChevronLeft, Lock } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import type { DayDemand, Diagnosis, RelaxOption } from '../core/types';
+import type { DayDemand, Diagnosis, MonthPlan, RelaxOption, Settings } from '../core/types';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { usePlanContext } from '../store/hooks';
@@ -33,6 +33,11 @@ import {
 } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { DIAGNOSIS_KEY, REASON_KEY, RELAX_KIND } from '../ui/violationText';
+
+/** Gevşetmenin dokunduğu plan alanları (iptalde geri yüklenir; çizelge hücreleri dahil). */
+function pickRelaxFields(p: MonthPlan): Partial<MonthPlan> {
+  return { allowGunAsiri: p.allowGunAsiri, allowLongGap: p.allowLongGap, demandOverrides: p.demandOverrides, cells: p.cells };
+}
 
 interface Action {
   key: string;
@@ -62,6 +67,12 @@ export default function IssuesScreen() {
   const generation = useApp((s) => s.generation);
   const ctx = usePlanContext();
   const [note, setNote] = useState<string | null>(null);
+  const beforeRef = useRef<{ settings: Settings; plan: MonthPlan } | null>(null);
+  /** Her gevşetme eyleminden önce çağrılır */
+  const snapshot = () => {
+    const s = useApp.getState();
+    beforeRef.current = { settings: s.settings, plan: s.plan };
+  };
 
   const list = useMemo(() => visibleDiagnoses(plan.diagnoses), [plan.diagnoses]);
   const shown = list.slice(0, 3);
@@ -71,7 +82,14 @@ export default function IssuesScreen() {
 
   const rerun = async (opts?: Parameters<ReturnType<typeof useApp.getState>['generate']>[0]) => {
     setNote(null);
+    // Gevşetme öncesi durum: kullanıcı durdurursa hiçbir değişiklik kalmaz
+    const before = beforeRef.current;
+    beforeRef.current = null;
     const r = await useApp.getState().generate(opts);
+    if (r === 'cancelled' && before) {
+      await useApp.getState().saveSettings(before.settings);
+      await useApp.getState().savePlan({ ...useApp.getState().plan, ...pickRelaxFields(before.plan) });
+    }
     if (r === 'ok') {
       if (opts?.demandPatch) {
         const day = Number(Object.keys(opts.demandPatch)[0]);
@@ -274,13 +292,28 @@ export default function IssuesScreen() {
                   {runAction.label}
                 </T>
                 <Muted style={{ marginTop: 4, marginBottom: 14 }}>{tr('v3.issues.rerunNote')}</Muted>
-                <Button title={tr('v3.issues.applyRerun')} onPress={() => void runAction.run()} />
+                <Button
+                  title={tr('v3.issues.applyRerun')}
+                  onPress={() => {
+                    snapshot();
+                    void runAction.run();
+                  }}
+                />
               </>
             ) : (
               <Muted style={{ marginBottom: 8 }}>{tr('v3.issues.noRelax')}</Muted>
             )}
             {others.map((a) => (
-              <Button key={a.key} title={a.label} variant="secondary" style={{ marginTop: 8 }} onPress={() => void a.run()} />
+              <Button
+                key={a.key}
+                title={a.label}
+                variant="secondary"
+                style={{ marginTop: 8 }}
+                onPress={() => {
+                  snapshot();
+                  void a.run();
+                }}
+              />
             ))}
             {manualDay && manualPatch && plan.diagnoses.every((x) => x.code !== 'NO_STAFF') ? (
               <Button

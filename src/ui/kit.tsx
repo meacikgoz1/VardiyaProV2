@@ -114,7 +114,7 @@ export function SectionLabel({ children, first }: { children: React.ReactNode; f
 
 export function Muted({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
   return (
-    <T size={13} muted style={[{ lineHeight: 19 }, style]}>
+    <T size={13} muted tabular style={[{ lineHeight: 19 }, style]}>
       {children}
     </T>
   );
@@ -159,6 +159,7 @@ export function Screen({
   const [blur] = useState(() => new Animated.Value(0));
   const shown = useRef(false);
   const blurRef = useRef<React.ComponentRef<typeof View>>(null);
+  const reduced = useReduceMotion();
 
   useEffect(() => {
     // Web: gerçek arka plan bulanıklığı + yumuşak maske (RN stil sistemi desteklemediği için DOM üzerinden)
@@ -176,6 +177,10 @@ export function Screen({
     const on = e.nativeEvent.contentOffset.y > 8;
     if (on === shown.current) return;
     shown.current = on;
+    if (reduced) {
+      blur.setValue(on ? 1 : 0);
+      return;
+    }
     Animated.timing(blur, { toValue: on ? 1 : 0, duration: 160, useNativeDriver: useNative }).start();
   };
 
@@ -578,7 +583,7 @@ export function Segmented<V extends string>({
             }}
             style={{
               flex: 1,
-              minHeight: 40,
+              minHeight: 44,
               borderRadius: 8,
               alignItems: 'center',
               justifyContent: 'center',

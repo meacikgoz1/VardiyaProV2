@@ -3,6 +3,7 @@
  * Çekirdek (src/core) mantığına dokunmaz; yalnızca onu UI için sarar.
  */
 import { daysInMonth, monthId } from '../core/dates';
+import { computeBlocks } from '../core/calendar';
 import { recomputeDerivedCells } from '../core/hours';
 import type {
   Cells,
@@ -118,6 +119,15 @@ export interface PlanContext {
   overrides: NobetOverrides;
 }
 
+/** NOBET_INTO_BLOCKED: ertesi gün izin ise yasal, yalnızca boş gün isteği ise tercih. */
+function isLegal(ctx: PlanContext, v: Violation): boolean {
+  if (!LEGAL_CODES.has(v.code)) return false;
+  if (v.code !== 'NOBET_INTO_BLOCKED' || !v.staffId || typeof v.day !== 'number') return true;
+  const st = ctx.staff.find((s) => s.id === v.staffId);
+  if (!st || v.day >= ctx.calendar.daysInMonth) return true;
+  return computeBlocks(st, ctx.calendar, ctx.prev).byDay[v.day + 1] !== 'ISTEK';
+}
+
 const vKey = (v: Violation) => `${v.code}|${v.staffId ?? ''}|${v.day ?? ''}`;
 
 export function previewCellEdit(ctx: PlanContext, cells: Cells, staffId: string, day: number, value: LockValue): EditPreview {
@@ -151,7 +161,7 @@ function diffViolations(ctx: PlanContext, before: Cells, after: Cells): EditPrev
   const fresh = validateSchedule(ctx.calendar, ctx.staff, after, ctx.settings, ctx.prev, ctx.overrides).filter(
     (v) => !old.has(vKey(v)) && (LEGAL_CODES.has(v.code) || PREFERENCE_CODES.has(v.code)),
   );
-  const legal = fresh.filter((v) => LEGAL_CODES.has(v.code));
+  const legal = fresh.filter((v) => isLegal(ctx, v));
   if (legal.length) return { level: 'legal', violations: legal, cells: after };
   if (fresh.length) return { level: 'preference', violations: fresh, cells: after };
   return { level: 'ok', violations: [], cells: after };

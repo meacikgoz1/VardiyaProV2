@@ -110,3 +110,18 @@ describe('locks and shortfall', () => {
     expect(s.nobet).toBe(calendar.days[0].demand.nobet);
   });
 });
+
+describe('duty into a blocked next day', () => {
+  it('is a preference when the next day is only a day-off request, legal when it is leave', () => {
+    const withReq: Staff[] = [mk('a'), mk('b', true, { requestsEnabled: true, requests: [{ start: '2026-12-15', end: '2026-12-15' }] }), staff[2]];
+    const c2: PlanContext = { ...ctx, staff: withReq };
+    const cells = recomputeDerivedCells(calendar, withReq, { a: {}, b: {}, c: {} }, prev);
+    const p = previewCellEdit(c2, cells, 'b', 14, 'NOBET');
+    expect(p.violations.map((v) => v.code)).toContain('NOBET_INTO_BLOCKED');
+    expect(p.level).toBe('preference');
+    const withLeave: Staff[] = [mk('a'), mk('b', true, { leaves: [{ start: '2026-12-15', end: '2026-12-16' }] }), staff[2]];
+    const c3: PlanContext = { ...ctx, staff: withLeave };
+    const cells3 = recomputeDerivedCells(calendar, withLeave, { a: {}, b: {}, c: {} }, prev);
+    expect(previewCellEdit(c3, cells3, 'b', 14, 'NOBET').level).toBe('legal');
+  });
+});

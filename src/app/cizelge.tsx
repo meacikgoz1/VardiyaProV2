@@ -106,6 +106,7 @@ const Cell = memo(function Cell({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
+      hitSlop={3}
       style={({ pressed }) => ({
         width: 38,
         height: 38,
@@ -147,7 +148,8 @@ export default function ScheduleScreen() {
   const hScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const [sel, setSel] = useState<{ staffId: string; day: number } | null>(null);
-  const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string; confirm?: LockValue } | null>(null);
+  const reduced = useReduceMotion();
 
   // Odak: "Elle düzenle" ile gelinen gün; kişi verilmemişse o güne yazılabilecek ilk kişi seçilir
   const short = useMemo(() => (focus && cells ? dayShortfall(ctx, cells, focus.day) : null), [focus, cells, ctx]);
@@ -160,9 +162,9 @@ export default function ScheduleScreen() {
   useEffect(() => {
     if (!focus) return;
     const x = Math.max(0, (focus.day - 1) * COL - (width - NAME_W - TOT_W - 40) / 2);
-    const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: true }), 120);
+    const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: !reduced }), 120);
     return () => clearTimeout(id);
-  }, [focus, width]);
+  }, [focus, width, reduced]);
 
   // Eksik kapandıysa odağı bırak
   useEffect(() => {
@@ -196,28 +198,23 @@ export default function ScheduleScreen() {
     setMsg(null);
   };
 
-  const choose = async (v: LockValue) => {
+  const choose = async (v: LockValue, confirmed = false) => {
     if (!sel || !previews || !selStaff) return;
     const p = previews[v];
     if (p.level === 'legal') {
       setMsg({ tone: 'bad', text: violationText(p) });
       return;
     }
+    // Tercih ihlali: sarı uyarı, kullanıcı onaylarsa kaydedilir ve kilitlenir
+    if (p.level === 'preference' && !confirmed) {
+      setMsg({ tone: 'soft', text: violationText(p), confirm: v });
+      return;
+    }
     const date = fmtDayShort(year, month, sel.day, locale);
     const first = selStaff.name.split(/\s+/)[0];
     const prev = await commitCells(p.cells);
-    const toast = () =>
-      useApp.getState().showToast(tr('v3.schedule.edited', { name: first, date, type: tr(`v3.cell.${v}`) }), () => useApp.getState().savePlan(prev));
-    if (p.level === 'preference') {
-      setMsg({ tone: 'soft', text: `${violationText(p)} ${tr('v3.schedule.savedLocked')}` });
-      setTimeout(() => {
-        closeSheet();
-        toast();
-      }, 900);
-      return;
-    }
     closeSheet();
-    toast();
+    useApp.getState().showToast(tr('v3.schedule.edited', { name: first, date, type: tr(`v3.cell.${v}`) }), () => useApp.getState().savePlan(prev));
   };
 
   const unlock = async () => {
@@ -427,6 +424,14 @@ export default function ScheduleScreen() {
               >
                 {msg.text}
               </Alert>
+            ) : null}
+            {msg?.confirm ? (
+              <Button
+                title={tr('v3.schedule.saveAnyway')}
+                variant="secondary"
+                style={{ marginTop: 8 }}
+                onPress={() => msg.confirm && void choose(msg.confirm, true)}
+              />
             ) : null}
             {selCell?.locked ? (
               <View style={{ marginTop: 8 }}>

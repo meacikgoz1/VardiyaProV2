@@ -16,6 +16,7 @@ import {
   LinkButton,
   List,
   Muted,
+  Pill,
   Row,
   RowText,
   Screen,
@@ -208,6 +209,9 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
   const [role, setRole] = useState<Role>(staff.canNobet ? 'both' : 'mesai');
   const [isActive, setIsActive] = useState(staff.active);
   const [leaves, setLeaves] = useState<DateRange[]>(staff.leaves);
+  // Boş gün istekleri tercihtir (gevşetilebilir); yıllık izin yasaldır
+  const [requests, setRequests] = useState<DateRange[]>(staff.requestsEnabled ? staff.requests : []);
+  const [kind, setKind] = useState<'leave' | 'request'>('leave');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [error, setError] = useState(false);
@@ -220,7 +224,9 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
       return;
     }
     setError(false);
-    setLeaves((l) => [...l, { start: from.trim(), end: to.trim() }].sort((x, y) => x.start.localeCompare(y.start)));
+    const add = (l: DateRange[]) => [...l, { start: from.trim(), end: to.trim() }].sort((x, y) => x.start.localeCompare(y.start));
+    if (kind === 'leave') setLeaves(add);
+    else setRequests(add);
     setFrom('');
     setTo('');
   };
@@ -228,7 +234,7 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
   const save = async () => {
     const n = name.trim();
     if (!n) return;
-    await useApp.getState().saveStaff({ ...staff, name: n, canNobet: role === 'both', active: isActive, leaves });
+    await useApp.getState().saveStaff({ ...staff, name: n, canNobet: role === 'both', active: isActive, leaves, requests, requestsEnabled: requests.length > 0 });
     onDone();
   };
   const remove = async () => {
@@ -262,15 +268,16 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
       </List>
 
       <SectionLabel first>{tr('v3.team.leaves')}</SectionLabel>
-      {leaves.length > 0 ? (
+      {leaves.length + requests.length > 0 ? (
         <List style={{ marginBottom: 12 }}>
-          {leaves.map((l, i) => (
-            <Row key={`${l.start}-${l.end}-${i}`}>
-              <RowText title={`${fmt(l.start)} – ${fmt(l.end)}`} titleSize={15} />
+          {[...leaves.map((r, i) => ({ r, i, k: 'leave' as const })), ...requests.map((r, i) => ({ r, i, k: 'request' as const }))].map(({ r, i, k }) => (
+            <Row key={`${k}-${r.start}-${r.end}-${i}`}>
+              <RowText title={`${fmt(r.start)} – ${fmt(r.end)}`} titleSize={15} />
+              <Pill tone={k === 'leave' ? 'neutral' : 'mesai'}>{tr(k === 'leave' ? 'v3.common.leave' : 'v3.common.preference')}</Pill>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={tr('v3.team.removeLeave')}
-                onPress={() => setLeaves((arr) => arr.filter((_, j) => j !== i))}
+                onPress={() => (k === 'leave' ? setLeaves : setRequests)((arr) => arr.filter((_, j) => j !== i))}
                 style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
                 <X size={18} strokeWidth={ICON} color={th.textMuted} />
@@ -281,8 +288,16 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
       ) : (
         <Muted style={{ marginBottom: 12 }}>{tr('v3.team.noLeaves')}</Muted>
       )}
-      <TextField label={tr('v3.team.leaveFrom')} placeholder="2026-12-14" value={from} onChangeText={setFrom} />
-      <TextField label={tr('v3.team.leaveTo')} placeholder="2026-12-18" value={to} onChangeText={setTo} />
+      <Segmented
+        options={[
+          { value: 'leave', label: tr('v3.team.kindLeave') },
+          { value: 'request', label: tr('v3.team.kindRequest') },
+        ]}
+        value={kind}
+        onChange={setKind}
+      />
+      <TextField label={tr('v3.team.leaveFrom')} placeholder={tr('v3.team.datePlaceholder')} value={from} onChangeText={setFrom} />
+      <TextField label={tr('v3.team.leaveTo')} placeholder={tr('v3.team.datePlaceholder')} value={to} onChangeText={setTo} />
       {error ? (
         <View style={{ marginBottom: 12 }}>
           <Alert tone="bad">{tr('v3.team.leaveError')}</Alert>

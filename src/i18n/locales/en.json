@@ -490,7 +490,10 @@
       "addLeave": "Add leave",
       "deleted": "{{name}} deleted",
       "addedMany_one": "{{count}} person added",
-      "addedMany_other": "{{count}} people added"
+      "addedMany_other": "{{count}} people added",
+      "kindLeave": "Annual leave",
+      "kindRequest": "Day-off request",
+      "datePlaceholder": "YYYY-MM-DD"
     },
     "requests": {
       "noneTitle": "Nothing pending",
@@ -590,7 +593,6 @@
       "editHint": "Tap a cell to change it by hand. Rules are checked instantly.",
       "cellNow": "{{date}} · currently {{type}}",
       "edited": "{{name}} · {{date}}: {{type}} (locked)",
-      "savedLocked": "Saved anyway and locked.",
       "unlock": "Remove lock",
       "unlocked": "Lock removed",
       "level": {
@@ -599,7 +601,8 @@
         "legal": "Legally blocked"
       },
       "focusNoOne_one": "{{count}} {{type}} missing. Nobody can be assigned that day; lower the need or add someone to the team.",
-      "focusNoOne_other": "{{count}} people missing. Nobody can be assigned that day; lower the need or add someone to the team."
+      "focusNoOne_other": "{{count}} people missing. Nobody can be assigned that day; lower the need or add someone to the team.",
+      "saveAnyway": "Save anyway and lock"
     },
     "violation": {
       "REST_AFTER_NOBET": "{{name}}: {{date}} is the rest day after duty. 24-hour rest is required; this day can't be changed.",
