@@ -468,7 +468,6 @@
       "invite": "Invite your team",
       "shareTitle": "QR or link",
       "shareSub": "They see the schedule without installing the app",
-      "shareSoon": "Sharing link is coming soon",
       "addTitle": "Add staff",
       "nameLabel": "Full name or short name",
       "namePlaceholder": "e.g. Selin K. or S-104",
@@ -518,7 +517,7 @@
       "language": "Language",
       "unit": "Unit",
       "unitLabel": "Unit name",
-      "footer": "Your data stays on this device. Cloud sync comes later."
+      "footer": "Data is saved on this device first; everything works offline."
     },
     "build": {
       "stepOf": "Step {{step}} / 3",
@@ -582,7 +581,6 @@
     "schedule": {
       "balance": "Balance",
       "share": "Share",
-      "shareSoon": "Share links are coming in the next release.",
       "emptyTitle": "No schedule",
       "emptyText": "No schedule has been created for {{month}} yet.",
       "create": "Create {{month}} schedule",
@@ -687,6 +685,61 @@
       },
       "more_one": "{{count}} more issue; rechecked after fixing the first.",
       "more_other": "{{count}} more issues; they're rechecked after fixing the first."
+    },
+    "share": {
+      "title": "Share",
+      "notConfigured": "Sharing needs a cloud connection. Cloud isn't set up in this build; the schedule stays on this device.",
+      "signInTitle": "Sign in to share",
+      "signInText": "Signing in backs up your schedule to your account so you can share it with your team by link or QR. The app works fully without signing in.",
+      "signIn": "Sign in with Google",
+      "syncing": "Syncing…",
+      "notManager": "In this unit only the manager can publish and create links.",
+      "statusDraft": "Draft · the team can't see it yet",
+      "statusPublished": "Published · the team can see it",
+      "noSchedule": "There's no schedule for this month yet.",
+      "publish": "Publish the {{month}} schedule",
+      "unpublish": "Unpublish",
+      "published": "{{month}} published",
+      "unpublished": "{{month}} moved back to draft",
+      "links": "Read-only links",
+      "linksHint": "Anyone with the link can see the schedule without signing in: names and shifts only. You can revoke a link at any time.",
+      "needPublish": "Publish the schedule before creating a link.",
+      "noLinks": "No links yet.",
+      "create": "Create a new link",
+      "share": "Share",
+      "copied": "Link copied",
+      "revoke": "Revoke",
+      "revokeSure": "Yes, revoke",
+      "revokeConfirm": "A revoked link can't be reopened; people who have it will no longer see the schedule.",
+      "revoked": "Link revoked",
+      "qrLabel": "QR code for the link",
+      "error": "Couldn't complete that: {{message}}",
+      "conflict": "The schedule changed on another device; the latest version was loaded. Try again."
+    },
+    "cloud": {
+      "section": "Account and backup",
+      "off": "Cloud isn't set up in this build. Data stays on this device.",
+      "signedOut": "Everything works without signing in. Sign in to back up your data to your account and share with your team.",
+      "signIn": "Sign in with Google",
+      "signedIn": "Signed in as {{email}}",
+      "role_manager": "Manager",
+      "role_staff": "Staff",
+      "role_viewer": "Viewer",
+      "syncedAt": "Last synced: {{time}}",
+      "never": "Not synced yet",
+      "syncNow": "Sync now",
+      "syncing": "Syncing…",
+      "signOut": "Sign out",
+      "signOutNote": "Your data stays on this device after signing out.",
+      "error": "Sync failed: {{message}}",
+      "conflict_one": "{{count}} month changed on another device; the latest version was loaded.",
+      "conflict_other": "{{count}} months changed on another device; the latest versions were loaded."
+    },
+    "shared": {
+      "readOnly": "Read-only",
+      "invalidTitle": "This link can't be opened",
+      "invalidText": "The link may have been revoked or expired, or the schedule was unpublished. Ask your unit manager for the current link.",
+      "footer": "This page shows the latest schedule shared by the manager; reopen it to see changes."
     }
   }
 }

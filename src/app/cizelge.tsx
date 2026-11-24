@@ -277,7 +277,7 @@ export default function ScheduleScreen() {
             <IconButton label={tr('v3.schedule.balance')} onPress={() => router.push('/denge')}>
               <BarChart3 size={20} strokeWidth={ICON} color={t.text} />
             </IconButton>
-            <IconButton label={tr('v3.schedule.share')} onPress={() => useApp.getState().showToast(tr('v3.schedule.shareSoon'))}>
+            <IconButton label={tr('v3.schedule.share')} onPress={() => router.push('/paylas')}>
               <Share2 size={20} strokeWidth={ICON} color={t.text} />
             </IconButton>
           </>

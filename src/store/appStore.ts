@@ -1,8 +1,7 @@
 /**
  * v3 durum katmanı (Zustand). Eski 1500 satırlık AppContext'in yerini alır.
- * Veri kaynağı bu fazda yerel depo (`src/data` → AsyncStorage); Supabase senkronu Faz 4'te bağlanacak.
- * TODO(Faz 4): src/db/sync.ts'i 003_v3_core.sql şemasına (orgs/units/schedules/swap_requests) göre yeniden yaz
- * ve bu store'un kaydetme eylemlerinden sonra arka planda tetikle.
+ * Veri kaynağı yerel depo (`src/data` → AsyncStorage). Giriş yapılmışsa her kaydetmeden sonra
+ * bulut eşitlemesi arka planda tetiklenir (`cloudStore.requestCloudSync`, motor: `src/cloud/engine.ts`).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -23,6 +22,7 @@ import {
 } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { repository } from '../data';
+import { requestCloudSync, useCloud } from './cloudStore';
 import { buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 
 /** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
@@ -143,6 +143,7 @@ export const useApp = create<AppStore>((set, get) => {
     swaps: [],
 
     init: () => {
+      useCloud.getState().init();
       let gotStaff = false;
       let gotSettings = false;
       const markReady = () => {
@@ -191,19 +192,23 @@ export const useApp = create<AppStore>((set, get) => {
 
     saveStaff: async (s) => {
       await repository.saveStaff(s);
+      requestCloudSync();
     },
     deleteStaff: async (id) => {
       await repository.deleteStaff(id);
+      requestCloudSync();
     },
     saveSettings: async (s) => {
       set({ settings: s });
       await repository.saveSettings(s);
+      requestCloudSync();
     },
 
     savePlan: async (p) => {
       // Geri alma başka ay açıkken gelebilir: yalnızca o ay seçiliyse ekrandaki planı değiştir
       if (get().year === p.year && get().month === p.month) set({ plan: p });
       await repository.saveMonthPlan(p);
+      requestCloudSync();
     },
 
     setDemandOverride: async (day, d) => {

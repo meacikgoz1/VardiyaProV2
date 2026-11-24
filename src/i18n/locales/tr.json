@@ -465,7 +465,6 @@
       "invite": "Ekibi davet et",
       "shareTitle": "QR veya bağlantı",
       "shareSub": "Uygulama indirmeden çizelgeyi görürler",
-      "shareSoon": "Paylaşım bağlantısı yakında gelecek",
       "addTitle": "Personel ekle",
       "nameLabel": "Ad soyad veya kısa ad",
       "namePlaceholder": "Örn. Selin K. veya S-104",
@@ -514,7 +513,7 @@
       "language": "Dil",
       "unit": "Birim",
       "unitLabel": "Birim adı",
-      "footer": "Verilerin bu cihazda durur. Bulut senkronu daha sonra gelecek."
+      "footer": "Veriler önce bu cihaza kaydedilir; internet olmadan da çalışır."
     },
     "build": {
       "stepOf": "Adım {{step}} / 3",
@@ -577,7 +576,6 @@
     "schedule": {
       "balance": "Denge",
       "share": "Paylaş",
-      "shareSoon": "Paylaşım bağlantısı bir sonraki sürümde geliyor.",
       "emptyTitle": "Çizelge yok",
       "emptyText": "{{month}} için henüz çizelge oluşturulmadı.",
       "create": "{{month}} çizelgesini oluştur",
@@ -681,6 +679,61 @@
         "CANCELLED": "Oluşturma durduruldu.",
         "INTERNAL": "Beklenmeyen bir hata oluştu. Yeniden dene."
       }
+    },
+    "share": {
+      "title": "Paylaş",
+      "notConfigured": "Paylaşım için bulut bağlantısı gerekir. Bu kurulumda bulut ayarlı değil; çizelge yalnızca bu cihazda.",
+      "signInTitle": "Paylaşmak için giriş yap",
+      "signInText": "Giriş yapınca çizelgen hesabına yedeklenir; ekibinle link veya QR ile paylaşabilirsin. Giriş yapmadan da uygulama tam çalışır.",
+      "signIn": "Google ile giriş yap",
+      "syncing": "Eşitleniyor…",
+      "notManager": "Bu birimde yayınlama ve link oluşturma yalnızca yöneticiye açık.",
+      "statusDraft": "Taslak · ekip henüz görmüyor",
+      "statusPublished": "Yayında · ekip görüyor",
+      "noSchedule": "Bu ay için henüz çizelge yok.",
+      "publish": "{{month}} çizelgesini yayınla",
+      "unpublish": "Yayından kaldır",
+      "published": "{{month}} yayınlandı",
+      "unpublished": "{{month}} taslağa alındı",
+      "links": "Salt-okunur linkler",
+      "linksHint": "Linki bilen herkes çizelgeyi giriş yapmadan görür: yalnızca isimler ve görevler. Linki istediğin an iptal edebilirsin.",
+      "needPublish": "Link oluşturmak için önce çizelgeyi yayınla.",
+      "noLinks": "Henüz link yok.",
+      "create": "Yeni link oluştur",
+      "share": "Paylaş",
+      "copied": "Link kopyalandı",
+      "revoke": "İptal et",
+      "revokeSure": "Evet, iptal et",
+      "revokeConfirm": "İptal edilen link tekrar açılamaz; linke sahip olanlar çizelgeyi artık göremez.",
+      "revoked": "Link iptal edildi",
+      "qrLabel": "Linkin QR kodu",
+      "error": "İşlem yapılamadı: {{message}}",
+      "conflict": "Çizelge başka bir cihazda değişti; güncel hâli alındı. Tekrar dene."
+    },
+    "cloud": {
+      "section": "Hesap ve yedek",
+      "off": "Bulut bu kurulumda ayarlı değil. Veriler yalnızca bu cihazda.",
+      "signedOut": "Giriş yapmadan da her şey çalışır. Giriş yaparsan veriler hesabına yedeklenir ve ekibinle paylaşabilirsin.",
+      "signIn": "Google ile giriş yap",
+      "signedIn": "{{email}} ile giriş yapıldı",
+      "role_manager": "Yönetici",
+      "role_staff": "Personel",
+      "role_viewer": "İzleyici",
+      "syncedAt": "Son eşitleme: {{time}}",
+      "never": "Henüz eşitlenmedi",
+      "syncNow": "Şimdi eşitle",
+      "syncing": "Eşitleniyor…",
+      "signOut": "Çıkış yap",
+      "signOutNote": "Çıkış yapınca veriler bu cihazda kalır.",
+      "error": "Eşitleme başarısız: {{message}}",
+      "conflict_one": "{{count}} ay başka bir cihazda değişmişti; güncel hâli alındı.",
+      "conflict_other": "{{count}} ay başka bir cihazda değişmişti; güncel hâlleri alındı."
+    },
+    "shared": {
+      "readOnly": "Salt okunur",
+      "invalidTitle": "Bu link açılamıyor",
+      "invalidText": "Link iptal edilmiş, süresi dolmuş ya da çizelge yayından kaldırılmış olabilir. Güncel linki birim yöneticinden iste.",
+      "footer": "Bu sayfa yöneticinin paylaştığı güncel çizelgeyi gösterir; değişiklikler yeniden açınca görünür."
     }
   }
 }

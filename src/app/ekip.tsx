@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { ChevronRight, QrCode, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
@@ -47,6 +48,7 @@ function parseIso(s: string): { y: number; m: number; d: number } | null {
 
 export default function TeamScreen() {
   const { t: tr } = useI18n();
+  const router = useRouter();
   const th = useTheme();
   const staff = useApp((s) => s.staff);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -88,7 +90,7 @@ export default function TeamScreen() {
 
       <SectionLabel>{tr('v3.team.invite')}</SectionLabel>
       <List>
-        <Row onPress={() => useApp.getState().showToast(tr('v3.team.shareSoon'))} label={tr('v3.team.shareTitle')}>
+        <Row onPress={() => router.push('/paylas')} label={tr('v3.team.shareTitle')}>
           <Avatar>
             <QrCode size={18} strokeWidth={ICON} color={th.textMuted} />
           </Avatar>

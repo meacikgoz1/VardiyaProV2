@@ -1,131 +1,152 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Lock } from 'lucide-react-native';
-import React, { useMemo } from 'react';
-import { View } from 'react-native';
-import { findShiftPreset, getSectorTemplate } from '../../config/sectorTemplates';
-import { buildMonthCalendar } from '../../core/calendar';
-import { getHolidays } from '../../core/holidays';
-import { DEFAULT_SETTINGS, MONTHS_TR } from '../../core/types';
-import { decodeShareToken } from '../../features/social/shareCodec';
+/**
+ * Herkese açık, salt-okunur çizelge (giriş gerekmez). Veri yalnızca `get_shared_schedule(token)`
+ * RPC'sinden gelir: görünen isimler + opak anahtarlarla hücreler; iç kimlik veya ayar sızmaz.
+ * İptal edilmiş / süresi dolmuş / yayından kaldırılmış linkte boş döner.
+ */
+import { useLocalSearchParams } from 'expo-router';
+import { Lock } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { daysInMonth } from '../../core/dates';
+import type { CellType, Cells } from '../../core/types';
 import { useI18n } from '../../i18n';
-import { Alert, Header, LinkButton, List, Pill, Screen, T, Title } from '../../ui/kit';
-import { radius, useTheme } from '../../ui/theme';
+import { getSupabaseClient } from '../../lib/supabase';
+import { fmtMonthYear, fmtWeekdayShort } from '../../ui/format';
+import { Alert, ICON, List, LogoMark, Muted, Pill, Screen, T, Title } from '../../ui/kit';
+import { useTheme } from '../../ui/theme';
 
-const DOW_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+interface Shared {
+  unit_name: string;
+  year: number;
+  month: number;
+  published_at: string | null;
+  cells: Cells;
+  members: { key: string; display_name: string; short_code: string | null }[];
+}
 
-export default function ShareCalendarScreen() {
-  const t = useTheme();
-  const router = useRouter();
-  const { locale, t: tr } = useI18n();
+const TOKEN_RE = /^[0-9a-f]{32,128}$/i;
+const NAME_W = 104;
+const COL = 34;
+const ROW_H = 40;
+const SHOWN: CellType[] = ['NOBET', 'MESAI', 'DINLENME', 'IZIN'];
+
+export default function SharedScheduleScreen() {
+  const th = useTheme();
+  const { t: tr } = useI18n();
   const params = useLocalSearchParams<{ token?: string }>();
-  const rawToken = typeof params.token === 'string' ? params.token : '';
+  const token = typeof params.token === 'string' ? params.token : '';
+  const [state, setState] = useState<{ kind: 'loading' } | { kind: 'invalid' } | { kind: 'ok'; data: Shared }>({ kind: 'loading' });
 
-  const snapshot = useMemo(() => decodeShareToken(rawToken), [rawToken]);
-  const template = useMemo(() => getSectorTemplate(snapshot?.templateId), [snapshot?.templateId]);
-
-  const calendar = useMemo(() => {
-    if (!snapshot) return null;
-    const holidays = getHolidays(snapshot.year, { added: [], removed: [] });
-    return buildMonthCalendar(snapshot.year, snapshot.month, holidays, DEFAULT_SETTINGS, {});
-  }, [snapshot]);
-
-  const gridCells = useMemo(() => {
-    if (!calendar) return [];
-    const firstDow = calendar.days[0]?.dow ?? 1;
-    const leadingBlanks = (firstDow + 6) % 7;
-    const cells: (typeof calendar.days[number] | null)[] = [];
-    for (let i = 0; i < leadingBlanks; i++) cells.push(null);
-    for (const d of calendar.days) cells.push(d);
-    while (cells.length % 7 !== 0) cells.push(null);
-    return cells;
-  }, [calendar]);
-
-  const dowHeaders = locale === 'en' ? DOW_EN : DOW_TR;
+  useEffect(() => {
+    const db = getSupabaseClient();
+    if (!db || !TOKEN_RE.test(token)) {
+      setState({ kind: 'invalid' });
+      return;
+    }
+    let alive = true;
+    void db.rpc('get_shared_schedule', { p_token: token }).then(({ data, error }) => {
+      if (!alive) return;
+      const row = Array.isArray(data) ? (data[0] as Shared | undefined) : undefined;
+      setState(error || !row ? { kind: 'invalid' } : { kind: 'ok', data: row });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
 
   return (
     <Screen>
-      <Header
-        left={<LinkButton title="VardiyaPro" icon={<ArrowLeft size={16} strokeWidth={1.5} color={t.primary} />} onPress={() => router.navigate('/')} />}
-      />
-      <Title size={26}>{snapshot ? snapshot.label : tr('social.shareReadOnlyTitle')}</Title>
-      {!snapshot || !calendar ? (
-        <Alert tone="bad">{tr('social.shareInvalid')}</Alert>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8, marginBottom: 20 }}>
+        <LogoMark size={28} />
+        <T size={15} weight="700">
+          VardiyaPro
+        </T>
+      </View>
+      {state.kind === 'loading' ? (
+        <ActivityIndicator color={th.textMuted} />
+      ) : state.kind === 'invalid' ? (
+        <>
+          <Title size={24}>{tr('v3.shared.invalidTitle')}</Title>
+          <Alert tone="info">{tr('v3.shared.invalidText')}</Alert>
+        </>
       ) : (
-        <List padded style={{ gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <T size={17} weight="900">
-              {MONTHS_TR[snapshot.month - 1]} {snapshot.year}
-            </T>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Lock size={13} color={t.textMuted} />
-              <Pill tone="accent">{tr('social.shareReadOnlyTitle')}</Pill>
+        <SharedGrid data={state.data} />
+      )}
+    </Screen>
+  );
+
+}
+
+function SharedGrid({ data }: { data: Shared }) {
+  const th = useTheme();
+  const { t: tr, locale: l } = useI18n();
+  const n = daysInMonth(data.year, data.month);
+  const days = Array.from({ length: n }, (_, i) => i + 1);
+  return (
+    <>
+      <Title size={26}>{data.unit_name}</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -12, marginBottom: 16, flexWrap: 'wrap' }}>
+        <T size={15} weight="600" tabular>
+          {fmtMonthYear(data.year, data.month, l)}
+        </T>
+        <Pill tone="neutral" icon={<Lock size={12} strokeWidth={ICON} color={th.textMuted} />}>
+          {tr('v3.shared.readOnly')}
+        </Pill>
+      </View>
+      <List style={{ flexDirection: 'row', overflow: 'hidden' }}>
+        <View style={{ width: NAME_W, borderRightWidth: 1, borderRightColor: th.border }}>
+          <View style={{ height: ROW_H, justifyContent: 'center', paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: th.border }} />
+          {data.members.map((m) => (
+            <View key={m.key} style={{ height: ROW_H, justifyContent: 'center', paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: th.border }}>
+              <T size={13} weight="600" numberOfLines={1}>
+                {m.display_name}
+              </T>
             </View>
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            {dowHeaders.map((label, idx) => (
-              <View key={label} style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
-                <T size={11.5} weight="800" color={idx >= 5 ? t.primary : t.textMuted}>
-                  {label}
-                </T>
-              </View>
-            ))}
-          </View>
-
-          <View style={{ gap: 5 }}>
-            {Array.from({ length: gridCells.length / 7 }).map((_, rowIdx) => (
-              <View key={rowIdx} style={{ flexDirection: 'row', gap: 5 }}>
-                {gridCells.slice(rowIdx * 7, rowIdx * 7 + 7).map((dayInfo, colIdx) => {
-                  if (!dayInfo) {
-                    return <View key={`e-${rowIdx}-${colIdx}`} style={{ flex: 1, minHeight: 54 }} />;
-                  }
-                  const entry = snapshot.days[String(dayInfo.day)];
-                  const preset = entry ? findShiftPreset(template, entry[0]) : null;
-                  const note = snapshot.showNotes ? entry?.[1] : undefined;
-                  const isWeekend = dayInfo.dow === 0 || dayInfo.dow === 6;
-
+          ))}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View>
+            <View style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: th.border }}>
+              {days.map((d) => (
+                <View key={d} style={{ width: COL, alignItems: 'center', justifyContent: 'center' }}>
+                  <T size={10} muted>
+                    {fmtWeekdayShort(data.year, data.month, d, l)}
+                  </T>
+                  <T size={12} weight="600" tabular>
+                    {d}
+                  </T>
+                </View>
+              ))}
+            </View>
+            {data.members.map((m) => (
+              <View key={m.key} style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: th.border }}>
+                {days.map((d) => {
+                  const type = data.cells[m.key]?.[d]?.t;
+                  const c = type && SHOWN.includes(type) ? th.cell[type] : null;
                   return (
-                    <View
-                      key={dayInfo.date}
-                      style={{
-                        flex: 1,
-                        minHeight: 54,
-                        borderRadius: radius.sm,
-                        padding: 5,
-                        borderWidth: 1,
-                        borderColor: preset ? preset.color : t.border,
-                        backgroundColor: preset ? preset.color : isWeekend ? t.weekendCol : t.surfaceAlt,
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <T size={12} weight="800" color={preset ? preset.textColor : t.text}>
-                        {dayInfo.day}
-                      </T>
-                      {preset ? (
-                        <View style={{ alignItems: 'center' }}>
-                          <T size={11.5} weight="900" color={preset.textColor} numberOfLines={1}>
-                            {tr(preset.shortLabelKey)}
+                    <View key={d} style={{ width: COL, alignItems: 'center', justifyContent: 'center' }}>
+                      {c && type ? (
+                        <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
+                          <T size={12} weight="700" color={c.fg}>
+                            {tr(`v3.letter.${type}`)}
                           </T>
-                          {note ? (
-                            <T size={9} color={preset.textColor} numberOfLines={1}>
-                              {note}
-                            </T>
-                          ) : null}
                         </View>
-                      ) : (
-                        <T size={10} color={t.textMuted} style={{ textAlign: 'center', opacity: 0.4 }}>
-                          ·
-                        </T>
-                      )}
+                      ) : null}
                     </View>
                   );
                 })}
               </View>
             ))}
           </View>
-        </List>
-      )}
-    </Screen>
+        </ScrollView>
+      </List>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+        <Pill tone="nobet">{`${tr('v3.letter.NOBET')} · ${tr('v3.cell.NOBET')}`}</Pill>
+        <Pill tone="mesai">{`${tr('v3.letter.MESAI')} · ${tr('v3.cell.MESAI')}`}</Pill>
+        <Pill tone="rest">{`${tr('v3.letter.DINLENME')} · ${tr('v3.cell.DINLENME')}`}</Pill>
+        <Pill tone="neutral">{`${tr('v3.letter.IZIN')} · ${tr('v3.cell.IZIN')}`}</Pill>
+      </View>
+      <Muted style={{ marginTop: 14 }}>{tr('v3.shared.footer')}</Muted>
+    </>
   );
 }
