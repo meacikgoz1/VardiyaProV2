@@ -86,6 +86,18 @@ Neon'a her faz sonunda tek tur gözden geçirme yaptırılır (Claude token'ı h
   - Yıllık izin ve nöbet sonrası dinlenme yasal sayılıyor ve asla gevşetme önerisi olarak sunulmuyor. Personelin boş gün isteği yasal değil (`editRequest`).
   - Çözücü `AbortSignal` ile iptal edilebiliyor.
   - 150 test geçiyor. Neon incelemesindeki bulgular düzeltildi.
+- **Faz 2 — tamam.** `supabase/migrations/003_v3_core.sql` şunları ekler:
+  - Tablolar: orgs → units, roller (manager/staff/viewer), schedules (aylık, taslak/yayın, sürüm), share_links (sunucu üretimli token, iptal edilebilir), swap_requests, audit_log (salt-ekleme), entitlements (yalnızca sunucu yazar), unit_invites (yalnızca yönetici görür).
+  - Değişim akışı: talep → karşı taraf kabul eder → yönetici onaylar (`respond_swap`, `approve_swap`). `approve_swap` yalnızca yayınlanmış çizelgede çalışır; kilitli ya da talepten sonra değişmiş hücreyi reddeder, çakışan talepleri iptal eder.
+  - Davet koduyla katılma isteği yönetici onayı gerektirir (`approve_join_request`).
+  - Anonim link yalnızca `get_shared_schedule(token)` ile okunur ve sadece görünen isimler ile opak anahtarlar döner.
+  - `profiles.plan_tier` kaldırıldı; tek kaynak entitlements.
+  - 55 RLS testi PGlite ile Docker'sız çalışıyor; toplam 205 test geçiyor. Neon güvenlik incelemesinde 1 kritik ve 3 orta/düşük bulgu çıktı, hepsi test ve düzeltmeyle kapatıldı.
+- Faz 3/4 için açık noktalar:
+  - `src/db/sync.ts` eski tablo ve kolonları kullanıyor, yeniden yazılacak.
+  - Eski `shifts` tablosu v3'te gereksizse kaldırılacak.
+  - Hesabı olmayan personelle değişim talebi oluşturulması engellenecek.
+  - `private.*` izin kontrolleri başka bir kullanıcının üyeliğini sorgulamaya izin veriyor; `auth.uid()`'yi içeride okuyacak şekilde daraltılacak.
 - Capacitor sökümü Faz 3/5'e ertelendi (Expo karşılıkları gelince), çünkü bildirim/ödeme kodu hâlâ ona bağlı.
 - Hafta sonu ve tatil nöbet eşitlemesi (`equalizeWeekend` / `equalizeHoliday`) motorda mevcut ve korunuyor.
 
