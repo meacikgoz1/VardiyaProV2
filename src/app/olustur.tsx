@@ -1,0 +1,345 @@
+/** Çizelge oluşturma — 3 adım (maket S.build). Seçili ay için ihtiyaç → kurallar → oluştur. */
+import { useRouter } from 'expo-router';
+import { ChevronLeft, Lock, Plus } from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Animated, BackHandler, View } from 'react-native';
+import { gapConfig } from '../core/gaps';
+import type { DayDemand, DayKind, Settings } from '../core/types';
+import { useI18n } from '../i18n';
+import { useApp } from '../store/appStore';
+import { usePlanContext } from '../store/hooks';
+import {
+  Alert,
+  Button,
+  DUR_OPEN,
+  EASE_OPEN,
+  Gap,
+  Header,
+  ICON,
+  IconButton,
+  LinkButton,
+  List,
+  Muted,
+  Pill,
+  ProgressBar,
+  Row,
+  RowText,
+  Screen,
+  SectionLabel,
+  Sheet,
+  Stepper,
+  Switch,
+  T,
+  Title,
+  useNative,
+  useReduceMotion,
+} from '../ui/kit';
+import { useTheme } from '../ui/theme';
+import { fmtDayLong, fmtMonthYear } from '../ui/format';
+
+function StepBar({ on }: { on: boolean }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const [o] = useState(() => new Animated.Value(on ? 1 : 0));
+  useEffect(() => {
+    if (reduced) o.setValue(on ? 1 : 0);
+    else Animated.timing(o, { toValue: on ? 1 : 0, duration: DUR_OPEN, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+  }, [on, reduced, o]);
+  return (
+    <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: t.surfaceAlt, overflow: 'hidden' }}>
+      <Animated.View style={{ flex: 1, backgroundColor: t.primary, opacity: o }} />
+    </View>
+  );
+}
+
+type DaySheet = { mode: 'add' | 'edit'; day: number; nobet: number; mesai: number };
+
+export default function BuildScreen() {
+  const t = useTheme();
+  const router = useRouter();
+  const { t: tr, locale } = useI18n();
+  const year = useApp((s) => s.year);
+  const month = useApp((s) => s.month);
+  const staff = useApp((s) => s.staff);
+  const settings = useApp((s) => s.settings);
+  const plan = useApp((s) => s.plan);
+  const generation = useApp((s) => s.generation);
+  const { calendar } = usePlanContext();
+  const [step, setStep] = useState(1);
+  const [sheet, setSheet] = useState<DaySheet | null>(null);
+  const running = generation.running;
+  const activeCount = useMemo(() => staff.filter((s) => s.active).length, [staff]);
+  const monthLabel = fmtMonthYear(year, month, locale);
+  const overrideDays = useMemo(
+    () =>
+      Object.keys(plan.demandOverrides)
+        .map(Number)
+        .sort((a, b) => a - b),
+    [plan.demandOverrides],
+  );
+
+  const goBack = useCallback(() => {
+    if (running) return;
+    if (step > 1) setStep(step - 1);
+    else if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [running, step, router]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (running) return true;
+      if (step > 1) {
+        setStep(step - 1);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [running, step]);
+
+  const setDemand = (kinds: DayKind[], key: keyof DayDemand, v: number) => {
+    const dd = { ...settings.demandDefaults };
+    for (const k of kinds) dd[k] = { ...dd[k], [key]: v };
+    void useApp.getState().saveSettings({ ...settings, demandDefaults: dd });
+  };
+  const patch = (p: Partial<Settings>) => void useApp.getState().saveSettings({ ...settings, ...p });
+
+  const gc = gapConfig(settings);
+  const noGap = settings.gapRule?.mode === 'no_extra_gap';
+  const maxGapValue = Math.max(1, Math.min(15, settings.gapRule?.maxDays ?? settings.maxGap ?? 4));
+
+  const openAdd = () => {
+    const free = calendar.days.findIndex((_, i) => !plan.demandOverrides[i + 1]) + 1 || 1;
+    const d = calendar.days[free - 1].demand;
+    setSheet({ mode: 'add', day: free, nobet: d.nobet, mesai: d.mesai });
+  };
+  const openEdit = (day: number) => {
+    const d = plan.demandOverrides[day];
+    setSheet({ mode: 'edit', day, nobet: d.nobet, mesai: d.mesai });
+  };
+  const changeSheetDay = (day: number) => {
+    const d = calendar.days[day - 1].demand;
+    setSheet((s) => (s ? { ...s, day, nobet: d.nobet, mesai: d.mesai } : s));
+  };
+
+  const run = async () => {
+    const r = await useApp.getState().generate();
+    if (r === 'ok') {
+      useApp.getState().showToast(tr('v3.build.done', { month: monthLabel }));
+      router.replace('/cizelge');
+    } else if (r === 'infeasible') router.replace('/sorunlar');
+    // 'cancelled': ekran kalır, uyarı aşağıda gösterilir
+    else setCancelled(true);
+  };
+  const [cancelled, setCancelled] = useState(false);
+
+  const dd = settings.demandDefaults;
+  const num = (label: string, node: React.ReactNode) => (
+    <Row>
+      <View style={{ flex: 1 }}>
+        <T size={16} weight="500">
+          {label}
+        </T>
+      </View>
+      {node}
+    </Row>
+  );
+
+  let body: React.ReactNode;
+  let footer: React.ReactNode;
+
+  if (step === 1) {
+    body = (
+      <>
+        <Title size={26}>{tr('v3.build.t1')}</Title>
+        <SectionLabel first>{tr('v3.build.weekday')}</SectionLabel>
+        <List>
+          {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={dd.weekday.nobet} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'nobet', v)} />)}
+          {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={dd.weekday.mesai} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'mesai', v)} />)}
+        </List>
+        <SectionLabel>{tr('v3.build.weekend')}</SectionLabel>
+        <List>
+          {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={dd.saturday.nobet} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'nobet', v)} />)}
+          {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={dd.saturday.mesai} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'mesai', v)} />)}
+        </List>
+        <SectionLabel>{tr('v3.build.special')}</SectionLabel>
+        <List>
+          {overrideDays.map((d) => (
+            <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
+              <RowText title={fmtDayLong(year, month, d, locale)} titleSize={15} />
+              <Pill tone="nobet">{tr('v3.build.nobetN', { count: plan.demandOverrides[d].nobet })}</Pill>
+              <Pill tone="mesai">{tr('v3.build.mesaiN', { count: plan.demandOverrides[d].mesai })}</Pill>
+            </Row>
+          ))}
+          <Row>
+            <LinkButton title={tr('v3.build.addDay')} onPress={openAdd} icon={<Plus size={18} strokeWidth={ICON} color={t.primary} />} />
+          </Row>
+        </List>
+      </>
+    );
+    footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(2)} />;
+  } else if (step === 2) {
+    body = (
+      <>
+        <Title size={26}>{tr('v3.build.t2')}</Title>
+        <Muted style={{ marginTop: -12, marginBottom: 8 }}>{tr('v3.build.rulesLead')}</Muted>
+        <SectionLabel>{tr('v3.build.legalHead')}</SectionLabel>
+        <List>
+          {[tr('v3.build.legal1'), tr('v3.build.legal2')].map((s) => (
+            <Row key={s}>
+              <Lock size={18} strokeWidth={ICON} color={t.textMuted} />
+              <RowText title={s} titleSize={15} />
+            </Row>
+          ))}
+        </List>
+        <SectionLabel>{tr('v3.build.prefs')}</SectionLabel>
+        <List>
+          <Row>
+            <RowText title={tr('v3.build.gunAsiri')} sub={tr('v3.build.gunAsiriSub')} titleSize={15} />
+            <Switch label={tr('v3.build.gunAsiri')} value={settings.gunAsiriMode === 'hard'} onChange={(v) => patch({ gunAsiriMode: v ? 'hard' : 'soft' })} />
+          </Row>
+          <Row style={{ opacity: noGap ? 0.4 : 1 }}>
+            <RowText title={tr('v3.build.maxGap')} sub={noGap ? tr('v3.build.maxGapOff') : undefined} titleSize={15} />
+            <Stepper
+              label={tr('v3.build.maxGap')}
+              value={maxGapValue}
+              min={1}
+              max={15}
+              disabled={noGap}
+              onChange={(v) => patch({ gapRule: { mode: 'max_days', maxDays: v }, maxGap: v })}
+            />
+          </Row>
+          <Row>
+            <RowText title={tr('v3.build.noGap')} sub={tr('v3.build.noGapSub')} titleSize={15} />
+            <Switch
+              label={tr('v3.build.noGap')}
+              value={noGap}
+              onChange={(v) => patch({ gapRule: v ? { mode: 'no_extra_gap' } : { mode: 'max_days', maxDays: maxGapValue } })}
+            />
+          </Row>
+          <Row>
+            <RowText title={tr('v3.build.eqWeekend')} sub={tr('v3.build.eqWeekendSub')} titleSize={15} />
+            <Switch label={tr('v3.build.eqWeekend')} value={settings.equalizeWeekend} onChange={(v) => patch({ equalizeWeekend: v })} />
+          </Row>
+        </List>
+      </>
+    );
+    footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(3)} />;
+  } else {
+    const gapText = gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
+    const sum = (label: string, value: string) => (
+      <Row>
+        <View style={{ flex: 1 }}>
+          <T size={15} weight="500">
+            {label}
+          </T>
+        </View>
+        <T size={15} muted tabular>
+          {value}
+        </T>
+      </Row>
+    );
+    body = (
+      <>
+        <Title size={26}>{tr('v3.build.t3')}</Title>
+        <List>
+          {sum(tr('v3.build.month'), monthLabel)}
+          {sum(tr('v3.build.team'), tr('v3.common.people', { count: activeCount }))}
+          {sum(tr('v3.build.specials'), tr('v3.build.daysN', { count: overrideDays.length }))}
+          {sum(tr('v3.build.gapRow'), gapText)}
+        </List>
+        {cancelled && !running ? (
+          <View style={{ marginTop: 16 }}>
+            <Alert tone="info">{tr('v3.build.cancelled')}</Alert>
+          </View>
+        ) : null}
+        {running ? (
+          <View style={{ marginTop: 20, gap: 10 }}>
+            <ProgressBar value={generation.fraction} />
+            <Muted>{tr(`v3.stage.${generation.stage}`)}</Muted>
+          </View>
+        ) : null}
+      </>
+    );
+    footer = running ? (
+      <Button title={tr('v3.build.stop')} variant="secondary" onPress={() => useApp.getState().cancelGeneration()} />
+    ) : (
+      <View style={{ gap: 8 }}>
+        {activeCount === 0 ? <Muted style={{ textAlign: 'center' }}>{tr('v3.build.noStaff')}</Muted> : null}
+        <Button
+          title={tr('v3.build.generate')}
+          disabled={activeCount === 0}
+          onPress={() => {
+            setCancelled(false);
+            void run();
+          }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <Screen footer={footer}>
+      <Header
+        left={
+          <IconButton label={tr('v3.common.back')} onPress={goBack}>
+            <ChevronLeft size={24} strokeWidth={ICON} color={t.text} />
+          </IconButton>
+        }
+        center={
+          <T size={15} muted tabular>
+            {tr('v3.build.stepOf', { step })}
+          </T>
+        }
+        right={<View style={{ width: 44 }} />}
+      />
+      <View style={{ flexDirection: 'row', gap: 6, marginTop: 4, marginBottom: 20 }}>
+        {[1, 2, 3].map((i) => (
+          <StepBar key={i} on={i <= step} />
+        ))}
+      </View>
+      {body}
+      <Gap h={8} />
+
+      <Sheet visible={!!sheet} onClose={() => setSheet(null)} closeLabel={tr('v3.common.close')}>
+        {sheet ? (
+          <View>
+            <T size={20} weight="700" tabular style={{ marginBottom: 8 }}>
+              {sheet.mode === 'add' ? tr('v3.build.addDay') : tr('v3.build.editDay')}
+            </T>
+            <T size={15} muted tabular style={{ marginBottom: 8 }}>
+              {fmtDayLong(year, month, sheet.day, locale)}
+            </T>
+            <List>
+              {sheet.mode === 'add'
+                ? num(tr('v3.build.day'), <Stepper label={tr('v3.build.day')} value={sheet.day} min={1} max={calendar.daysInMonth} onChange={changeSheetDay} />)
+                : null}
+              {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={sheet.nobet} onChange={(v) => setSheet({ ...sheet, nobet: v })} />)}
+              {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={sheet.mesai} onChange={(v) => setSheet({ ...sheet, mesai: v })} />)}
+            </List>
+            <Gap h={16} />
+            <Button
+              title={tr('v3.common.save')}
+              onPress={() => {
+                useApp.getState().setDemandOverride(sheet.day, { nobet: sheet.nobet, mesai: sheet.mesai });
+                setSheet(null);
+              }}
+            />
+            {sheet.mode === 'edit' ? (
+              <View style={{ marginTop: 4 }}>
+                <Button
+                  title={tr('v3.build.removeDay')}
+                  variant="dangerGhost"
+                  onPress={() => {
+                    useApp.getState().setDemandOverride(sheet.day, null);
+                    setSheet(null);
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </Sheet>
+    </Screen>
+  );
+}

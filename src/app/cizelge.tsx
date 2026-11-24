@@ -1,479 +1,441 @@
+/**
+ * Çizelge: ay görünümü ana yüzey. Kişiler satırda, günler yatay kayar.
+ * Hücreye dokun → elle değiştir → kurallar anında kontrol edilir (yasal = kırmızı, kaydedilmez;
+ * tercih = sarı, kaydedilir ve kilitlenir). "Elle düzenle"den gelinirse sorunlu hücre parlar.
+ */
 import { useRouter } from 'expo-router';
-import { FileSpreadsheet, FileText, Lock, Send, Sparkles, Trash2 } from 'lucide-react-native';
-import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import type { Cell, DayInfo, Staff } from '../core/types';
-import { DOW_TR_SHORT, MONTHS_TR } from '../core/types';
-import { exportExcel, exportPdf } from '../export/actions';
+import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, Lock, Share2 } from 'lucide-react-native';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import { nextMonth, prevMonth } from '../core/dates';
+import type { CellType, LockValue } from '../core/types';
 import { useI18n } from '../i18n';
-import { useApp } from '../store/AppContext';
-import { Button, Card, Empty, Notice, Screen, Sheet, T } from '../ui/kit';
-import { MonthSwitcher } from '../ui/MonthSwitcher';
-import { CoachSocialView } from '../ui/CoachSocialView';
-import { PublishTeamSheet } from '../ui/PublishTeamSheet';
-import { CellEditorSheet, fmtH, fmtSigned, GenerationOverlay, Legend, PlanAlerts } from '../ui/ScheduleParts';
-import type { Theme } from '../ui/theme';
-import { CELL_LABEL, CELL_SHORT, useLayout, useTheme } from '../ui/theme';
+import { commitCells, useApp } from '../store/appStore';
+import { usePlanContext } from '../store/hooks';
+import { dayShortfall, previewCellEdit, shortName, suggestFocusStaff, type EditPreview } from '../store/planning';
+import { fmtDayLong, fmtDayShort, fmtMonth, fmtMonthYear, fmtWeekdayShort } from '../ui/format';
+import {
+  Alert,
+  Button,
+  Header,
+  ICON,
+  IconButton,
+  LinkButton,
+  Muted,
+  OptionGrid,
+  Pill,
+  Screen,
+  Sheet,
+  T,
+  Title,
+  useNative,
+  useReduceMotion,
+} from '../ui/kit';
+import { useLayout, useTheme } from '../ui/theme';
+import { VIOLATION_KEY } from '../ui/violationText';
 
-const ROW_H = 44;
-const HEAD_H = 52;
-const DAY_W = 40;
-const STAT_W = 62;
-const STAT_HEADS = ['Nöbet', 'Mesai', 'Saat', 'Fazla/Eksik', 'Boş'];
+const COL = 44;
+const ROW_H = 48;
+const HEAD_H = 44;
+const NAME_W = 92;
+const TOT_W = 40;
 
-function colBg(d: DayInfo, t: Theme): string | undefined {
-  if (d.kind === 'saturday' || d.kind === 'sunday' || d.kind === 'holiday') return t.weekendCol;
-  if (d.kind === 'halfHoliday') return t.halfCol;
-  return undefined;
-}
+const EDIT_OPTIONS: LockValue[] = ['NOBET', 'MESAI', 'BOS'];
 
-/* ---------------- Satır bileşenleri (memo) ---------------- */
-
-interface RowProps {
-  staff: Staff;
-  row: Record<number, Cell> | undefined;
-  days: DayInfo[];
-  t: Theme;
-  monthName: string;
-  onOpen: (staffId: string, day: number) => void;
-  times: { nobetStart: string; mesaiStart: string; mesaiEnd: string };
-}
-
-const StaffRow = React.memo(function StaffRow({ staff, row, days, t, monthName, onOpen, times }: RowProps) {
-  return (
-    <View style={{ flexDirection: 'row', height: ROW_H }}>
-      {days.map((d) => {
-        const c = row?.[d.day];
-        const type = c?.t ?? 'BOS';
-        const prevNobet = d.day > 1 && row?.[d.day - 1]?.t === 'NOBET';
-        const isN = type === 'NOBET';
-        const colors = t.cell[type];
-        return (
-          <View
-            key={d.day}
-            style={{
-              width: DAY_W,
-              height: ROW_H,
-              backgroundColor: colBg(d, t),
-              borderRightWidth: 1,
-              borderBottomWidth: 1,
-              borderColor: t.border,
-              justifyContent: 'center',
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${staff.name}, ${d.day} ${monthName}: ${CELL_LABEL[type]}${c?.locked ? ', kilitli' : ''}`}
-              onPress={() => onOpen(staff.id, d.day)}
-              style={{
-                height: 32,
-                marginLeft: isN ? 3 : type === 'DINLENME' && prevNobet ? 0 : 3,
-                marginRight: isN ? 0 : 3,
-                borderRadius: 7,
-                borderTopRightRadius: isN ? 0 : 7,
-                borderBottomRightRadius: isN ? 0 : 7,
-                borderTopLeftRadius: type === 'DINLENME' && prevNobet ? 0 : 7,
-                borderBottomLeftRadius: type === 'DINLENME' && prevNobet ? 0 : 7,
-                backgroundColor: colors.bg,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'row',
-              }}
-            >
-              {type === 'BOS' ? null : (
-                <T size={9} weight="800" color={colors.fg} style={{ textAlign: 'center', lineHeight: 11 }}>
-                  {type === 'NOBET'
-                    ? `${times.nobetStart}\n${times.nobetStart}`
-                    : type === 'MESAI'
-                      ? `${times.mesaiStart}\n${times.mesaiEnd}`
-                      : CELL_SHORT[type]}
-                </T>
-              )}
-              {c?.locked ? (
-                <View style={{ position: 'absolute', top: 1, right: 1 }}>
-                  <Lock size={9} color={type === 'BOS' ? t.textMuted : colors.fg} />
-                </View>
-              ) : null}
-            </Pressable>
-          </View>
-        );
-      })}
-    </View>
-  );
-});
-
-const StatsRow = React.memo(function StatsRow({
-  vals,
-  t,
-}: {
-  vals: { nobet: number; mesai: number; hours: number; net: number; free: number } | null;
-  t: Theme;
-}) {
-  const cols = vals
-    ? [String(vals.nobet), String(vals.mesai), fmtH(vals.hours), fmtSigned(vals.net), String(vals.free)]
-    : ['–', '–', '–', '–', '–'];
-  return (
-    <View style={{ flexDirection: 'row', height: ROW_H }}>
-      {cols.map((v, i) => (
-        <View
-          key={i}
-          style={{ width: STAT_W, height: ROW_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderLeftWidth: i === 0 ? 1 : 0, borderColor: t.border }}
-        >
-          <T size={12.5} weight={i === 3 ? '800' : '600'} color={i === 3 && vals ? (vals.net < 0 ? t.danger : vals.net > 0 ? t.primary : undefined) : undefined}>
-            {v}
-          </T>
-        </View>
-      ))}
-    </View>
-  );
-});
-
-function StatsHead({ t }: { t: Theme }) {
-  return (
-    <View style={{ flexDirection: 'row', height: HEAD_H }}>
-      {STAT_HEADS.map((h, i) => (
-        <View
-          key={h}
-          style={{ width: STAT_W, height: HEAD_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderLeftWidth: i === 0 ? 1 : 0, borderColor: t.border, backgroundColor: t.surfaceAlt }}
-        >
-          <T size={10.5} weight="800" muted style={{ textAlign: 'center' }}>
-            {h}
-          </T>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/* ---------------- Ekran ---------------- */
-
-export default function Cizelge() {
-  const app = useApp();
-  if (app.roleMode === 'individual') {
-    return <CoachSocialView />;
-  }
-  return <ManagerCizelge />;
-}
-
-function ManagerCizelge() {
-  const app = useApp();
+/** Sorunlu hücre halkası: yalnızca opacity/scale (maketteki box-shadow parlamasının GPU karşılığı) */
+function GlowRing() {
   const t = useTheme();
-  const { t: tr } = useI18n();
-  const router = useRouter();
-  const [publishOpen, setPublishOpen] = useState(false);
-  const { isWide, width } = useLayout();
-  const { plan, stats, calendar, settings, planStaff } = app;
-  const days = calendar.days;
-  const times = useMemo(
-    () => ({ nobetStart: settings.nobetStart, mesaiStart: settings.mesaiStart, mesaiEnd: settings.mesaiEnd }),
-    [settings.nobetStart, settings.mesaiStart, settings.mesaiEnd],
+  const reduced = useReduceMotion();
+  const [p] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (reduced) return;
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(p, { toValue: 1, duration: 600, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+        Animated.timing(p, { toValue: 0, duration: 600, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+      ]),
+      { iterations: 4 },
+    );
+    pulse.start();
+    return () => pulse.stop();
+  }, [p, reduced]);
+  return (
+    <>
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: -6,
+          left: -6,
+          right: -6,
+          bottom: -6,
+          borderRadius: 16,
+          borderWidth: 6,
+          borderColor: t.primary,
+          opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0, 0.28] }),
+        }}
+      />
+      <View pointerEvents="none" style={{ position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: 13, borderWidth: 2, borderColor: t.primary }} />
+    </>
   );
-  const monthName = MONTHS_TR[app.month - 1];
-  const nameW = width >= 900 ? 190 : 140;
-  const statsFixed = width >= 900;
+}
+
+const Cell = memo(function Cell({
+  type,
+  locked,
+  glow,
+  selected,
+  label,
+  letter,
+  onPress,
+}: {
+  type: CellType;
+  locked: boolean;
+  glow: boolean;
+  selected: boolean;
+  label: string;
+  letter: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const c = t.cell[type];
+  const dashed = type === 'IZIN' || type === 'ISTEK';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: 38,
+        height: 38,
+        borderRadius: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: type === 'BOS' ? 'transparent' : c.bg,
+        borderWidth: dashed ? 1 : 0,
+        borderStyle: dashed ? 'dashed' : 'solid',
+        borderColor: t.border,
+        transform: pressed && !reduced ? [{ scale: 0.94 }] : [],
+      })}
+    >
+      <T size={13} weight="700" color={c.fg}>
+        {letter}
+      </T>
+      {locked ? <View style={{ position: 'absolute', top: 3, right: 3, width: 5, height: 5, borderRadius: 3, backgroundColor: c.fg }} /> : null}
+      {selected && !glow ? (
+        <View pointerEvents="none" style={{ position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: 13, borderWidth: 2, borderColor: t.primary }} />
+      ) : null}
+      {glow ? <GlowRing /> : null}
+    </Pressable>
+  );
+});
+
+export default function ScheduleScreen() {
+  const t = useTheme();
+  const router = useRouter();
+  const { t: tr, locale } = useI18n();
+  const { width } = useLayout();
+  const plan = useApp((s) => s.plan);
+  const year = useApp((s) => s.year);
+  const month = useApp((s) => s.month);
+  const focus = useApp((s) => s.focus);
+  const running = useApp((s) => s.generation.running);
+  const ctx = usePlanContext();
+  const cells = plan.cells;
+  const days = ctx.calendar.days;
+  const hScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const [sel, setSel] = useState<{ staffId: string; day: number } | null>(null);
-  const [clearOpen, setClearOpen] = useState(false);
-  const [msg, setMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string } | null>(null);
 
-  const onOpen = useCallback((staffId: string, day: number) => setSel({ staffId, day }), []);
-  const closeSheet = useCallback(() => setSel(null), []);
+  // Odak: "Elle düzenle" ile gelinen gün; kişi verilmemişse o güne yazılabilecek ilk kişi seçilir
+  const short = useMemo(() => (focus && cells ? dayShortfall(ctx, cells, focus.day) : null), [focus, cells, ctx]);
+  const focusValue: LockValue = short && short.nobet > 0 ? 'NOBET' : 'MESAI';
+  const focusStaff = useMemo(() => {
+    if (!focus || !cells) return null;
+    return focus.staffId ?? suggestFocusStaff(ctx, cells, focus.day, focusValue);
+  }, [focus, cells, ctx, focusValue]);
 
-  const statsById = useMemo(() => {
-    const m = new Map<string, { nobet: number; mesai: number; hours: number; net: number; free: number }>();
-    stats?.persons.forEach((p) => m.set(p.staffId, { nobet: p.nobetCount, mesai: p.mesaiCount, hours: p.totalHours, net: p.net, free: p.freeDays }));
-    return m;
-  }, [stats]);
+  useEffect(() => {
+    if (!focus) return;
+    const x = Math.max(0, (focus.day - 1) * COL - (width - NAME_W - TOT_W - 40) / 2);
+    const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: true }), 120);
+    return () => clearTimeout(id);
+  }, [focus, width]);
 
-  const counts = useMemo(() => {
-    const cells = plan.cells;
-    return days.map((d) => {
-      let n = 0;
-      let m = 0;
-      if (cells) {
-        for (const s of planStaff) {
-          const ty = cells[s.id]?.[d.day]?.t;
-          if (ty === 'NOBET') n++;
-          else if (ty === 'MESAI') m++;
-        }
-      }
-      return { n, m };
-    });
-  }, [plan.cells, planStaff, days]);
-
-  const runAction = async (key: string, fn: () => Promise<string | void>) => {
-    setBusy(key);
-    setMsg(null);
-    try {
-      const text = await fn();
-      if (text) setMsg({ tone: 'success', text });
-    } catch (e) {
-      setMsg({ tone: 'danger', text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setBusy(null);
+  // Eksik kapandıysa odağı bırak
+  useEffect(() => {
+    if (focus && short && short.nobet === 0 && short.mesai === 0) {
+      useApp.getState().setFocus(null);
+      useApp.getState().showToast(tr('v3.schedule.focusDone', { month: fmtMonth(year, month, locale) }));
     }
+  }, [focus, short, tr, year, month, locale]);
+
+  const selStaff = sel ? ctx.staff.find((s) => s.id === sel.staffId) : undefined;
+  const selCell = sel && cells ? cells[sel.staffId]?.[sel.day] : undefined;
+  const previews = useMemo(() => {
+    if (!sel || !cells) return null;
+    const out = {} as Record<LockValue, EditPreview>;
+    for (const v of EDIT_OPTIONS) out[v] = previewCellEdit(ctx, cells, sel.staffId, sel.day, v);
+    return out;
+  }, [sel, cells, ctx]);
+
+  const violationText = (p: EditPreview) =>
+    p.violations
+      .slice(0, 2)
+      .map((v) => {
+        const who = ctx.staff.find((s) => s.id === v.staffId)?.name ?? '';
+        const date = v.day ? fmtDayShort(year, month, v.day, locale) : '';
+        return tr(VIOLATION_KEY[v.code], { name: who, date });
+      })
+      .join(' ');
+
+  const closeSheet = () => {
+    setSel(null);
+    setMsg(null);
   };
 
-  const exportArgs = () => {
-    if (!plan.cells || !stats) throw new Error('Dışa aktarılacak çizelge yok.');
-    return { cal: calendar, staff: planStaff, cells: plan.cells, stats, settings };
+  const choose = async (v: LockValue) => {
+    if (!sel || !previews || !selStaff) return;
+    const p = previews[v];
+    if (p.level === 'legal') {
+      setMsg({ tone: 'bad', text: violationText(p) });
+      return;
+    }
+    const date = fmtDayShort(year, month, sel.day, locale);
+    const first = selStaff.name.split(/\s+/)[0];
+    const prev = await commitCells(p.cells);
+    const toast = () =>
+      useApp.getState().showToast(tr('v3.schedule.edited', { name: first, date, type: tr(`v3.cell.${v}`) }), () => useApp.getState().savePlan(prev));
+    if (p.level === 'preference') {
+      setMsg({ tone: 'soft', text: `${violationText(p)} ${tr('v3.schedule.savedLocked')}` });
+      setTimeout(() => {
+        closeSheet();
+        toast();
+      }, 900);
+      return;
+    }
+    closeSheet();
+    toast();
+  };
+
+  const unlock = async () => {
+    if (!sel || !cells || !selCell) return;
+    const row = { ...(cells[sel.staffId] ?? {}) };
+    row[sel.day] = { ...selCell, locked: false };
+    const prev = await commitCells({ ...cells, [sel.staffId]: row });
+    closeSheet();
+    useApp.getState().showToast(tr('v3.schedule.unlocked'), () => useApp.getState().savePlan(prev));
+  };
+
+  const go = (dir: -1 | 1) => {
+    const n = dir < 0 ? prevMonth(year, month) : nextMonth(year, month);
+    useApp.getState().setMonth(n.year, n.month);
   };
 
   const header = (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {app.canEdit ? (
-        <Button
-          title="YENİDEN OPTİMİZE ET"
-          size="sm"
-          disabled={!plan.cells || app.generation.running || !!busy}
-          icon={<Sparkles size={14} color={t.onPrimary} />}
-          onPress={() => runAction('reopt', async () => { await app.generate(true); })}
-        />
-      ) : null}
-      <Button
-        title="Excel"
-        size="sm"
-        variant="secondary"
-        disabled={!plan.cells || !!busy}
-        loading={busy === 'xlsx'}
-        icon={<FileSpreadsheet size={14} color={t.text} />}
-        onPress={() => runAction('xlsx', async () => `${await exportExcel(exportArgs())} dosyası hazırlandı.`)}
-      />
-      {app.canEdit ? (
-        <Button
-          title={tr('team.publishBtn')}
-          size="sm"
-          variant="secondary"
-          disabled={!plan.cells || !!busy}
-          icon={<Send size={14} color={t.primary} />}
-          onPress={() => setPublishOpen(true)}
-        />
-      ) : null}
-      <Button
-        title="PDF"
-        size="sm"
-        variant="secondary"
-        disabled={!plan.cells || !!busy}
-        loading={busy === 'pdf'}
-        icon={<FileText size={14} color={t.text} />}
-        onPress={() => runAction('pdf', async () => { await exportPdf(exportArgs()); return 'PDF raporu hazırlandı.'; })}
-      />
-      {app.canEdit ? (
-        <Button
-          title="Temizle"
-          size="sm"
-          variant="ghost"
-          disabled={!plan.cells || !!busy}
-          icon={<Trash2 size={14} color={t.danger} />}
-          onPress={() => setClearOpen(true)}
-        />
-      ) : null}
-    </View>
+    <Header
+      left={
+        <>
+          <IconButton label={tr('v3.common.prevMonth')} onPress={() => !running && go(-1)}>
+            <ChevronLeft size={20} strokeWidth={ICON} color={t.text} />
+          </IconButton>
+          <T size={17} weight="700" tabular>
+            {fmtMonthYear(year, month, locale)}
+          </T>
+          <IconButton label={tr('v3.common.nextMonth')} onPress={() => !running && go(1)}>
+            <ChevronRight size={20} strokeWidth={ICON} color={t.text} />
+          </IconButton>
+        </>
+      }
+      right={
+        cells ? (
+          <>
+            <IconButton label={tr('v3.schedule.balance')} onPress={() => router.push('/denge')}>
+              <BarChart3 size={20} strokeWidth={ICON} color={t.text} />
+            </IconButton>
+            <IconButton label={tr('v3.schedule.share')} onPress={() => useApp.getState().showToast(tr('v3.schedule.shareSoon'))}>
+              <Share2 size={20} strokeWidth={ICON} color={t.text} />
+            </IconButton>
+          </>
+        ) : null
+      }
+    />
   );
 
-  const hardV = app.violations.filter((v) => v.severity === 'hard');
-  const softV = app.violations.filter((v) => v.severity !== 'hard');
+  if (!cells) {
+    const failed = plan.diagnoses.some((d) => d.code !== 'CANCELLED');
+    return (
+      <Screen>
+        {header}
+        <Title size={26}>{tr('v3.schedule.emptyTitle')}</Title>
+        <Muted style={{ marginTop: -12, marginBottom: 20 }}>{tr('v3.schedule.emptyText', { month: fmtMonth(year, month, locale) })}</Muted>
+        <Button title={tr('v3.schedule.create', { month: fmtMonth(year, month, locale) })} onPress={() => router.push('/olustur')} />
+        {failed ? <Button title={tr('v3.schedule.seeIssues')} variant="ghost" onPress={() => router.push('/sorunlar')} style={{ marginTop: 4 }} /> : null}
+      </Screen>
+    );
+  }
+
+  const missing = short ? short.nobet + short.mesai : 0;
 
   return (
-    <Screen title="Çizelge" subtitle={`${settings.unitName} · ${monthName} ${app.year}`} right={<MonthSwitcher />}>
-      {msg ? (
-        <Notice tone={msg.tone} title={msg.tone === 'success' ? 'Tamamlandı' : 'İşlem başarısız'}>
-          <T size={13}>{msg.text}</T>
-        </Notice>
-      ) : null}
-      <PlanAlerts />
-
-      {!plan.cells ? (
-        <Empty
-          title="Bu ay için çizelge yok"
-          text="Çizelgeyi Ana Ekran'daki OTOMATİK ÇİZELGE OLUŞTUR düğmesiyle oluşturabilirsiniz."
-          action={<Button title="Ana Ekrana git" onPress={() => router.navigate('/')} />}
-        />
-      ) : (
-        <>
-          {header}
-          <Card pad={false} style={{ overflow: 'hidden' }}>
-            <View style={{ flexDirection: 'row' }}>
-              {/* Sabit isim sütunu */}
-              <View style={{ width: nameW, borderRightWidth: 1, borderColor: t.border, backgroundColor: t.surface }}>
-                <View style={{ height: HEAD_H, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: t.surfaceAlt, borderBottomWidth: 1, borderColor: t.border }}>
-                  <T size={12} weight="800" muted>
-                    Personel
-                  </T>
-                </View>
-                {planStaff.map((s) => (
-                  <View key={s.id} style={{ height: ROW_H, justifyContent: 'center', paddingHorizontal: 10, borderBottomWidth: 1, borderColor: t.border }}>
-                    <T size={13} weight="700" numberOfLines={1}>
-                      {s.name}
-                    </T>
-                    {!s.canNobet ? (
-                      <T size={10} muted numberOfLines={1}>
-                        nöbet tutmaz
-                      </T>
-                    ) : null}
-                  </View>
-                ))}
-                {(['Nöbetçi', 'Mesai'] as const).map((l) => (
-                  <View key={l} style={{ height: 34, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: t.surfaceAlt, borderBottomWidth: 1, borderColor: t.border }}>
-                    <T size={11.5} weight="800" numberOfLines={1}>
-                      {l} (olan/ihtiyaç)
-                    </T>
-                  </View>
-                ))}
-              </View>
-
-              {/* Gün sütunları (yatay kaydırma) */}
-              <ScrollView horizontal showsHorizontalScrollIndicator style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 0 }}>
-                <View>
-                  <View style={{ flexDirection: 'row' }}>
-                    <View style={{ flexDirection: 'row', height: HEAD_H }}>
-                      {days.map((d) => {
-                        const label = `${d.day} ${monthName} ${DOW_TR_SHORT[d.dow]}${d.holiday ? ', ' + d.holiday.name + (d.holiday.half ? ' (yarım gün)' : '') : ''}`;
-                        return (
-                          <View
-                            key={d.day}
-                            accessible
-                            accessibilityLabel={label}
-                            style={{
-                              width: DAY_W,
-                              height: HEAD_H,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: colBg(d, t) ?? t.surfaceAlt,
-                              borderRightWidth: 1,
-                              borderBottomWidth: 1,
-                              borderColor: t.border,
-                            }}
-                          >
-                            <T size={13} weight="800">
-                              {d.day}
-                            </T>
-                            <T size={10} muted>
-                              {DOW_TR_SHORT[d.dow]}
-                            </T>
-                            {d.holiday ? (
-                              <View style={{ position: 'absolute', top: 4, right: 4, width: 6, height: 6, borderRadius: 3, backgroundColor: t.danger }} />
-                            ) : null}
-                          </View>
-                        );
-                      })}
-                    </View>
-                    {!statsFixed ? <StatsHead t={t} /> : null}
-                  </View>
-                  {planStaff.map((s) => (
-                    <View key={s.id} style={{ flexDirection: 'row' }}>
-                      <StaffRow staff={s} row={plan.cells?.[s.id]} days={days} t={t} monthName={monthName} onOpen={onOpen} times={times} />
-                      {!statsFixed ? <StatsRow vals={statsById.get(s.id) ?? null} t={t} /> : null}
-                    </View>
-                  ))}
-                  {(['n', 'm'] as const).map((k) => (
-                    <View key={k} style={{ flexDirection: 'row', height: 34 }}>
-                      {days.map((d, i) => {
-                        const have = counts[i][k];
-                        const need = k === 'n' ? d.demand.nobet : d.demand.mesai;
-                        const bad = k === 'n' ? have !== need : settings.mesaiDemandMode === 'exact' ? have !== need : have < need;
-                        return (
-                          <View
-                            key={d.day}
-                            accessible
-                            accessibilityLabel={`${d.day} ${monthName} ${k === 'n' ? 'nöbetçi' : 'mesai'}: ${have}, ihtiyaç ${need}${bad ? ', uyuşmuyor' : ''}`}
-                            style={{
-                              width: DAY_W,
-                              height: 34,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              backgroundColor: bad ? t.dangerSoft : colBg(d, t) ?? t.surfaceAlt,
-                              borderRightWidth: 1,
-                              borderBottomWidth: 1,
-                              borderColor: t.border,
-                            }}
-                          >
-                            <T size={11} weight={bad ? '800' : '600'} color={bad ? t.danger : undefined}>
-                              {have}/{need}
-                            </T>
-                          </View>
-                        );
-                      })}
-                      {!statsFixed ? <View style={{ width: STAT_W * 5, height: 34, borderBottomWidth: 1, borderLeftWidth: 1, borderColor: t.border }} /> : null}
-                    </View>
-                  ))}
-                </View>
-              </ScrollView>
-
-              {/* Geniş ekranda sabit istatistik sütunları */}
-              {statsFixed ? (
-                <View>
-                  <StatsHead t={t} />
-                  {planStaff.map((s) => (
-                    <StatsRow key={s.id} vals={statsById.get(s.id) ?? null} t={t} />
-                  ))}
-                  {[0, 1].map((i) => (
-                    <View key={i} style={{ width: STAT_W * 5, height: 34, borderBottomWidth: 1, borderLeftWidth: 1, borderColor: t.border }} />
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          </Card>
-          <T size={12} muted>
-            {isWide ? 'Bir hücreye tıklayarak' : 'Bir hücreye dokunarak'} görevi düzenleyebilir, kilitleyebilir veya personel değiştirebilirsiniz. Kırmızı sayılar günlük ihtiyaçla uyuşmayan günleri gösterir.
+    <Screen>
+      {header}
+      {focus && missing > 0 ? (
+        <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.primarySoft, marginBottom: 12 }}>
+          <AlertTriangle size={18} strokeWidth={ICON} color={t.primary} />
+          <T size={13} color={t.primary} style={{ flex: 1 }}>
+            <T size={13} weight="700" color={t.primary}>
+              {fmtDayLong(year, month, focus.day, locale)}:{' '}
+            </T>
+            {focusStaff
+              ? tr('v3.schedule.focusHint', { count: missing, type: tr(`v3.cell.${focusValue}`) })
+              : tr('v3.schedule.focusNoOne', { count: missing, type: tr(`v3.cell.${focusValue}`) })}
           </T>
+        </View>
+      ) : null}
 
-          <Legend />
-
-          <Card style={{ gap: 8 }}>
-            <T weight="800">Kural Kontrolü</T>
-            {app.violations.length === 0 ? (
-              <T size={13} weight="800" color={t.success}>
-                Kural ihlali yok
+      <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 14, backgroundColor: t.surface, overflow: 'hidden', marginHorizontal: -4 }}>
+        {/* İsim sütunu */}
+        <View style={{ width: NAME_W, borderRightWidth: 1, borderRightColor: t.border }}>
+          <View style={{ height: HEAD_H, justifyContent: 'center', paddingLeft: 12, borderBottomWidth: 1, borderBottomColor: t.border }}>
+            <T size={13} muted numberOfLines={1}>
+              {fmtMonth(year, month, locale)}
+            </T>
+          </View>
+          {ctx.staff.map((s) => (
+            <View key={s.id} style={{ height: ROW_H, justifyContent: 'center', paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
+              <T size={13} weight="500" numberOfLines={1}>
+                {shortName(s.name)}
               </T>
-            ) : (
-              <>
-                {hardV.map((v, i) => (
-                  <T key={'h' + i} size={12.5} color={t.danger}>
-                    • {v.message}
-                  </T>
-                ))}
-                {softV.map((v, i) => (
-                  <T key={'s' + i} size={12.5} color={t.warning}>
-                    • {v.message}
-                  </T>
-                ))}
-              </>
-            )}
-          </Card>
-        </>
-      )}
+            </View>
+          ))}
+        </View>
 
-      <CellEditorSheet visible={!!sel} staffId={sel?.staffId ?? null} day={sel?.day ?? null} onClose={closeSheet} />
+        {/* Günler */}
+        <ScrollView horizontal ref={hScroll} showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
+          <View>
+            <View style={{ flexDirection: 'row', height: HEAD_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
+              {days.map((d) => {
+                const off = d.dow === 0 || d.dow === 6 || d.kind === 'holiday';
+                const hot = focus?.day === d.day;
+                return (
+                  <View key={d.day} style={{ width: COL, alignItems: 'center', justifyContent: 'center', backgroundColor: off ? t.surfaceAlt : 'transparent' }}>
+                    <T size={11} color={hot ? t.primary : t.textMuted} style={{ lineHeight: 13 }}>
+                      {fmtWeekdayShort(year, month, d.day, locale)}
+                    </T>
+                    <T size={12} weight="700" tabular color={hot ? t.primary : t.text} style={{ lineHeight: 15 }}>
+                      {d.day}
+                    </T>
+                  </View>
+                );
+              })}
+            </View>
+            {ctx.staff.map((s) => (
+              <View key={s.id} style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
+                {days.map((d) => {
+                  const c = cells[s.id]?.[d.day];
+                  const type: CellType = c?.t ?? 'BOS';
+                  const off = d.dow === 0 || d.dow === 6 || d.kind === 'holiday';
+                  return (
+                    <View key={d.day} style={{ width: COL, alignItems: 'center', justifyContent: 'center', backgroundColor: off ? t.surfaceAlt : 'transparent' }}>
+                      <Cell
+                        type={type}
+                        locked={!!c?.locked}
+                        glow={!!focus && focus.day === d.day && focusStaff === s.id}
+                        selected={sel?.staffId === s.id && sel.day === d.day}
+                        letter={type === 'BOS' ? '' : tr(`v3.letter.${type}`)}
+                        label={`${s.name}, ${fmtDayShort(year, month, d.day, locale)}, ${tr(`v3.cell.${type}`)}`}
+                        onPress={() => {
+                          setMsg(null);
+                          setSel({ staffId: s.id, day: d.day });
+                        }}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
 
-      <Sheet
-        visible={clearOpen}
-        onClose={() => setClearOpen(false)}
-        title="Çizelgeyi temizle"
-        footer={
-          <>
-            <Button title="Vazgeç" variant="ghost" onPress={() => setClearOpen(false)} />
-            <Button
-              title="Evet, temizle"
-              variant="danger"
-              onPress={() => {
-                setClearOpen(false);
-                runAction('clear', async () => {
-                  await app.clearSchedule();
-                  return 'Çizelge temizlendi.';
-                });
-              }}
+        {/* Toplam nöbet */}
+        <View style={{ width: TOT_W, borderLeftWidth: 1, borderLeftColor: t.border }}>
+          <View style={{ height: HEAD_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.border }}>
+            <T size={12} muted>
+              {tr('v3.letter.NOBET')}
+            </T>
+          </View>
+          {ctx.staff.map((s) => {
+            let n = 0;
+            for (const d of days) if (cells[s.id]?.[d.day]?.t === 'NOBET') n++;
+            return (
+              <View key={s.id} style={{ height: ROW_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.border }}>
+                <T size={12} weight="600" tabular>
+                  {n}
+                </T>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+        <Pill tone="nobet">{`${tr('v3.letter.NOBET')} · ${tr('v3.cell.NOBET')}`}</Pill>
+        <Pill tone="mesai">{`${tr('v3.letter.MESAI')} · ${tr('v3.cell.MESAI')}`}</Pill>
+        <Pill tone="rest">{`${tr('v3.letter.DINLENME')} · ${tr('v3.cell.DINLENME')}`}</Pill>
+        <Pill tone="neutral">{`${tr('v3.letter.IZIN')} · ${tr('v3.cell.IZIN')}`}</Pill>
+      </View>
+      <Muted style={{ marginTop: 14 }}>{tr('v3.schedule.editHint')}</Muted>
+
+      <Sheet visible={!!sel} onClose={closeSheet} closeLabel={tr('v3.common.close')}>
+        {sel && selStaff && previews ? (
+          <View>
+            <T size={16} weight="600">
+              {selStaff.name}
+            </T>
+            <T size={13} muted tabular style={{ marginTop: 2 }}>
+              {tr('v3.schedule.cellNow', { date: fmtDayShort(year, month, sel.day, locale), type: tr(`v3.cell.${selCell?.t ?? 'BOS'}`) })}
+            </T>
+            <OptionGrid
+              options={EDIT_OPTIONS.map((v) => ({
+                value: v,
+                label: tr(`v3.cell.${v}`),
+              }))}
+              value={selCell && (EDIT_OPTIONS as string[]).includes(selCell.t) ? (selCell.t as LockValue) : undefined}
+              onSelect={choose}
             />
-          </>
-        }
-      >
-        <T>{monthName} {app.year} çizelgesi (kilitler dahil) silinecek. Bu işlem geri alınamaz.</T>
+            {/* Canlı kural durumu: her seçenek için önceden doğrulanmış */}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: -4, marginBottom: 12 }}>
+              {EDIT_OPTIONS.map((v) => {
+                const lv = previews[v].level;
+                return (
+                  <View key={v} style={{ flex: 1, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 4 }}>
+                    {lv === 'legal' ? <Lock size={12} strokeWidth={ICON} color={t.danger} /> : null}
+                    <T size={11} color={lv === 'legal' ? t.danger : lv === 'preference' ? t.warning : t.textMuted}>
+                      {tr(`v3.schedule.level.${lv}`)}
+                    </T>
+                  </View>
+                );
+              })}
+            </View>
+            {msg ? (
+              <Alert
+                tone={msg.tone}
+                icon={(c) => (msg.tone === 'bad' ? <Lock size={18} strokeWidth={ICON} color={c} /> : <AlertTriangle size={18} strokeWidth={ICON} color={c} />)}
+              >
+                {msg.text}
+              </Alert>
+            ) : null}
+            {selCell?.locked ? (
+              <View style={{ marginTop: 8 }}>
+                <LinkButton title={tr('v3.schedule.unlock')} onPress={unlock} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </Sheet>
-
-      <PublishTeamSheet visible={publishOpen} onClose={() => setPublishOpen(false)} />
-
-      <GenerationOverlay />
     </Screen>
   );
 }

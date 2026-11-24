@@ -8,8 +8,8 @@ import { getHolidays } from '../../core/holidays';
 import { DEFAULT_SETTINGS, MONTHS_TR } from '../../core/types';
 import { decodeShareToken } from '../../features/social/shareCodec';
 import { useI18n } from '../../i18n';
-import { Badge, Button, Card, Notice, Screen, T } from '../../ui/kit';
-import { radius, space, useTheme } from '../../ui/theme';
+import { Alert, Header, LinkButton, List, Pill, Screen, T, Title } from '../../ui/kit';
+import { radius, useTheme } from '../../ui/theme';
 
 const DOW_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 const DOW_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -44,31 +44,22 @@ export default function ShareCalendarScreen() {
   const dowHeaders = locale === 'en' ? DOW_EN : DOW_TR;
 
   return (
-    <Screen
-      title={snapshot ? snapshot.label : tr('social.shareReadOnlyTitle')}
-      subtitle={tr('social.shareReadOnlySub')}
-      right={
-        <Button
-          title="VardiyaPro"
-          variant="ghost"
-          icon={<ArrowLeft size={15} color={t.text} />}
-          onPress={() => router.navigate('/')}
-        />
-      }
-    >
+    <Screen>
+      <Header
+        left={<LinkButton title="VardiyaPro" icon={<ArrowLeft size={16} strokeWidth={1.5} color={t.primary} />} onPress={() => router.navigate('/')} />}
+      />
+      <Title size={26}>{snapshot ? snapshot.label : tr('social.shareReadOnlyTitle')}</Title>
       {!snapshot || !calendar ? (
-        <Notice tone="danger">
-          <T>{tr('social.shareInvalid')}</T>
-        </Notice>
+        <Alert tone="bad">{tr('social.shareInvalid')}</Alert>
       ) : (
-        <Card style={{ gap: 12, padding: space.md }}>
+        <List padded style={{ gap: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <T size={17} weight="900">
               {MONTHS_TR[snapshot.month - 1]} {snapshot.year}
             </T>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Lock size={13} color={t.textMuted} />
-              <Badge text={tr('social.shareReadOnlyTitle')} color={t.primary} bg={t.primarySoft} />
+              <Pill tone="accent">{tr('social.shareReadOnlyTitle')}</Pill>
             </View>
           </View>
 
@@ -133,7 +124,7 @@ export default function ShareCalendarScreen() {
               </View>
             ))}
           </View>
-        </Card>
+        </List>
       )}
     </Screen>
   );

@@ -36,8 +36,8 @@
   /* Motion (GPU-only: transform, opacity) */
   --vp-ease-open: cubic-bezier(0.16, 1, 0.3, 1);
   --vp-ease-close: cubic-bezier(0.7, 0, 0.84, 0);
-  --vp-duration-open: 220ms;
-  --vp-duration-close: 120ms;
+  --vp-duration-open: 300ms;
+  --vp-duration-close: 170ms;
   --vp-duration-instant: 100ms;
 }
 

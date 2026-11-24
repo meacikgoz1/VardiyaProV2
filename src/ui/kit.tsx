@@ -1,114 +1,65 @@
-import { ChevronDown, X } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+/**
+ * v3 arayüz kiti — docs/design/v3-maket.html ile birebir.
+ * Yalnızca transform/opacity animasyonu; azaltılmış hareket desteklenir; dokunma hedefleri ≥ 44px.
+ */
+import { Minus, Plus } from 'lucide-react-native';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Animated,
   Easing,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  StyleProp,
   StyleSheet,
-  Switch as RNSwitch,
   Text,
   TextInput,
-  TextInputProps,
-  TextStyle,
   View,
-  ViewStyle,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
 } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { triggerHaptic } from '../lib/haptics';
-import { fontSans, radius, space, useLayout, useTheme } from './theme';
+import { fontSans, useLayout, useTheme } from './theme';
 
-const useNative = Platform.OS !== 'web';
-const EASE_OPEN = Easing.bezier(0.16, 1, 0.3, 1);
-const EASE_CLOSE = Easing.bezier(0.7, 0, 0.84, 0);
+export const useNative = Platform.OS !== 'web';
+export const EASE_OPEN = Easing.bezier(0.16, 1, 0.3, 1);
+export const EASE_CLOSE = Easing.bezier(0.7, 0, 0.84, 0);
+export const DUR_OPEN = 300;
+export const DUR_CLOSE = 170;
+export const ICON = 1.5;
 
-function useReduceMotion(): boolean {
+export function useReduceMotion(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduced).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReduced);
+    return () => sub?.remove?.();
   }, []);
   return reduced;
 }
 
-/** GPU-only giriş animasyonu (220ms ease-open, prefers-reduced-motion uyumlu). */
-export function FadeIn({
-  children,
-  delay = 0,
-  style,
-}: {
-  children: React.ReactNode;
-  delay?: number;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const reduced = useReduceMotion();
-  const [v] = useState(() => new Animated.Value(reduced ? 1 : 0));
-  useEffect(() => {
-    if (reduced) {
-      v.setValue(1);
-      return;
-    }
-    Animated.timing(v, {
-      toValue: 1,
-      duration: 220,
-      delay,
-      easing: EASE_OPEN,
-      useNativeDriver: useNative,
-    }).start();
-  }, [v, delay, reduced]);
-  return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: v,
-          transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
-        },
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
+/** Basma geri bildirimi (~130ms ölçek) */
+function pressStyle(pressed: boolean, reduced: boolean): ViewStyle {
+  return pressed && !reduced ? { transform: [{ scale: 0.98 }], opacity: 0.92 } : {};
 }
 
-export function Card({
-  children,
-  style,
-  pad = true,
-}: {
-  children: React.ReactNode;
-  style?: StyleProp<ViewStyle>;
-  pad?: boolean;
-}) {
-  const t = useTheme();
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: t.surface,
-          borderRadius: radius.lg,
-          borderWidth: 1,
-          borderColor: t.border,
-          padding: pad ? space.lg : 0,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
-  );
-}
+// ---------------------------------------------------------------------------
+// Metin
+// ---------------------------------------------------------------------------
 
 export function T({
   children,
-  size = 14,
+  size = 15,
   weight = '400',
   muted,
   color,
   tabular,
+  center,
   style,
   numberOfLines,
 }: {
@@ -118,6 +69,7 @@ export function T({
   muted?: boolean;
   color?: string;
   tabular?: boolean;
+  center?: boolean;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
@@ -131,7 +83,8 @@ export function T({
           fontSize: size,
           fontWeight: weight,
           ...(fontSans ? { fontFamily: fontSans } : {}),
-          ...(tabular ? { fontVariant: ['tabular-nums'] as ('tabular-nums')[] } : {}),
+          ...(tabular ? { fontVariant: ['tabular-nums'] as 'tabular-nums'[] } : {}),
+          ...(center ? { textAlign: 'center' as const } : {}),
         },
         style,
       ]}
@@ -141,473 +94,674 @@ export function T({
   );
 }
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
-export function Button({
-  title,
-  onPress,
-  icon,
-  variant = 'primary',
-  disabled,
-  loading,
-  size = 'md',
-  style,
-  testID,
-}: {
-  title?: string;
-  onPress?: () => void;
-  icon?: React.ReactNode;
-  variant?: Variant;
-  disabled?: boolean;
-  loading?: boolean;
-  size?: 'sm' | 'md' | 'lg';
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-}) {
-  const t = useTheme();
-  const reduced = useReduceMotion();
-  const [scale] = useState(() => new Animated.Value(1));
-  const bg =
-    variant === 'primary' ? t.primary : variant === 'danger' ? t.danger : variant === 'secondary' ? t.surfaceAlt : 'transparent';
-  const fg = variant === 'primary' ? t.onPrimary : variant === 'danger' ? '#FFFFFF' : t.text;
-  const padV = size === 'lg' ? 14 : size === 'sm' ? 8 : 11;
-  const padH = size === 'lg' ? 24 : size === 'sm' ? 12 : 16;
-  const minH = size === 'lg' ? 48 : size === 'sm' ? 40 : 44;
-  const press = (to: number) => {
-    if (reduced) return;
-    Animated.timing(scale, { toValue: to, duration: 100, easing: EASE_OPEN, useNativeDriver: useNative }).start();
-  };
+/** Büyük ekran başlığı (30px) */
+export function Title({ children, size = 30, style }: { children: React.ReactNode; size?: number; style?: StyleProp<TextStyle> }) {
   return (
-    <Animated.View style={[{ transform: [{ scale }], opacity: disabled ? 0.45 : 1 }, style]}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        hitSlop={size === 'sm' ? 4 : 0}
-        disabled={disabled || loading}
-        onPress={() => {
-          triggerHaptic(variant === 'primary' ? 'light' : 'selection');
-          onPress?.();
-        }}
-        onPressIn={() => press(0.98)}
-        onPressOut={() => press(1)}
-        style={{
-          backgroundColor: bg,
-          borderRadius: radius.md,
-          minHeight: minH,
-          paddingVertical: padV,
-          paddingHorizontal: padH,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          borderWidth: variant === 'ghost' || variant === 'secondary' ? 1 : 0,
-          borderColor: t.border,
-        }}
-      >
-        {loading ? <ActivityIndicator size="small" color={fg} /> : icon}
-        {title ? (
-          <Text
-            style={{
-              color: fg,
-              fontWeight: '600',
-              fontSize: size === 'lg' ? 15.5 : size === 'sm' ? 13 : 14,
-              ...(fontSans ? { fontFamily: fontSans } : {}),
-            }}
-          >
-            {title}
-          </Text>
-        ) : null}
-      </Pressable>
-    </Animated.View>
+    <T size={size} weight="700" tabular style={[{ letterSpacing: -0.6, marginTop: 2, marginBottom: 20 }, style]}>
+      {children}
+    </T>
   );
 }
 
-export function IconBtn({
+/** Küçük büyük harf bölüm etiketi */
+export function SectionLabel({ children, first }: { children: React.ReactNode; first?: boolean }) {
+  return (
+    <T size={13} weight="600" muted style={{ textTransform: 'uppercase', letterSpacing: 0.5, marginTop: first ? 0 : 24, marginBottom: 8 }}>
+      {children}
+    </T>
+  );
+}
+
+export function Muted({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+  return (
+    <T size={13} muted style={[{ lineHeight: 19 }, style]}>
+      {children}
+    </T>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Logo: döngü yayı = vardiya rotasyonu, mavi nokta = "şimdi"
+// ---------------------------------------------------------------------------
+
+export function LogoMark({ size = 30 }: { size?: number }) {
+  const t = useTheme();
+  return (
+    <View
+      accessibilityLabel="VardiyaPro"
+      style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: t.text, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Svg width={size * 0.67} height={size * 0.67} viewBox="0 0 24 24" fill="none">
+        <Path d="M12 4a8 8 0 0 1 8 8" stroke={t.bg} strokeWidth={2.6} strokeLinecap="round" />
+        <Path d="M20 12a8 8 0 1 1-8-8" stroke={t.bg} strokeWidth={2.6} strokeLinecap="round" opacity={0.45} />
+        <Circle cx={20} cy={12} r={2.4} fill={t.primary} />
+      </Svg>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ekran: kaydırınca beliren bulanık başlık
+// ---------------------------------------------------------------------------
+
+export function Screen({
+  children,
+  scrollRef,
+  footer,
+}: {
+  children: React.ReactNode;
+  scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
+  /** Kaydırmanın dışında, altta sabit alan (örn. ana buton) */
+  footer?: React.ReactNode;
+}) {
+  const t = useTheme();
+  const { isMedium } = useLayout();
+  const [blur] = useState(() => new Animated.Value(0));
+  const shown = useRef(false);
+  const blurRef = useRef<React.ComponentRef<typeof View>>(null);
+
+  useEffect(() => {
+    // Web: gerçek arka plan bulanıklığı + yumuşak maske (RN stil sistemi desteklemediği için DOM üzerinden)
+    if (Platform.OS !== 'web') return;
+    const el = blurRef.current as unknown as HTMLElement | null;
+    if (!el || !el.style) return;
+    el.style.setProperty('backdrop-filter', 'blur(14px)');
+    el.style.setProperty('-webkit-backdrop-filter', 'blur(14px)');
+    el.style.setProperty('mask-image', 'linear-gradient(to bottom, #000 35%, transparent)');
+    el.style.setProperty('-webkit-mask-image', 'linear-gradient(to bottom, #000 35%, transparent)');
+    el.style.setProperty('background', `linear-gradient(to bottom, ${t.bg}, transparent)`);
+  }, [t.bg]);
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const on = e.nativeEvent.contentOffset.y > 8;
+    if (on === shown.current) return;
+    shown.current = on;
+    Animated.timing(blur, { toValue: on ? 1 : 0, duration: 160, useNativeDriver: useNative }).start();
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScrollView
+        ref={scrollRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32, width: '100%', maxWidth: isMedium ? 720 : undefined, alignSelf: 'center' }}
+      >
+        {children}
+      </ScrollView>
+      <Animated.View
+        ref={blurRef}
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 56,
+          opacity: blur,
+          ...(Platform.OS === 'web' ? {} : { backgroundColor: t.bg }),
+        }}
+      />
+      {footer ? <View style={{ paddingHorizontal: 20, paddingBottom: 16, paddingTop: 8, backgroundColor: t.bg }}>{footer}</View> : null}
+    </View>
+  );
+}
+
+export function Header({ left, right, center }: { left?: React.ReactNode; right?: React.ReactNode; center?: React.ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>{left}</View>
+      {center ? <View style={{ flexShrink: 1 }}>{center}</View> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 44, justifyContent: 'flex-end' }}>{right}</View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Liste
+// ---------------------------------------------------------------------------
+
+export function List({ children, padded, style }: { children: React.ReactNode; padded?: boolean; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  const items = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View
+      style={[
+        { backgroundColor: t.surface, borderRadius: 14, borderWidth: 1, borderColor: t.border, paddingHorizontal: 16 },
+        padded ? { paddingVertical: 16 } : null,
+        style,
+      ]}
+    >
+      {padded
+        ? children
+        : items.map((c, i) => (
+            <View key={i} style={i < items.length - 1 ? { borderBottomWidth: 1, borderBottomColor: t.border } : null}>
+              {c}
+            </View>
+          ))}
+    </View>
+  );
+}
+
+export function Row({
   children,
   onPress,
   label,
-  active,
+  style,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
-  label: string;
-  active?: boolean;
+  label?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
-  const t = useTheme();
+  const reduced = useReduceMotion();
+  const base: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 };
+  if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        width: 44,
-        height: 44,
-        borderRadius: radius.md,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: active ? t.primarySoft : pressed ? t.surfaceAlt : 'transparent',
-        borderWidth: 1,
-        borderColor: t.border,
-      })}
+      onPress={() => {
+        triggerHaptic('selection');
+        onPress();
+      }}
+      style={({ pressed }) => [base, { opacity: pressed && !reduced ? 0.6 : 1 }, style]}
     >
       {children}
     </Pressable>
   );
 }
 
-export function Toggle({
-  value,
-  onChange,
-  label,
+/** Satırdaki ad + alt satır bloğu */
+export function RowText({ title, sub, titleSize = 16 }: { title: React.ReactNode; sub?: React.ReactNode; titleSize?: number }) {
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <T size={titleSize} weight="500" numberOfLines={1} tabular>
+        {title}
+      </T>
+      {sub ? (
+        <T size={13} muted tabular style={{ marginTop: 2 }}>
+          {sub}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
+export function Avatar({ text, children }: { text?: string; children?: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: t.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+      {children ?? (
+        <T size={13} weight="600" muted>
+          {text}
+        </T>
+      )}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pill (soft, %12 arka plan) ve ikon karosu
+// ---------------------------------------------------------------------------
+
+export type Tone = 'nobet' | 'mesai' | 'rest' | 'danger' | 'neutral' | 'accent';
+
+export function useTone(tone: Tone): { fg: string; bg: string } {
+  const t = useTheme();
+  switch (tone) {
+    case 'nobet':
+      return { fg: t.cell.NOBET.fg, bg: t.cell.NOBET.bg };
+    case 'mesai':
+      return { fg: t.cell.MESAI.fg, bg: t.cell.MESAI.bg };
+    case 'rest':
+      return { fg: t.cell.DINLENME.fg, bg: t.cell.IZIN.bg };
+    case 'danger':
+      return { fg: t.danger, bg: t.dangerSoft };
+    case 'accent':
+      return { fg: t.primary, bg: t.primarySoft };
+    default:
+      return { fg: t.textMuted, bg: t.surfaceAlt };
+  }
+}
+
+export function Pill({ tone, icon, children }: { tone: Tone; icon?: React.ReactNode; children: React.ReactNode }) {
+  const c = useTone(tone);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: c.bg }}>
+      {icon}
+      <T size={12} weight="600" color={c.fg} tabular numberOfLines={1}>
+        {children}
+      </T>
+    </View>
+  );
+}
+
+export function IconTile({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  const c = useTone(tone);
+  return <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>{children}</View>;
+}
+
+// ---------------------------------------------------------------------------
+// Düğmeler
+// ---------------------------------------------------------------------------
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'dangerGhost';
+
+export function Button({
+  title,
+  onPress,
+  variant = 'primary',
+  icon,
   disabled,
+  style,
+  flex,
 }: {
-  value: boolean;
-  onChange: (v: boolean) => void;
-  label?: string;
+  title: string;
+  onPress?: () => void;
+  variant?: ButtonVariant;
+  icon?: (color: string) => React.ReactNode;
   disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  flex?: boolean;
 }) {
   const t = useTheme();
+  const reduced = useReduceMotion();
+  const bg = variant === 'primary' ? t.primary : variant === 'secondary' ? t.surfaceAlt : 'transparent';
+  const fg = variant === 'primary' ? t.onPrimary : variant === 'secondary' ? t.text : variant === 'dangerGhost' ? t.danger : t.primary;
+  const ghost = variant === 'ghost' || variant === 'dangerGhost';
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <RNSwitch
-        accessibilityLabel={label}
-        disabled={disabled}
-        value={value}
-        onValueChange={(next) => {
-          triggerHaptic('selection');
-          onChange(next);
-        }}
-        trackColor={{ false: t.border, true: t.primary }}
-        thumbColor="#FFFFFF"
-        {...(Platform.OS === 'web' ? ({ activeThumbColor: '#FFFFFF' } as object) : {})}
-      />
-      {label ? (
-        <T size={12.5} weight="700" color={value ? t.primary : t.textMuted}>
-          {label}
-        </T>
-      ) : null}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress?.();
+      }}
+      style={({ pressed }) => [
+        {
+          minHeight: ghost ? 44 : 52,
+          borderRadius: 14,
+          backgroundColor: bg,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          paddingHorizontal: 16,
+          opacity: disabled ? 0.45 : 1,
+        },
+        flex ? { flex: 1 } : null,
+        pressStyle(pressed, reduced),
+        style,
+      ]}
+    >
+      {icon?.(fg)}
+      <T size={16} weight="600" color={fg} tabular>
+        {title}
+      </T>
+    </Pressable>
   );
 }
 
-export function Badge({ text, color, bg }: { text: string; color?: string; bg?: string }) {
+export function IconButton({ label, onPress, children }: { label: string; onPress?: () => void; children: React.ReactNode }) {
+  const reduced = useReduceMotion();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        triggerHaptic('selection');
+        onPress?.();
+      }}
+      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, pressStyle(pressed, reduced)]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+export function LinkButton({ title, onPress, icon, color }: { title: string; onPress?: () => void; icon?: React.ReactNode; color?: string }) {
   const t = useTheme();
   return (
-    <View style={{ backgroundColor: bg ?? t.primarySoft, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, alignSelf: 'flex-start' }}>
-      <Text style={{ color: color ?? t.primary, fontSize: 11.5, fontWeight: '700' }}>{text}</Text>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => ({ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.6 : 1 })}
+    >
+      {icon}
+      <T size={15} color={color ?? t.primary}>
+        {title}
+      </T>
+    </Pressable>
   );
 }
 
-export function Field({
-  label,
-  hint,
-  style,
-  ...rest
-}: TextInputProps & { label?: string; hint?: string }) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: 5, flexGrow: 1 }}>
-      {label ? (
-        <T size={12.5} weight="600" muted>
-          {label}
-        </T>
-      ) : null}
-      <TextInput
-        placeholderTextColor={t.textMuted}
-        accessibilityLabel={label}
-        {...rest}
-        style={[
-          {
-            backgroundColor: t.surfaceAlt,
-            borderWidth: 1,
-            borderColor: t.border,
-            borderRadius: radius.md,
-            paddingHorizontal: 12,
-            paddingVertical: Platform.OS === 'web' ? 10 : 8,
-            color: t.text,
-            fontSize: 14,
-            minWidth: 60,
-          },
-          style,
-        ]}
-      />
-      {hint ? (
-        <T size={11.5} muted>
-          {hint}
-        </T>
-      ) : null}
-    </View>
-  );
-}
+// ---------------------------------------------------------------------------
+// Kontroller
+// ---------------------------------------------------------------------------
 
-/** Sayı girişi: − / + düğmeli */
 export function Stepper({
   value,
   onChange,
   min = 0,
   max = 99,
   label,
+  disabled,
 }: {
   value: number;
   onChange: (v: number) => void;
   min?: number;
   max?: number;
-  label?: string;
+  label: string;
+  disabled?: boolean;
 }) {
   const t = useTheme();
-  const btn = (txt: string, d: number) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label ?? ''} ${d > 0 ? 'artır' : 'azalt'}`}
-      hitSlop={4}
-      onPress={() => {
-        triggerHaptic('selection');
-        onChange(Math.max(min, Math.min(max, value + d)));
-      }}
-      style={({ pressed }) => ({
-        width: 36,
-        height: 36,
-        borderRadius: radius.sm,
-        backgroundColor: pressed ? t.border : t.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: t.border,
-      })}
-    >
-      <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{txt}</Text>
-    </Pressable>
-  );
+  const reduced = useReduceMotion();
+  const btn = (dir: -1 | 1) => {
+    const next = Math.max(min, Math.min(max, value + dir));
+    const off = disabled || next === value;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label} ${dir < 0 ? '−' : '+'}`}
+        accessibilityState={{ disabled: off }}
+        disabled={off}
+        onPress={() => {
+          triggerHaptic('selection');
+          onChange(next);
+        }}
+        style={({ pressed }) => [
+          {
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: t.border,
+            backgroundColor: t.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: off ? 0.4 : 1,
+          },
+          pressStyle(pressed, reduced),
+        ]}
+      >
+        {dir < 0 ? <Minus size={16} strokeWidth={ICON} color={t.text} /> : <Plus size={16} strokeWidth={ICON} color={t.text} />}
+      </Pressable>
+    );
+  };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {btn('−', -1)}
-      <T weight="700" size={14} tabular style={{ minWidth: 26, textAlign: 'center' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, opacity: disabled ? 0.4 : 1 }} accessibilityLabel={`${label}: ${value}`}>
+      {btn(-1)}
+      <T size={17} weight="600" tabular center style={{ minWidth: 28 }}>
         {value}
       </T>
-      {btn('+', 1)}
+      {btn(1)}
     </View>
   );
 }
 
-export function Sheet({
-  visible,
-  onClose,
-  title,
-  children,
-  footer,
-  maxWidth = 520,
-  slideOver = false,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
-  maxWidth?: number;
-  /** Masaüstünde sağdan açılan bağlam çekmecesi (Desktop Slide-over) */
-  slideOver?: boolean;
-}) {
+export function Switch({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   const t = useTheme();
   const reduced = useReduceMotion();
-  const { isMedium, height } = useLayout();
-  const [shown, setShown] = useState(visible);
-  if (visible && !shown) {
-    setShown(true);
-  }
-  const [p] = useState(() => new Animated.Value(visible ? 1 : 0));
-  const isSlideOver = slideOver && isMedium;
-
+  const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
-    if (visible) {
-      if (reduced) {
-        p.setValue(1);
-      } else {
-        Animated.timing(p, { toValue: 1, duration: 220, easing: EASE_OPEN, useNativeDriver: useNative }).start();
-      }
-    } else if (reduced) {
-      p.setValue(0);
-      const id = setTimeout(() => setShown(false), 0);
-      return () => clearTimeout(id);
-    } else {
-      Animated.timing(p, { toValue: 0, duration: 120, easing: EASE_CLOSE, useNativeDriver: useNative }).start(
-        ({ finished }) => finished && setShown(false),
-      );
-    }
-  }, [visible, p, reduced]);
-
+    if (reduced) x.setValue(value ? 1 : 0);
+    else Animated.timing(x, { toValue: value ? 1 : 0, duration: 150, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+  }, [value, reduced, x]);
   return (
-    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose}>
-      <Animated.View
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            backgroundColor: 'rgba(0,0,0,0.52)',
-            opacity: p,
-            justifyContent: isSlideOver ? 'center' : isMedium ? 'center' : 'flex-end',
-            alignItems: isSlideOver ? 'flex-end' : 'center',
-          },
-        ]}
-      >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Kapat" />
-        <Animated.View
-          style={{
-            width: '100%',
-            maxWidth: isSlideOver ? 420 : maxWidth,
-            height: isSlideOver ? '100%' : undefined,
-            transform: isSlideOver
-              ? [{ translateX: p.interpolate({ inputRange: [0, 1], outputRange: [420, 0] }) }]
-              : [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [isMedium ? 16 : 96, 0] }) }],
-          }}
-        >
-        <View
-          style={{
-            width: '100%',
-            maxWidth: isSlideOver ? 420 : maxWidth,
-            height: isSlideOver ? '100%' : undefined,
-            maxHeight: isSlideOver ? height : height * 0.9,
-            backgroundColor: t.surface,
-            borderRadius: isSlideOver ? 0 : radius.xl,
-            borderTopLeftRadius: isSlideOver ? radius.lg : radius.xl,
-            borderBottomLeftRadius: isSlideOver ? radius.lg : isMedium ? radius.xl : 0,
-            borderBottomRightRadius: isSlideOver ? 0 : isMedium ? radius.xl : 0,
-            borderWidth: 1,
-            borderColor: t.border,
-            overflow: 'hidden',
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', padding: space.lg, borderBottomWidth: 1, borderBottomColor: t.border }}>
-            <T size={17} weight="800" style={{ flex: 1 }}>
-              {title}
-            </T>
-            <IconBtn label="Kapat" onPress={onClose}>
-              <X size={18} strokeWidth={1.5} color={t.text} />
-            </IconBtn>
-          </View>
-          <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-          {footer ? (
-            <View style={{ padding: space.lg, borderTopWidth: 1, borderTopColor: t.border, flexDirection: 'row', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-              {footer}
-            </View>
-          ) : null}
-        </View>
-        </Animated.View>
-      </Animated.View>
-    </Modal>
-  );
-}
-
-export function StatTile({
-  label,
-  value,
-  icon,
-  tone,
-  sub,
-}: {
-  label: string;
-  value: string | number;
-  icon?: React.ReactNode;
-  tone?: string;
-  sub?: string;
-}) {
-  const t = useTheme();
-  return (
-    <Card style={{ flexGrow: 1, flexBasis: 150, minWidth: 150 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        {icon ? (
-          <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: t.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-            {icon}
-          </View>
-        ) : null}
-        <View style={{ flex: 1 }}>
-          <T size={12} muted weight="600" numberOfLines={1}>
-            {label}
-          </T>
-          <T size={String(value).length > 9 ? 16 : 22} weight="800" color={tone} tabular numberOfLines={1}>
-            {value}
-          </T>
-        </View>
-      </View>
-      {sub ? (
-        <T size={11.5} muted style={{ marginTop: 6 }}>
-          {sub}
-        </T>
-      ) : null}
-    </Card>
-  );
-}
-
-export function ProgressBar({ value, color }: { value: number; color?: string }) {
-  const t = useTheme();
-  const reduced = useReduceMotion();
-  const [anim] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    const clamped = Math.max(0, Math.min(1, value));
-    if (reduced) {
-      anim.setValue(clamped);
-      return;
-    }
-    Animated.timing(anim, { toValue: clamped, duration: 220, easing: EASE_OPEN, useNativeDriver: false }).start();
-  }, [anim, value, reduced]);
-  return (
-    <View style={{ height: 10, borderRadius: 999, backgroundColor: t.surfaceAlt, overflow: 'hidden' }}>
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      onPress={() => {
+        triggerHaptic('selection');
+        onChange(!value);
+      }}
+      hitSlop={8}
+      style={{
+        width: 51,
+        height: 31,
+        borderRadius: 16,
+        backgroundColor: value ? '#34C759' : t.surfaceAlt,
+        borderWidth: 1,
+        borderColor: value ? 'transparent' : t.border,
+        justifyContent: 'center',
+      }}
+    >
       <Animated.View
         style={{
-          height: 10,
-          borderRadius: 999,
-          backgroundColor: color ?? t.primary,
-          width: anim.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+          width: 25,
+          height: 25,
+          borderRadius: 13,
+          marginLeft: 2,
+          backgroundColor: '#FFFFFF',
+          shadowColor: '#000',
+          shadowOpacity: 0.2,
+          shadowRadius: 2,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 2,
+          transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }],
+        }}
+      />
+    </Pressable>
+  );
+}
+
+export function Segmented<V extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: { value: V; label: string }[];
+  value: V;
+  onChange: (v: V) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const t = useTheme();
+  return (
+    <View style={[{ flexDirection: 'row', backgroundColor: t.surfaceAlt, borderRadius: 10, padding: 2, marginBottom: 16 }, style]} accessibilityRole="tablist">
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => {
+              triggerHaptic('selection');
+              onChange(o.value);
+            }}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              borderRadius: 8,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: on ? t.surface : 'transparent',
+              ...(on ? { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}),
+            }}
+          >
+            <T size={14} weight={on ? '600' : '400'}>
+              {o.label}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function TextField({
+  value,
+  onChangeText,
+  placeholder,
+  label,
+  autoFocus,
+  onSubmitEditing,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder?: string;
+  label: string;
+  autoFocus?: boolean;
+  onSubmitEditing?: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <View>
+      <T size={13} muted>
+        {label}
+      </T>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={t.textMuted}
+        autoFocus={autoFocus}
+        onSubmitEditing={onSubmitEditing}
+        returnKeyType="done"
+        style={{
+          minHeight: 52,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: t.border,
+          backgroundColor: t.surfaceAlt,
+          color: t.text,
+          fontSize: 16,
+          paddingHorizontal: 14,
+          marginTop: 6,
+          marginBottom: 14,
+          ...(fontSans ? { fontFamily: fontSans } : {}),
         }}
       />
     </View>
   );
 }
 
-export function Empty({ title, text, action }: { title: string; text?: string; action?: React.ReactNode }) {
-  return (
-    <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 36 }}>
-      <T size={16} weight="800">
-        {title}
-      </T>
-      {text ? (
-        <T muted style={{ textAlign: 'center', maxWidth: 460 }}>
-          {text}
-        </T>
-      ) : null}
-      {action}
-    </Card>
-  );
-}
+// ---------------------------------------------------------------------------
+// Uyarı kutusu, ilerleme
+// ---------------------------------------------------------------------------
 
-export function Notice({ tone, title, children }: { tone: 'danger' | 'warning' | 'info' | 'success'; title?: string; children?: React.ReactNode }) {
-  const t = useTheme();
-  const c = tone === 'danger' ? t.danger : tone === 'warning' ? t.warning : tone === 'success' ? t.success : t.primary;
+export function Alert({ tone, icon, children }: { tone: 'bad' | 'ok' | 'soft' | 'info'; icon?: (color: string) => React.ReactNode; children: React.ReactNode }) {
+  const c = useTone(tone === 'bad' ? 'danger' : tone === 'ok' ? 'rest' : tone === 'soft' ? 'mesai' : 'accent');
   return (
-    <View style={{ borderLeftWidth: 4, borderLeftColor: c, backgroundColor: t.surfaceAlt, borderRadius: radius.md, padding: space.md, gap: 4 }}>
-      {title ? (
-        <T weight="800" color={c}>
-          {title}
-        </T>
-      ) : null}
-      {children}
+    <View style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: c.bg, alignItems: 'flex-start' }}>
+      {icon?.(c.fg)}
+      <T size={13} color={c.fg} style={{ flex: 1, lineHeight: 19 }}>
+        {children}
+      </T>
     </View>
   );
 }
 
-export function Segmented<V extends string>({
-  value,
+/** İlerleme çubuğu: genişlik yerine scaleX (yalnızca GPU özellikleri) */
+export function ProgressBar({ value }: { value: number }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const [w, setW] = useState(0);
+  const [v] = useState(() => new Animated.Value(value));
+  useEffect(() => {
+    if (reduced) v.setValue(value);
+    else Animated.timing(v, { toValue: value, duration: DUR_OPEN, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+  }, [value, reduced, v]);
+  return (
+    <View
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{ height: 6, borderRadius: 3, backgroundColor: t.surfaceAlt, overflow: 'hidden' }}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(value * 100) }}
+    >
+      <Animated.View
+        style={{
+          height: 6,
+          width: w,
+          backgroundColor: t.primary,
+          transform: [
+            { translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-w / 2, 0] }) },
+            { scaleX: v },
+          ],
+        }}
+      />
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Alt sayfa (sheet)
+// ---------------------------------------------------------------------------
+
+export function Sheet({ visible, onClose, children, closeLabel }: { visible: boolean; onClose: () => void; children: React.ReactNode; closeLabel: string }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const { height } = useLayout();
+  const [shown, setShown] = useState(visible);
+  if (visible && !shown) setShown(true);
+  const [p] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (visible) {
+      if (reduced) p.setValue(1);
+      else Animated.timing(p, { toValue: 1, duration: DUR_OPEN, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+      return;
+    }
+    if (reduced) {
+      p.setValue(0);
+      setShown(false);
+      return;
+    }
+    Animated.timing(p, { toValue: 0, duration: DUR_CLOSE, easing: EASE_CLOSE, useNativeDriver: useNative }).start(({ finished }) => {
+      if (finished) setShown(false);
+    });
+  }, [visible, reduced, p]);
+
+  return (
+    <Modal visible={shown} transparent animationType="none" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.28)', opacity: p }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={closeLabel} />
+        </Animated.View>
+        <Animated.View
+          style={{
+            width: '100%',
+            maxWidth: 520,
+            maxHeight: height * 0.9,
+            backgroundColor: t.surface,
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            paddingTop: 8,
+            transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [Math.min(height, 600), 0] }) }],
+          }}
+        >
+          <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: t.border, alignSelf: 'center', marginBottom: 12 }} />
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Seçenek ızgarası (hücre düzenleme sheet'i) */
+export function OptionGrid<V extends string>({
   options,
-  onChange,
+  value,
+  onSelect,
 }: {
-  value: V;
   options: { value: V; label: string }[];
-  onChange: (v: V) => void;
+  value?: V;
+  onSelect: (v: V) => void;
 }) {
   const t = useTheme();
+  const reduced = useReduceMotion();
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: t.surfaceAlt, borderRadius: radius.md, padding: 3, alignSelf: 'flex-start', flexWrap: 'wrap' }}>
+    <View style={{ flexDirection: 'row', gap: 8, marginVertical: 12 }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -616,19 +770,26 @@ export function Segmented<V extends string>({
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             onPress={() => {
-              if (!on) triggerHaptic('selection');
-              onChange(o.value);
+              triggerHaptic('selection');
+              onSelect(o.value);
             }}
-            style={{
-              minHeight: 38,
-              justifyContent: 'center',
-              paddingHorizontal: 13,
-              paddingVertical: 7,
-              borderRadius: radius.sm,
-              backgroundColor: on ? t.surface : 'transparent',
-            }}
+            style={({ pressed }) => [
+              {
+                flex: 1,
+                minHeight: 52,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: on ? t.primary : t.border,
+                backgroundColor: t.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+              pressStyle(pressed, reduced),
+            ]}
           >
-            <Text style={{ color: on ? t.primary : t.textMuted, fontWeight: on ? '700' : '600', fontSize: 12.5 }}>{o.label}</Text>
+            <T size={14} weight="600" color={on ? t.primary : t.text}>
+              {o.label}
+            </T>
           </Pressable>
         );
       })}
@@ -636,174 +797,7 @@ export function Segmented<V extends string>({
   );
 }
 
-/** İnce 1px Apple HIG ayırıcı (kart içinde kart yerine kullanılır). */
-export function Hairline({ style }: { style?: StyleProp<ViewStyle> }) {
-  const t = useTheme();
-  return <View style={[{ height: 1, backgroundColor: t.border, width: '100%' }, style]} />;
-}
-
-/**
- * Tek yüzeyde sakin metrik şeridi (4 ayrı yüzen KPI kartı yerine kullanılır).
- * Mobilde 2x2 veya yatay bölünmüş 1px çizgili Apple Health / Calendar özeti.
- */
-export function MetricStrip({
-  items,
-  bare = false,
-}: {
-  items: { label: string; value: string | number; tone?: string; sub?: string }[];
-  /** true ise dış Card sarmalayıcısı olmadan (mevcut bir kartın içinde) render edilir. */
-  bare?: boolean;
-}) {
-  const t = useTheme();
-  const { isMobile } = useLayout();
-  const cols = isMobile && items.length >= 4 ? 2 : items.length;
-  const rows: typeof items[] = [];
-  for (let i = 0; i < items.length; i += cols) {
-    rows.push(items.slice(i, i + cols));
-  }
-
-  const inner = (
-    <View>
-      {rows.map((row, rowIdx) => (
-        <View
-          key={rowIdx}
-          style={{
-            flexDirection: 'row',
-            borderTopWidth: rowIdx > 0 ? 1 : 0,
-            borderTopColor: t.border,
-          }}
-        >
-          {row.map((item, colIdx) => (
-            <View
-              key={`${rowIdx}-${colIdx}-${item.label}`}
-              style={{
-                flex: 1,
-                paddingVertical: space.md,
-                paddingHorizontal: space.md,
-                borderLeftWidth: colIdx > 0 ? 1 : 0,
-                borderLeftColor: t.border,
-                gap: 2,
-              }}
-            >
-              <T size={11.5} weight="600" muted numberOfLines={1}>
-                {item.label}
-              </T>
-              <T size={String(item.value).length > 9 ? 16 : 20} weight="700" color={item.tone ?? t.text} tabular numberOfLines={1}>
-                {item.value}
-              </T>
-              {item.sub ? (
-                <T size={11} muted numberOfLines={1}>
-                  {item.sub}
-                </T>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-
-  if (bare) return inner;
-  return <Card pad={false} style={{ overflow: 'hidden' }}>{inner}</Card>;
-}
-
-/** Açılır-kapanır ayar / kısıt bölümü (düz form duvarı yerine sakin hiyerarşi). */
-export function Accordion({
-  title,
-  subtitle,
-  defaultOpen = false,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
-  const t = useTheme();
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <Card pad={false} style={{ overflow: 'hidden' }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => {
-          triggerHaptic('selection');
-          setOpen((v) => !v);
-        }}
-        style={({ pressed }) => ({
-          minHeight: 52,
-          paddingHorizontal: space.lg,
-          paddingVertical: space.md,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: space.sm,
-          backgroundColor: pressed ? t.surfaceAlt : 'transparent',
-        })}
-      >
-        <View style={{ flex: 1, gap: 2 }}>
-          <T size={15} weight="700">
-            {title}
-          </T>
-          {subtitle ? (
-            <T size={12} muted>
-              {subtitle}
-            </T>
-          ) : null}
-        </View>
-        <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
-          <ChevronDown size={18} strokeWidth={1.5} color={t.textMuted} />
-        </View>
-      </Pressable>
-      {open ? (
-        <View
-          style={{
-            paddingHorizontal: space.lg,
-            paddingBottom: space.lg,
-            paddingTop: space.sm,
-            borderTopWidth: 1,
-            borderTopColor: t.border,
-            gap: space.md,
-          }}
-        >
-          {children}
-        </View>
-      ) : null}
-    </Card>
-  );
-}
-
-/** Sayfa kabuğu: başlık + kaydırılabilir içerik */
-export function Screen({
-  title,
-  subtitle,
-  right,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  right?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const { isWide } = useLayout();
-  return (
-    <ScrollView contentContainerStyle={{ padding: isWide ? 32 : 14, paddingBottom: 56, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-      <FadeIn style={{ width: '100%', maxWidth: 1180, gap: 18 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 180 }}>
-          <T size={isWide ? 26 : 21} weight="800">
-            {title}
-          </T>
-          {subtitle ? (
-            <T muted size={13}>
-              {subtitle}
-            </T>
-          ) : null}
-        </View>
-        {right ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>{right}</View> : null}
-      </View>
-      {children}
-      </FadeIn>
-    </ScrollView>
-  );
+/** Boşluk */
+export function Gap({ h = 16 }: { h?: number }) {
+  return <View style={{ height: h }} />;
 }

@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { buildMonthCalendar } from '../core/calendar';
+import { getHolidays } from '../core/holidays';
+import { recomputeDerivedCells } from '../core/hours';
+import { DEFAULT_SETTINGS, type Cells, type Diagnosis, type Settings, type Staff } from '../core/types';
+import {
+  buildLocks,
+  dayShortfall,
+  previewCellEdit,
+  previewExchange,
+  problemDayCount,
+  reducedDemand,
+  visibleDiagnoses,
+  type PlanContext,
+} from './planning';
+
+const settings: Settings = { ...DEFAULT_SETTINGS, maxGap: 0, gapRule: { mode: 'none' } };
+const mk = (id: string, canNobet = true, extra: Partial<Staff> = {}): Staff => ({
+  id,
+  name: id.toUpperCase() + ' Test',
+  active: true,
+  canNobet,
+  leaves: [],
+  requestsEnabled: false,
+  requests: [],
+  createdAt: '2026-01-01',
+  ...extra,
+});
+const staff = [mk('a'), mk('b'), mk('c', false, { leaves: [{ start: '2026-12-20', end: '2026-12-22' }] })];
+const calendar = buildMonthCalendar(2026, 12, getHolidays(2026), settings);
+const prev = { nobetOnLastDay: [], nobetOnSecondLastDay: [] };
+const ctx: PlanContext = { calendar, staff, settings, prev, overrides: {} };
+
+function base(): Cells {
+  const raw: Cells = { a: {}, b: {}, c: {} };
+  raw.a[5] = { t: 'NOBET' };
+  raw.b[10] = { t: 'NOBET' };
+  return recomputeDerivedCells(calendar, staff, raw, prev);
+}
+
+describe('previewCellEdit', () => {
+  it('blocks work on the rest day after duty (legal)', () => {
+    const p = previewCellEdit(ctx, base(), 'a', 6, 'MESAI');
+    expect(p.level).toBe('legal');
+    expect(p.violations.some((v) => v.code === 'REST_AFTER_NOBET')).toBe(true);
+  });
+
+  it('blocks duty for staff who cannot take duty and work on leave', () => {
+    expect(previewCellEdit(ctx, base(), 'c', 3, 'NOBET').level).toBe('legal');
+    expect(previewCellEdit(ctx, base(), 'c', 21, 'MESAI').level).toBe('legal');
+  });
+
+  it('treats every-other-day duty as preference even when the mode is hard', () => {
+    const p = previewCellEdit(ctx, base(), 'a', 7, 'NOBET');
+    expect(p.level).toBe('preference');
+    expect(p.violations.map((v) => v.code)).toContain('GUN_ASIRI');
+    expect(p.cells.a[7]).toEqual({ t: 'NOBET', locked: true });
+    expect(p.cells.a[8]?.t).toBe('DINLENME');
+  });
+
+  it('allows a clean edit and locks the cell', () => {
+    const p = previewCellEdit(ctx, base(), 'b', 3, 'MESAI');
+    expect(p.level).toBe('ok');
+    expect(p.cells.b[3]).toEqual({ t: 'MESAI', locked: true });
+  });
+
+  it('ignores daily demand violations while editing', () => {
+    const p = previewCellEdit(ctx, base(), 'a', 5, 'BOS');
+    expect(p.level).toBe('ok');
+  });
+});
+
+describe('previewExchange', () => {
+  it('swaps duties across two days', () => {
+    const p = previewExchange(ctx, base(), 'a', 5, 'b', 10);
+    expect(p.cells.a[10]?.t).toBe('NOBET');
+    expect(p.cells.b[5]?.t).toBe('NOBET');
+    expect(p.cells.a[5]?.t).not.toBe('NOBET');
+    expect(p.level).toBe('ok');
+  });
+});
+
+describe('diagnosis helpers', () => {
+  const ds: Diagnosis[] = [
+    { day: 3, message: '', suggestion: '', code: 'CAP_WORK', need: 4, available: 3 },
+    { day: 3, message: '', suggestion: '', code: 'LONG_GAP', staffId: 'a' },
+    { day: 9, message: '', suggestion: '', code: 'CAP_NOBET', need: 1, available: 0 },
+    { message: '', suggestion: '', code: 'CANCELLED' },
+  ];
+  it('hides cancellation and counts distinct days', () => {
+    expect(visibleDiagnoses(ds)).toHaveLength(3);
+    expect(problemDayCount(ds)).toBe(2);
+    expect(problemDayCount([{ message: '', suggestion: '', code: 'NO_STAFF' }])).toBe(1);
+  });
+  it('reduces demand by the gap, day shift first', () => {
+    expect(reducedDemand({ nobet: 1, mesai: 3 }, ds[0])).toEqual({ nobet: 1, mesai: 2 });
+    expect(reducedDemand({ nobet: 1, mesai: 0 }, ds[2])).toEqual({ nobet: 0, mesai: 0 });
+    expect(reducedDemand({ nobet: 0, mesai: 0 }, ds[0])).toBeNull();
+  });
+});
+
+describe('locks and shortfall', () => {
+  it('collects locked cells and override days', () => {
+    const cells = base();
+    cells.b[3] = { t: 'MESAI', locked: true };
+    expect(buildLocks(cells, staff, { a: { days: [12] } })).toEqual({ b: { 3: 'MESAI' }, a: { 12: 'NOBET' } });
+  });
+  it('reports missing duty and day shift for a day', () => {
+    const s = dayShortfall(ctx, base(), 1);
+    expect(s.nobet).toBe(calendar.days[0].demand.nobet);
+  });
+});

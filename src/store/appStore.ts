@@ -1,0 +1,335 @@
+/**
+ * v3 durum katmanı (Zustand). Eski 1500 satırlık AppContext'in yerini alır.
+ * Veri kaynağı bu fazda yerel depo (`src/data` → AsyncStorage); Supabase senkronu Faz 4'te bağlanacak.
+ * TODO(Faz 4): src/db/sync.ts'i 003_v3_core.sql şemasına (orgs/units/schedules/swap_requests) göre yeniden yaz
+ * ve bu store'un kaydetme eylemlerinden sonra arka planda tetikle.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { create } from 'zustand';
+import { buildMonthCalendar } from '../core/calendar';
+import { monthId, prevMonth } from '../core/dates';
+import { getHolidays } from '../core/holidays';
+import { solve } from '../core/solver';
+import {
+  DEFAULT_SETTINGS,
+  type Cells,
+  type DayDemand,
+  type Diagnosis,
+  type HolidayEdits,
+  type MonthPlan,
+  type Settings,
+  type SolveResult,
+  type Staff,
+} from '../core/types';
+import { hasHardViolations, validateSchedule } from '../core/validate';
+import { repository } from '../data';
+import { buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
+
+/** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
+export const INITIAL_SETTINGS: Settings = {
+  ...DEFAULT_SETTINGS,
+  unitName: '',
+  signatures: [],
+  gapRule: { mode: 'max_days', maxDays: DEFAULT_SETTINGS.maxGap },
+};
+
+export type GenerationStage = 'prepare' | 'distribute' | 'check';
+export interface GenerationState {
+  running: boolean;
+  fraction: number;
+  stage: GenerationStage;
+}
+export type GenerateOutcome = 'ok' | 'infeasible' | 'cancelled';
+
+export interface FocusCell {
+  day: number;
+  staffId: string | null;
+}
+
+export interface ToastState {
+  id: number;
+  message: string;
+  undo?: () => void | Promise<void>;
+}
+
+/** Değişim talebi (Faz 4'te Supabase swap_requests'ten gelecek; şimdilik yerel). */
+export interface SwapRequest {
+  id: string;
+  monthId: string;
+  /** a, aDay günündeki görevini b'ye verir; b, bDay günündeki görevini a'ya verir */
+  aStaffId: string;
+  aDay: number;
+  bStaffId: string;
+  bDay: number;
+  createdAt: string;
+}
+
+const K_SWAPS = 'vardiyapro:v3:swaps';
+
+interface AppStore {
+  ready: boolean;
+  staff: Staff[];
+  settings: Settings;
+  holidayEdits: HolidayEdits | null;
+  year: number;
+  month: number;
+  plan: MonthPlan;
+  prevPlan: MonthPlan | null;
+  generation: GenerationState;
+  focus: FocusCell | null;
+  toast: ToastState | null;
+  swaps: SwapRequest[];
+
+  init: () => () => void;
+  setMonth: (year: number, month: number) => void;
+  saveStaff: (s: Staff) => Promise<void>;
+  deleteStaff: (id: string) => Promise<void>;
+  saveSettings: (s: Settings) => Promise<void>;
+  setDemandOverride: (day: number, d: DayDemand | null) => Promise<void>;
+  savePlan: (p: MonthPlan) => Promise<void>;
+  /**
+   * Çizelgeyi arka planda (işbirlikçi, parçalı) üretir. `demandPatch` yalnızca bu çalıştırma için
+   * güne özel ihtiyacı değiştirir ("Elle düzenle": eksik gün düşük ihtiyaçla kurulur, açık elle kapatılır).
+   */
+  generate: (opts?: { demandPatch?: Record<number, DayDemand> }) => Promise<GenerateOutcome>;
+  cancelGeneration: () => void;
+  setFocus: (f: FocusCell | null) => void;
+  showToast: (message: string, undo?: () => void | Promise<void>) => void;
+  dismissToast: () => void;
+  removeSwap: (id: string) => Promise<void>;
+  restoreSwap: (s: SwapRequest) => Promise<void>;
+}
+
+let controller: AbortController | null = null;
+let planUnsubs: (() => void)[] = [];
+let toastSeq = 0;
+
+const now = new Date();
+
+export const useApp = create<AppStore>((set, get) => {
+  const subscribeMonth = (year: number, month: number) => {
+    for (const u of planUnsubs) u();
+    const pm = prevMonth(year, month);
+    planUnsubs = [
+      repository.subscribeMonthPlan(monthId(year, month), (p) => {
+        if (get().year !== year || get().month !== month) return;
+        set({ plan: p ? { ...emptyPlan(year, month), ...p } : emptyPlan(year, month) });
+      }),
+      repository.subscribeMonthPlan(monthId(pm.year, pm.month), (p) => {
+        if (get().year !== year || get().month !== month) return;
+        set({ prevPlan: p });
+      }),
+    ];
+  };
+
+  const persistSwaps = async (swaps: SwapRequest[]) => {
+    set({ swaps });
+    await AsyncStorage.setItem(K_SWAPS, JSON.stringify(swaps)).catch(() => {});
+  };
+
+  return {
+    ready: false,
+    staff: [],
+    settings: INITIAL_SETTINGS,
+    holidayEdits: null,
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    plan: emptyPlan(now.getFullYear(), now.getMonth() + 1),
+    prevPlan: null,
+    generation: { running: false, fraction: 0, stage: 'prepare' },
+    focus: null,
+    toast: null,
+    swaps: [],
+
+    init: () => {
+      let gotStaff = false;
+      let gotSettings = false;
+      const markReady = () => {
+        if (gotStaff && gotSettings) set({ ready: true });
+      };
+      const u1 = repository.subscribeStaff((staff) => {
+        gotStaff = true;
+        set({ staff });
+        markReady();
+      });
+      const u2 = repository.subscribeSettings((s) => {
+        gotSettings = true;
+        set({ settings: s ? { ...INITIAL_SETTINGS, ...s } : INITIAL_SETTINGS });
+        markReady();
+      });
+      const u3 = repository.subscribeHolidayEdits((e) => set({ holidayEdits: e }));
+      AsyncStorage.getItem(K_SWAPS)
+        .then((raw) => {
+          if (raw) set({ swaps: JSON.parse(raw) as SwapRequest[] });
+        })
+        .catch(() => {});
+      const { year, month } = get();
+      subscribeMonth(year, month);
+      return () => {
+        u1();
+        u2();
+        u3();
+        for (const u of planUnsubs) u();
+        planUnsubs = [];
+      };
+    },
+
+    setMonth: (year, month) => {
+      if (get().generation.running) return;
+      set({ year, month, plan: emptyPlan(year, month), prevPlan: null, focus: null });
+      subscribeMonth(year, month);
+    },
+
+    saveStaff: async (s) => {
+      await repository.saveStaff(s);
+    },
+    deleteStaff: async (id) => {
+      await repository.deleteStaff(id);
+    },
+    saveSettings: async (s) => {
+      set({ settings: s });
+      await repository.saveSettings(s);
+    },
+
+    savePlan: async (p) => {
+      set({ plan: p });
+      await repository.saveMonthPlan(p);
+    },
+
+    setDemandOverride: async (day, d) => {
+      const cur = get().plan;
+      const o = { ...cur.demandOverrides };
+      if (d) o[day] = d;
+      else delete o[day];
+      await get().savePlan({ ...cur, demandOverrides: o });
+    },
+
+    generate: async (opts) => {
+      if (get().generation.running) return 'cancelled';
+      controller?.abort();
+      const ctl = new AbortController();
+      controller = ctl;
+      const { plan: cur, staff, settings, holidayEdits, prevPlan } = get();
+      const active = staff.filter((s) => s.active);
+      const runSettings = effectiveSettings(settings, cur);
+      const demand = { ...cur.demandOverrides, ...(opts?.demandPatch ?? {}) };
+      const cal = buildMonthCalendar(cur.year, cur.month, getHolidays(cur.year, holidayEdits), settings, demand);
+      const prev = prevInfoFromPlan(prevPlan);
+      const overrides = cur.nobetOverrides ?? {};
+      const locks = buildLocks(cur.cells, active, overrides);
+
+      set({ generation: { running: true, fraction: 0.02, stage: 'prepare' } });
+      // Arayüzün ilerleme çubuğunu çizmesine izin ver
+      await new Promise((r) => setTimeout(r, 30));
+
+      let result: SolveResult;
+      try {
+        result = await solve({
+          calendar: cal,
+          staff: active,
+          settings: runSettings,
+          prev,
+          locks,
+          nobetOverrides: overrides,
+          signal: ctl.signal,
+          onProgress: (f) => {
+            if (ctl.signal.aborted) return;
+            set({ generation: { running: true, fraction: 0.05 + f * 0.85, stage: f < 0.1 ? 'prepare' : 'distribute' } });
+          },
+        });
+      } catch (e) {
+        result = {
+          ok: false,
+          diagnoses: [{ message: e instanceof Error ? e.message : String(e), suggestion: '', code: 'INTERNAL' }],
+        };
+      }
+
+      if (ctl.signal.aborted || (!result.ok && result.reason === 'cancelled')) {
+        // İptal: hiçbir şey kaydedilmez
+        if (controller === ctl) controller = null;
+        set({ generation: { running: false, fraction: 0, stage: 'prepare' } });
+        return 'cancelled';
+      }
+
+      set({ generation: { running: true, fraction: 0.94, stage: 'check' } });
+      if (result.ok) {
+        // Bağımsız doğrulayıcı: kesin kural ihlali varsa çizelge başarılı sayılmaz.
+        // Not: doğrulama gerçek ihtiyaçla (demandPatch'siz değil) "Elle düzenle" taslağında eksik günü gösterir;
+        // bu yüzden yalnızca ihtiyaç dışı kesin ihlaller başarısızlık sayılır.
+        const v = validateSchedule(cal, active, result.cells, runSettings, prev, overrides).filter(
+          (x) => x.code !== 'DEMAND_MESAI' && x.code !== 'DEMAND_NOBET',
+        );
+        if (hasHardViolations(v)) {
+          result = {
+            ok: false,
+            diagnoses: v
+              .filter((x) => x.severity === 'hard')
+              .slice(0, 12)
+              .map((x): Diagnosis => ({ day: x.day, staffId: x.staffId, message: x.message, suggestion: '', code: 'INTERNAL' })),
+          };
+        }
+      }
+
+      const latest = get().plan;
+      if (result.ok) {
+        await get().savePlan({
+          ...latest,
+          cells: result.cells,
+          status: opts?.demandPatch ? 'edited' : 'generated',
+          generatedAt: new Date().toISOString(),
+          staffSnapshot: active,
+          warnings: result.warnings,
+          diagnoses: [],
+          demandConfirmed: true,
+        });
+      } else {
+        await get().savePlan({
+          ...latest,
+          status: latest.cells ? latest.status : 'infeasible',
+          diagnoses: result.diagnoses,
+          warnings: [],
+        });
+      }
+      if (controller === ctl) controller = null;
+      set({ generation: { running: false, fraction: 1, stage: 'check' } });
+      return result.ok ? 'ok' : 'infeasible';
+    },
+
+    cancelGeneration: () => {
+      controller?.abort();
+    },
+
+    setFocus: (focus) => set({ focus }),
+
+    showToast: (message, undo) => set({ toast: { id: ++toastSeq, message, undo } }),
+    dismissToast: () => set({ toast: null }),
+
+    removeSwap: async (id) => {
+      await persistSwaps(get().swaps.filter((s) => s.id !== id));
+    },
+    restoreSwap: async (s) => {
+      if (get().swaps.some((x) => x.id === s.id)) return;
+      await persistSwaps([...get().swaps, s].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+    },
+  };
+});
+
+export function newStaff(name: string, canNobet = true): Staff {
+  return {
+    id: 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+    name: name.trim(),
+    active: true,
+    canNobet,
+    leaves: [],
+    requestsEnabled: false,
+    requests: [],
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/** Elle düzenleme / onay sonrası hücreleri kaydeder ve önceki planı geri alma için döndürür. */
+export async function commitCells(cells: Cells): Promise<MonthPlan> {
+  const { plan, savePlan } = useApp.getState();
+  await savePlan({ ...plan, cells, status: 'edited', diagnoses: [] });
+  return plan;
+}
