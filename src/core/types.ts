@@ -25,6 +25,11 @@ export interface Staff {
   requests: DateRange[];
   createdAt: string;
   note?: string;
+  /**
+   * TÜRETİLMİŞ (kaydedilmez): yöneticinin bu kişiye elle verdiği, izne bitişik hafta sonuna denk gelen
+   * günler. Bu günlerde "izne bitişik hafta sonu" engeli uygulanmaz; açık izin ve istek günleri etkilenmez.
+   */
+  pinnedWeekend?: ISODate[];
 }
 
 export type DayKind = 'weekday' | 'saturday' | 'sunday' | 'holiday' | 'halfHoliday';

@@ -169,19 +169,27 @@ export default function IssuesScreen() {
           break;
         }
         case 'removeLock': {
-          const cells = plan.cells;
-          if (!cells || !d.staffId || typeof d.day !== 'number' || !cells[d.staffId]?.[d.day]?.locked) break;
+          if (!d.staffId || typeof d.day !== 'number') break;
           const sid = d.staffId;
           const day = d.day;
+          const ov = plan.nobetOverrides?.[sid];
+          const pinned = !!ov?.days?.includes(day) || !!ov?.mesaiDays?.includes(day);
+          const cellLock = !!plan.cells?.[sid]?.[day]?.locked;
+          if (!pinned && !cellLock) break;
           out.push({
             key: r,
-            label: tr('v3.issues.relax.removeLock', { name: nameOf(sid), date: dateOf(day) }),
+            label: tr(pinned ? 'v3.issues.relax.removePin' : 'v3.issues.relax.removeLock', { name: nameOf(sid), date: dateOf(day) }),
             run: async () => {
+              const st = useApp.getState();
+              const o = st.plan.nobetOverrides?.[sid];
+              if (o?.days?.includes(day)) await st.setPinnedDays(sid, o.days.filter((x) => x !== day), 'nobet');
+              if (o?.mesaiDays?.includes(day)) await st.setPinnedDays(sid, o.mesaiDays.filter((x) => x !== day), 'mesai');
               const p = useApp.getState().plan;
-              if (!p.cells) return;
-              const row = { ...(p.cells[sid] ?? {}) };
-              row[day] = { ...row[day], locked: false };
-              await useApp.getState().savePlan({ ...p, cells: { ...p.cells, [sid]: row } });
+              if (p.cells?.[sid]?.[day]?.locked) {
+                const row = { ...p.cells[sid] };
+                row[day] = { ...row[day], locked: false };
+                await useApp.getState().savePlan({ ...p, cells: { ...p.cells, [sid]: row } });
+              }
               await rerun();
             },
           });
@@ -198,8 +206,11 @@ export default function IssuesScreen() {
   const others = actions.filter((a) => a !== runAction);
   // "Elle düzenle" yalnızca kapasite sorunlarında anlamlı: o gün düşük ihtiyaçla kurulur, açık elle kapatılır
   const MANUAL_CODES = new Set(['CAP_NOBET', 'CAP_WORK', 'CAP_TWO_DAYS', 'CAP_AFTER_REST', 'CAP_GUN_ASIRI', 'SEARCH_FAILED']);
-  const manualDay = primary && typeof primary.day === 'number' && (!primary.code || primary.code === 'INTERNAL' || MANUAL_CODES.has(primary.code)) ? primary.day : null;
+  const manualDay = primary && typeof primary.day === 'number' && primary.code && MANUAL_CODES.has(primary.code) ? primary.day : null;
   const manualPatch = manualDay ? reducedDemand(demandOf(manualDay), primary) : null;
+  // O günün nöbetçisini boş bırakacaksa bunu düğmenin üstünde açıkça söyle
+  const manualDropsNobet = !!manualDay && !!manualPatch && manualPatch.nobet < demandOf(manualDay).nobet;
+  const internalOnly = !!primary && (!primary.code || primary.code === 'INTERNAL');
 
   const header = (
     <Header
@@ -319,12 +330,13 @@ export default function IssuesScreen() {
             ))}
             {manualDay && manualPatch && plan.diagnoses.every((x) => x.code !== 'NO_STAFF') ? (
               <Button
-                title={tr('v3.issues.manual')}
+                title={manualDropsNobet ? tr('v3.issues.manualNoDuty', { date: dateOf(manualDay) }) : tr('v3.issues.manual')}
                 variant="ghost"
                 style={{ marginTop: 4 }}
                 onPress={() => void rerun({ demandPatch: { [manualDay]: manualPatch } })}
               />
             ) : null}
+            {internalOnly && plan.cells ? <Button title={tr('v3.issues.manual')} variant="ghost" style={{ marginTop: 4 }} onPress={() => router.replace('/cizelge')} /> : null}
             {note ? (
               <View style={{ marginTop: 12 }}>
                 <Alert tone="soft">{note}</Alert>

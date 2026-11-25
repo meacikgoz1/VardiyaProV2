@@ -82,26 +82,19 @@ export function buildLocks(cells: Cells | null, staff: Staff[], overrides: Nobet
 
 /**
  * "Sadece mesai" kişiye elle nöbet günü verilince, kalan çalışma günleri (yasal dinlenme, izin/istek ve
- * nöbet günleri hariç) otomatik MESAI kilidi alır. Yalnızca "en az" mesai modunda; "tam" modda fazla
- * mesai yazılamayacağı için dokunulmaz. Kişinin kendi verdiği kilitler korunur.
+ * nöbet günleri hariç) otomatik MESAI kilidi alır. O gün istenen mesai sayısı hiçbir zaman aşılmaz ve
+ * kişinin kendi kilitleri korunur.
  */
-export function addAutoMesaiLocks(
-  locks: Locks,
-  cal: MonthCalendar,
-  staff: Staff[],
-  overrides: NobetOverrides,
-  prev: PrevMonthInfo,
-  settings: Settings,
-): Locks {
-  if (settings.mesaiDemandMode !== 'min') return locks;
+export function addAutoMesaiLocks(locks: Locks, cal: MonthCalendar, staff: Staff[], overrides: NobetOverrides, prev: PrevMonthInfo): Locks {
+  const locked = (d: number) => Object.values(locks).filter((row) => row[d] === 'MESAI').length;
   for (const st of staff) {
     const days = overrides[st.id]?.days;
     if (st.canNobet || !days?.length) continue;
     const N = new Set(days);
     const by = computeBlocks(st, cal, prev).byDay;
-    const restFirst = prev.nobetOnLastDay.includes(st.id);
-    for (let d = 1; d <= cal.daysInMonth; d++) {
-      if (cal.days[d - 1].targetHours <= 0 || by[d] || N.has(d) || N.has(d - 1) || (d === 1 && restFirst)) continue;
+    for (const di of cal.days) {
+      const d = di.day;
+      if (di.targetHours <= 0 || by[d] || N.has(d) || N.has(d - 1) || locked(d) >= di.demand.mesai) continue;
       const row = (locks[st.id] ??= {});
       if (row[d] === undefined) row[d] = 'MESAI';
     }

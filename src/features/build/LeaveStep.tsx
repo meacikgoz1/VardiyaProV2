@@ -76,9 +76,22 @@ export function LeaveStep() {
     if (!s) return;
     if (draft.kind === 'pin' || draft.kind === 'pinM') {
       await useApp.getState().setPinnedDays(s.id, draft.days, draft.kind === 'pinM' ? 'mesai' : 'nobet');
-    } else if (draft.kind === 'leave') {
-      await useApp.getState().saveStaff({ ...s, leaves: replaceMonthDays(s.leaves, year, month, draft.days) });
     } else {
+      // İzin/istek, o günlere önceden verilmiş nöbet veya mesainin yerini alır
+      const o = useApp.getState().plan.nobetOverrides?.[s.id];
+      const off = new Set(draft.days);
+      let removed = 0;
+      for (const [list, k] of [[o?.days, 'nobet'], [o?.mesaiDays, 'mesai']] as const) {
+        const keep = (list ?? []).filter((d) => !off.has(d));
+        if (keep.length === (list ?? []).length) continue;
+        removed += (list ?? []).length - keep.length;
+        await useApp.getState().setPinnedDays(s.id, keep, k);
+      }
+      if (removed) useApp.getState().showToast(tr('v3.build.pinsReplaced', { name: s.name, count: removed }));
+    }
+    if (draft.kind === 'leave') {
+      await useApp.getState().saveStaff({ ...s, leaves: replaceMonthDays(s.leaves, year, month, draft.days) });
+    } else if (draft.kind === 'request') {
       const requests = replaceMonthDays(requestsOf(s), year, month, draft.days);
       await useApp.getState().saveStaff({ ...s, requests, requestsEnabled: requests.length > 0 });
     }
@@ -91,19 +104,28 @@ export function LeaveStep() {
   const pinInfo = useMemo(() => {
     const disabled: number[] = [];
     const badges: Record<number, { text: string; color: string }> = {};
-    if (!person || !draft || (draft.kind !== 'pin' && draft.kind !== 'pinM')) return { disabled, badges };
+    if (!person || !draft) return { disabled, badges };
     const by = computeBlocks(person, calendar, prev).byDay;
     const savedN = overrides?.[person.id]?.days ?? [];
     const savedM = overrides?.[person.id]?.mesaiDays ?? [];
+    if (draft.kind === 'leave' || draft.kind === 'request') {
+      // Verilmiş nöbet/mesai görünür (seçilirse yerini izin alır); nöbetin ertesi günü zaten dinlenme
+      for (const d of savedM) badges[d] = { text: 'M', color: th.cell.MESAI.fg };
+      for (const d of savedN) {
+        badges[d] = { text: 'N', color: th.cell.NOBET.fg };
+        if (!draft.days.includes(d)) disabled.push(d + 1);
+      }
+      return { disabled, badges };
+    }
     const N = new Set(draft.kind === 'pin' ? draft.days : savedN);
     const M = new Set(draft.kind === 'pinM' ? draft.days : savedM);
     const other = draft.kind === 'pin' ? M : N;
     for (const d of other) badges[d] = draft.kind === 'pin' ? { text: 'M', color: th.cell.MESAI.fg } : { text: 'N', color: th.cell.NOBET.fg };
     for (let d = 1; d <= calendar.daysInMonth; d++) {
-      let off = !!by[d];
+      let off = !!by[d] && by[d] !== 'IZIN_HS';
       if (draft.kind === 'pin') {
         const n = by[d + 1];
-        if (n === 'IZIN' || n === 'IZIN_HS' || n === 'ISTEK') off = true;
+        if (n === 'IZIN' || n === 'ISTEK') off = true;
         if (M.has(d) || M.has(d + 1) || N.has(d - 1) || N.has(d + 1)) off = true;
       } else if (N.has(d) || N.has(d - 1)) off = true;
       if (off) disabled.push(d);

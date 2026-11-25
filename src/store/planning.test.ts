@@ -201,7 +201,7 @@ describe('sıradaki nöbet', () => {
 describe('sadece mesai kişiye nöbet verilince otomatik mesai', () => {
   it('kalan çalışma günleri MESAI olur; nöbet, ertesi gün ve izin günleri hariç', () => {
     const c = staff[2]; // sadece mesai, 20–22 Aralık izinli
-    const locks = addAutoMesaiLocks({}, calendar, [c], { c: { days: [3] } }, prev, settings);
+    const locks = addAutoMesaiLocks({}, calendar, [c], { c: { days: [3] } }, prev);
     const row = locks.c ?? {};
     expect(row[3]).toBeUndefined();
     expect(row[4]).toBeUndefined();
@@ -210,9 +210,9 @@ describe('sadece mesai kişiye nöbet verilince otomatik mesai', () => {
     expect(row[5]).toBeUndefined(); // Cumartesi: çalışma günü değil
   });
   it('nöbet verilmemişse veya kişi nöbet tutabiliyorsa dokunmaz; kişinin kendi kilidi korunur', () => {
-    expect(addAutoMesaiLocks({}, calendar, [staff[2]], {}, prev, settings)).toEqual({});
-    expect(addAutoMesaiLocks({}, calendar, [staff[0]], { a: { days: [3] } }, prev, settings)).toEqual({});
-    const l = addAutoMesaiLocks({ c: { 7: 'BOS' } }, calendar, [staff[2]], { c: { days: [3] } }, prev, settings);
+    expect(addAutoMesaiLocks({}, calendar, [staff[2]], {}, prev)).toEqual({});
+    expect(addAutoMesaiLocks({}, calendar, [staff[0]], { a: { days: [3] } }, prev)).toEqual({});
+    const l = addAutoMesaiLocks({ c: { 7: 'BOS' } }, calendar, [staff[2]], { c: { days: [3] } }, prev);
     expect(l.c[7]).toBe('BOS');
   });
 });
@@ -222,7 +222,7 @@ describe('otomatik mesai kilitleriyle çözüm', () => {
     const team = [mk('a'), mk('b'), mk('c'), mk('d'), mk('e'), mk('m', false)];
     const cal = buildMonthCalendar(2026, 12, getHolidays(2026), { ...DEFAULT_SETTINGS });
     const ov = { m: { days: [8, 15] } };
-    const locks = addAutoMesaiLocks(buildLocks(null, team, ov), cal, team, ov, prev, DEFAULT_SETTINGS);
+    const locks = addAutoMesaiLocks(buildLocks(null, team, ov), cal, team, ov, prev);
     const r = await solve({ calendar: cal, staff: team, settings: { ...DEFAULT_SETTINGS, solverTimeMs: 1500 }, prev, locks, nobetOverrides: ov, seed: 1 });
     expect(r.ok).toBe(true);
     if (!r.ok) return;

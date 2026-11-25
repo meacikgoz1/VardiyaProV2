@@ -5,25 +5,22 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { buildMonthCalendar } from '../core/calendar';
 import { monthId, prevMonth } from '../core/dates';
 import { getHolidays } from '../core/holidays';
-import { solve } from '../core/solver';
 import {
   DEFAULT_SETTINGS,
   type Cells,
   type DayDemand,
-  type Diagnosis,
   type HolidayEdits,
   type MonthPlan,
   type Settings,
   type SolveResult,
   type Staff,
 } from '../core/types';
-import { hasHardViolations, validateSchedule } from '../core/validate';
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
-import { addAutoMesaiLocks, buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
+import { runBuild } from './buildRun';
+import { effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
 /** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
@@ -200,7 +197,8 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     saveStaff: async (s) => {
-      await repository.saveStaff(s);
+      const { pinnedWeekend: _derived, ...clean } = s;
+      await repository.saveStaff(clean);
       requestCloudSync();
     },
     deleteStaff: async (id) => {
@@ -249,24 +247,22 @@ export const useApp = create<AppStore>((set, get) => {
       const active = staff.filter((s) => s.active);
       const runSettings = effectiveSettings(settings, cur);
       const demand = { ...cur.demandOverrides, ...(opts?.demandPatch ?? {}) };
-      const cal = buildMonthCalendar(cur.year, cur.month, getHolidays(cur.year, holidayEdits), settings, demand);
-      const prev = prevInfoFromPlan(prevPlan);
-      const overrides = cur.nobetOverrides ?? {};
-      const locks = addAutoMesaiLocks(buildLocks(cur.cells, active, overrides), cal, active, overrides, prev, runSettings);
-
       set({ generation: { running: true, fraction: 0.02, stage: 'prepare' } });
       // Arayüzün ilerleme çubuğunu çizmesine izin ver
       await new Promise((r) => setTimeout(r, 30));
 
       let result: SolveResult;
       try {
-        result = await solve({
-          calendar: cal,
+        result = await runBuild({
+          year: cur.year,
+          month: cur.month,
           staff: active,
           settings: runSettings,
-          prev,
-          locks,
-          nobetOverrides: overrides,
+          holidays: getHolidays(cur.year, holidayEdits),
+          demand,
+          cells: cur.cells,
+          overrides: cur.nobetOverrides ?? {},
+          prev: prevInfoFromPlan(prevPlan),
           signal: ctl.signal,
           onProgress: (f) => {
             if (ctl.signal.aborted) return;
@@ -288,21 +284,6 @@ export const useApp = create<AppStore>((set, get) => {
       }
 
       set({ generation: { running: true, fraction: 0.94, stage: 'check' } });
-      if (result.ok) {
-        // Bağımsız doğrulayıcı: kesin kural ihlali varsa çizelge başarılı sayılmaz.
-        // `cal` geçici ihtiyaç yamasını (demandPatch) zaten içerir; tüm kesin ihlaller denetlenir
-        const v = validateSchedule(cal, active, result.cells, runSettings, prev, overrides);
-        if (hasHardViolations(v)) {
-          result = {
-            ok: false,
-            diagnoses: v
-              .filter((x) => x.severity === 'hard')
-              .slice(0, 12)
-              .map((x): Diagnosis => ({ day: x.day, staffId: x.staffId, message: x.message, suggestion: '', code: 'INTERNAL' })),
-          };
-        }
-      }
-
       const latest = get().plan;
       if (result.ok) {
         await get().savePlan({

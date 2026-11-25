@@ -382,6 +382,9 @@ export default function ScheduleScreen() {
     return x.nobet + x.mesai > 0;
   });
 
+  // Nöbetçisi tam, yalnız mesaisi eksik günler hata değil bilgidir
+  const onlyMesai = shortDays.every((d) => dayShortfall(ctx, cells, d.day).nobet === 0);
+
   return (
     <Screen>
       {header}
@@ -403,11 +406,11 @@ export default function ScheduleScreen() {
         <Pressable
           accessibilityRole="button"
           onPress={() => useApp.getState().setFocus({ day: shortDays[0].day, staffId: null })}
-          style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.dangerSoft, marginBottom: 12, minHeight: 44 }}
+          style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: onlyMesai ? t.surfaceAlt : t.dangerSoft, marginBottom: 12, minHeight: 44 }}
         >
-          <AlertTriangle size={18} strokeWidth={ICON} color={t.danger} />
-          <T size={13} color={t.danger} tabular style={{ flex: 1 }}>
-            {tr('v3.schedule.shortDays', {
+          <AlertTriangle size={18} strokeWidth={ICON} color={onlyMesai ? t.textMuted : t.danger} />
+          <T size={13} color={onlyMesai ? t.textMuted : t.danger} tabular style={{ flex: 1 }}>
+            {tr(onlyMesai ? 'v3.schedule.shortMesai' : 'v3.schedule.shortDays', {
               count: shortDays.length,
               days: shortDays.slice(0, 3).map((d) => fmtDayShort(year, month, d.day, locale)).join(', '),
             })}

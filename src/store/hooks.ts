@@ -10,6 +10,7 @@ import { monthId } from '../core/dates';
 import type { MonthPlan, ScheduleStats } from '../core/types';
 import { repository } from '../data';
 import { useApp } from './appStore';
+import { withPinnedWeekends } from './buildRun';
 import { effectiveSettings, prevInfoFromPlan, type PlanContext } from './planning';
 
 export function usePlanContext(): PlanContext {
@@ -40,8 +41,8 @@ export function usePlanContext(): PlanContext {
   const overrides = useMemo(() => plan.nobetOverrides ?? {}, [plan.nobetOverrides]);
 
   return useMemo(
-    () => ({ calendar, staff: planStaff, settings: eff, prev, overrides }),
-    [calendar, planStaff, eff, prev, overrides],
+    () => ({ calendar, staff: withPinnedWeekends(planStaff, overrides, plan.year, plan.month), settings: eff, prev, overrides }),
+    [calendar, planStaff, eff, prev, overrides, plan.year, plan.month],
   );
 }
 

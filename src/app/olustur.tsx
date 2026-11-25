@@ -113,6 +113,16 @@ export default function BuildScreen() {
     [plan.demandOverrides],
   );
 
+  // Elle düzenlemeden kalan kilitler yeniden oluşturmada korunur; kullanıcı isterse hepsini kaldırır
+  const lockedCount = useMemo(() => Object.values(plan.cells ?? {}).reduce((n, row) => n + Object.values(row).filter((c) => c.locked).length, 0), [plan.cells]);
+  const clearLocks = async () => {
+    const before = useApp.getState().plan;
+    if (!before.cells) return;
+    const cells = Object.fromEntries(Object.entries(before.cells).map(([id, row]) => [id, Object.fromEntries(Object.entries(row).map(([d, c]) => [d, { ...c, locked: false }]))]));
+    await useApp.getState().savePlan({ ...before, cells });
+    useApp.getState().showToast(tr('v3.build.locksCleared'), () => useApp.getState().savePlan(before));
+  };
+
   const goBack = useCallback(() => {
     if (busyBuild) return;
     if (step > 1) setStep(step - 1);
@@ -368,6 +378,12 @@ export default function BuildScreen() {
           {sum(tr('v3.build.gapRow'), gapText)}
           </List>
         )}
+        {lockedCount > 0 && !busyBuild ? (
+          <View style={{ marginTop: 12 }}>
+            <Muted>{tr('v3.build.locksNote', { count: lockedCount })}</Muted>
+            <LinkButton title={tr('v3.build.locksClear')} onPress={() => void clearLocks()} />
+          </View>
+        ) : null}
         {cancelled && !busyBuild ? (
           <View style={{ marginTop: 16 }}>
             <Alert tone="info">{tr('v3.build.cancelled')}</Alert>

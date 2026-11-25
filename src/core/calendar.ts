@@ -70,6 +70,7 @@ export function leaveAdjacentWeekendDates(leave: { start: ISODate; end: ISODate 
 
 /** Bir tarihin personel için engel nedeni (önceki ay dinlenmesi hariç). */
 export function blockReasonForDate(staff: Staff, date: ISODate): BlockReason | undefined {
+  if (staff.pinnedWeekend?.includes(date)) return undefined;
   for (const l of staff.leaves) if (inRange(date, l)) return 'IZIN';
   if (staff.requestsEnabled) for (const r of staff.requests) if (inRange(date, r)) return 'ISTEK';
   if (isWeekend(date)) {
