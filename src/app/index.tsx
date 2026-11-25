@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { CalendarClock, CalendarDays, Check, ChevronRight, Inbox, SlidersHorizontal } from 'lucide-react-native';
+import { CalendarClock, CalendarDays, Check, ChevronRight, Inbox, RefreshCw, SlidersHorizontal } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { useI18n } from '../i18n';
@@ -212,6 +212,28 @@ export default function TodayScreen() {
       nm,
       tr('v3.today.nextSoon', { month: fmtMonth(ny, nm, locale), count: daysLeft }),
       tr('v3.today.nextSoonHint', { count: active.length }),
+    );
+  }
+
+  if (!block && !readOnly && !firstRun && hasCur && active.length > 0) {
+    // Çizelge varken de oluşturma yolu açık kalsın: izin/istek/nöbet günü değişince yeniden oluştur
+    block = (
+      <View style={{ gap: 8 }}>
+        <Button
+          title={tr('v3.today.recreate', { month: fmtMonth(y, m, locale) })}
+          variant="secondary"
+          icon={(c) => <RefreshCw size={18} strokeWidth={ICON} color={c} />}
+          onPress={() => create(y, m)}
+        />
+        {hasNext ? (
+          <Button
+            title={tr('v3.today.recreate', { month: fmtMonth(ny, nm, locale) })}
+            variant="ghost"
+            icon={(c) => <RefreshCw size={18} strokeWidth={ICON} color={c} />}
+            onPress={() => create(ny, nm)}
+          />
+        ) : null}
+      </View>
     );
   }
 

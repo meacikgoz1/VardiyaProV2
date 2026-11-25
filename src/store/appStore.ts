@@ -23,7 +23,7 @@ import {
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
-import { buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
+import { addAutoMesaiLocks, buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
 /** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
@@ -252,7 +252,7 @@ export const useApp = create<AppStore>((set, get) => {
       const cal = buildMonthCalendar(cur.year, cur.month, getHolidays(cur.year, holidayEdits), settings, demand);
       const prev = prevInfoFromPlan(prevPlan);
       const overrides = cur.nobetOverrides ?? {};
-      const locks = buildLocks(cur.cells, active, overrides);
+      const locks = addAutoMesaiLocks(buildLocks(cur.cells, active, overrides), cal, active, overrides, prev, runSettings);
 
       set({ generation: { running: true, fraction: 0.02, stage: 'prepare' } });
       // Arayüzün ilerleme çubuğunu çizmesine izin ver

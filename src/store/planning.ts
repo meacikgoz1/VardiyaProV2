@@ -80,6 +80,35 @@ export function buildLocks(cells: Cells | null, staff: Staff[], overrides: Nobet
   return locks;
 }
 
+/**
+ * "Sadece mesai" kişiye elle nöbet günü verilince, kalan çalışma günleri (yasal dinlenme, izin/istek ve
+ * nöbet günleri hariç) otomatik MESAI kilidi alır. Yalnızca "en az" mesai modunda; "tam" modda fazla
+ * mesai yazılamayacağı için dokunulmaz. Kişinin kendi verdiği kilitler korunur.
+ */
+export function addAutoMesaiLocks(
+  locks: Locks,
+  cal: MonthCalendar,
+  staff: Staff[],
+  overrides: NobetOverrides,
+  prev: PrevMonthInfo,
+  settings: Settings,
+): Locks {
+  if (settings.mesaiDemandMode !== 'min') return locks;
+  for (const st of staff) {
+    const days = overrides[st.id]?.days;
+    if (st.canNobet || !days?.length) continue;
+    const N = new Set(days);
+    const by = computeBlocks(st, cal, prev).byDay;
+    const restFirst = prev.nobetOnLastDay.includes(st.id);
+    for (let d = 1; d <= cal.daysInMonth; d++) {
+      if (cal.days[d - 1].targetHours <= 0 || by[d] || N.has(d) || N.has(d - 1) || (d === 1 && restFirst)) continue;
+      const row = (locks[st.id] ??= {});
+      if (row[d] === undefined) row[d] = 'MESAI';
+    }
+  }
+  return locks;
+}
+
 // ---------------------------------------------------------------------------
 // Elle düzenleme: canlı doğrulama
 // ---------------------------------------------------------------------------

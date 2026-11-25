@@ -996,7 +996,16 @@ export function MonthGrid({
   onToggle,
   dayLabel,
   weekdayLabels,
+  selectedColor,
+  badges,
+  disabled = [],
 }: {
+  /** Seçili günlerin dolgu rengi (varsayılan vurgu rengi); anlam taşıyan seçimlerde hücre rengiyle aynı */
+  selectedColor?: string;
+  /** Günün köşesinde küçük harf (ör. "N" nöbet, "M" mesai) */
+  badges?: Record<number, { text: string; color: string }>;
+  /** Seçilemeyen günler: soluk görünür ve dokunulmaz */
+  disabled?: number[];
   /** Ayın 1'inin haftanın günü (0 = Pazar) */
   firstDow: number;
   daysInMonth: number;
@@ -1029,6 +1038,10 @@ export function MonthGrid({
           if (d == null) return <View key={`e${i}`} style={{ width: cellW, height: 46 }} />;
           const on = selected.includes(d);
           const mark = marked.includes(d);
+          const off = disabled.includes(d) && !on;
+          const fill = selectedColor ?? t.primary;
+          const onText = selectedColor ? (t.dark ? '#0B0B0D' : '#FFFFFF') : t.onPrimary;
+          const badge = badges?.[d];
           return (
             <Pressable
               key={d}
@@ -1036,8 +1049,9 @@ export function MonthGrid({
                 triggerHaptic('selection');
                 onToggle(d);
               }}
+              disabled={off}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
+              accessibilityState={{ checked: on, disabled: off }}
               accessibilityLabel={dayLabel(d)}
               style={{ width: cellW, height: 46, alignItems: 'center', justifyContent: 'center' }}
             >
@@ -1049,12 +1063,21 @@ export function MonthGrid({
                     borderRadius: 20,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: on ? t.primary : pressed ? t.surfaceAlt : 'transparent',
+                    backgroundColor: on ? fill : pressed ? t.surfaceAlt : 'transparent',
                   }}
                 >
-                  <T size={15} weight={on ? '600' : '400'} tabular color={on ? t.onPrimary : undefined}>
-                    {d}
-                  </T>
+                  <View style={{ opacity: off ? 0.35 : 1 }}>
+                    <T size={15} weight={on ? '600' : '400'} tabular color={on ? onText : undefined}>
+                      {d}
+                    </T>
+                  </View>
+                  {badge ? (
+                    <View style={{ position: 'absolute', top: -1, right: -1, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: badge.color }}>
+                      <T size={10} weight="700" color={t.dark ? '#0B0B0D' : '#FFFFFF'}>
+                        {badge.text}
+                      </T>
+                    </View>
+                  ) : null}
                   <View style={{ position: 'absolute', bottom: 5, width: 4, height: 4, borderRadius: 2, backgroundColor: mark ? (on ? t.onPrimary : t.primary) : 'transparent' }} />
                 </View>
               )}

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ChevronRight, QrCode, X } from 'lucide-react-native';
+import { CalendarOff, ChevronRight, QrCode, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DateRange, Staff } from '../core/types';
@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import { newStaff, useApp } from '../store/appStore';
 import { useReadOnly } from '../store/cloudStore';
 import { initials } from '../store/planning';
+import { DateRangePicker, type DateRangeValue } from '../ui/DateRangePicker';
 import { fmtDayShort } from '../ui/format';
 import {
   Alert,
@@ -15,6 +16,7 @@ import {
   Gap,
   Header,
   ICON,
+  IconTile,
   LinkButton,
   List,
   Muted,
@@ -223,23 +225,16 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
   // Boş gün istekleri tercihtir (gevşetilebilir); yıllık izin yasaldır
   const [requests, setRequests] = useState<DateRange[]>(staff.requestsEnabled ? staff.requests : []);
   const [kind, setKind] = useState<'leave' | 'request'>('leave');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [error, setError] = useState(false);
+  const [range, setRange] = useState<DateRangeValue>({ start: null, end: null });
 
   const addLeave = () => {
-    const a = parseIso(from);
-    const b = parseIso(to);
-    if (!a || !b || from.trim() > to.trim()) {
-      setError(true);
-      return;
-    }
-    setError(false);
-    const add = (l: DateRange[]) => [...l, { start: from.trim(), end: to.trim() }].sort((x, y) => x.start.localeCompare(y.start));
+    if (!range.start) return;
+    const start = range.start;
+    const end = range.end ?? range.start;
+    const add = (l: DateRange[]) => [...l, { start, end }].sort((x, y) => x.start.localeCompare(y.start));
     if (kind === 'leave') setLeaves(add);
     else setRequests(add);
-    setFrom('');
-    setTo('');
+    setRange({ start: null, end: null });
   };
 
   const save = async () => {
@@ -278,43 +273,56 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
         </Row>
       </List>
 
-      <SectionLabel first>{tr('v3.team.leaves')}</SectionLabel>
-      {leaves.length + requests.length > 0 ? (
-        <List style={{ marginBottom: 12 }}>
-          {[...leaves.map((r, i) => ({ r, i, k: 'leave' as const })), ...requests.map((r, i) => ({ r, i, k: 'request' as const }))].map(({ r, i, k }) => (
-            <Row key={`${k}-${r.start}-${r.end}-${i}`}>
-              <RowText title={`${fmt(r.start)} – ${fmt(r.end)}`} titleSize={15} />
-              <Pill tone={k === 'leave' ? 'neutral' : 'mesai'}>{tr(k === 'leave' ? 'v3.common.leave' : 'v3.common.preference')}</Pill>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tr('v3.team.removeLeave')}
-                onPress={() => (k === 'leave' ? setLeaves : setRequests)((arr) => arr.filter((_, j) => j !== i))}
-                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-              >
-                <X size={18} strokeWidth={ICON} color={th.textMuted} />
-              </Pressable>
-            </Row>
-          ))}
-        </List>
-      ) : (
-        <Muted style={{ marginBottom: 12 }}>{tr('v3.team.noLeaves')}</Muted>
-      )}
-      <Segmented
-        options={[
-          { value: 'leave', label: tr('v3.team.kindLeave') },
-          { value: 'request', label: tr('v3.team.kindRequest') },
-        ]}
-        value={kind}
-        onChange={setKind}
-      />
-      <TextField label={tr('v3.team.leaveFrom')} placeholder={tr('v3.team.datePlaceholder')} value={from} onChangeText={setFrom} />
-      <TextField label={tr('v3.team.leaveTo')} placeholder={tr('v3.team.datePlaceholder')} value={to} onChangeText={setTo} />
-      {error ? (
-        <View style={{ marginBottom: 12 }}>
-          <Alert tone="bad">{tr('v3.team.leaveError')}</Alert>
+      {/* İzin ve istekler: ilk bakışta anlaşılsın diye renkli, başlıklı kendi alanı */}
+      <View style={{ borderRadius: 16, padding: 14, marginBottom: 4, backgroundColor: th.cell.IZIN.bg, borderWidth: 1, borderColor: th.cell.IZIN.fg + '55' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <IconTile tone="rest">
+            <CalendarOff size={18} strokeWidth={ICON} color={th.cell.IZIN.fg} />
+          </IconTile>
+          <View style={{ flex: 1 }}>
+            <T size={16} weight="700">
+              {tr('v3.team.leaves')}
+            </T>
+            <T size={13} muted>
+              {tr('v3.team.leavesSub')}
+            </T>
+          </View>
         </View>
-      ) : null}
-      <Button variant="secondary" title={tr('v3.team.addLeave')} onPress={addLeave} disabled={!from.trim() || !to.trim()} />
+        {leaves.length + requests.length > 0 ? (
+          <View style={{ marginBottom: 12 }}>
+            {[...leaves.map((r, i) => ({ r, i, k: 'leave' as const })), ...requests.map((r, i) => ({ r, i, k: 'request' as const }))].map(({ r, i, k }) => (
+              <View key={`${k}-${r.start}-${r.end}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                <View style={{ flex: 1 }}>
+                  <T size={15} weight="500" tabular>
+                    {r.start === r.end ? fmt(r.start) : `${fmt(r.start)} – ${fmt(r.end)}`}
+                  </T>
+                </View>
+                <Pill tone={k === 'leave' ? 'rest' : 'accent'}>{tr(k === 'leave' ? 'v3.common.leave' : 'v3.common.preference')}</Pill>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('v3.team.removeLeave')}
+                  onPress={() => (k === 'leave' ? setLeaves : setRequests)((arr) => arr.filter((_, j) => j !== i))}
+                  style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={18} strokeWidth={ICON} color={th.textMuted} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Muted style={{ marginBottom: 12 }}>{tr('v3.team.noLeaves')}</Muted>
+        )}
+        <Segmented
+          options={[
+            { value: 'leave', label: tr('v3.team.kindLeave') },
+            { value: 'request', label: tr('v3.team.kindRequest') },
+          ]}
+          value={kind}
+          onChange={setKind}
+        />
+        <DateRangePicker value={range} onChange={setRange} color={kind === 'leave' ? th.cell.IZIN.fg : th.cell.ISTEK.fg} />
+        <Button variant="secondary" title={tr('v3.team.addLeave')} onPress={addLeave} disabled={!range.start} />
+      </View>
 
       <Gap h={20} />
       <Button title={tr('v3.common.save')} onPress={save} disabled={!name.trim()} />

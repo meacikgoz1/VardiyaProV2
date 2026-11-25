@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildMonthCalendar } from '../core/calendar';
 import { getHolidays } from '../core/holidays';
 import { recomputeDerivedCells } from '../core/hours';
+import { solve } from '../core/solver';
 import { DEFAULT_SETTINGS, type Cells, type Diagnosis, type Settings, type Staff } from '../core/types';
 import {
+  addAutoMesaiLocks,
   buildLocks,
   dayShortfall,
   previewCellEdit,
@@ -193,5 +195,40 @@ describe('sıradaki nöbet', () => {
     expect(nextDuty(plan(2026, 11, [3, 25]), null, 'a', 25)).toEqual({ year: 2026, month: 11, day: 25 });
     expect(nextDuty(plan(2026, 11, [3]), plan(2026, 12, [4]), 'a', 25)).toEqual({ year: 2026, month: 12, day: 4 });
     expect(nextDuty(plan(2026, 11, [3]), null, 'a', 25)).toBeNull();
+  });
+});
+
+describe('sadece mesai kişiye nöbet verilince otomatik mesai', () => {
+  it('kalan çalışma günleri MESAI olur; nöbet, ertesi gün ve izin günleri hariç', () => {
+    const c = staff[2]; // sadece mesai, 20–22 Aralık izinli
+    const locks = addAutoMesaiLocks({}, calendar, [c], { c: { days: [3] } }, prev, settings);
+    const row = locks.c ?? {};
+    expect(row[3]).toBeUndefined();
+    expect(row[4]).toBeUndefined();
+    expect(row[21]).toBeUndefined();
+    expect(row[7]).toBe('MESAI'); // Pazartesi
+    expect(row[5]).toBeUndefined(); // Cumartesi: çalışma günü değil
+  });
+  it('nöbet verilmemişse veya kişi nöbet tutabiliyorsa dokunmaz; kişinin kendi kilidi korunur', () => {
+    expect(addAutoMesaiLocks({}, calendar, [staff[2]], {}, prev, settings)).toEqual({});
+    expect(addAutoMesaiLocks({}, calendar, [staff[0]], { a: { days: [3] } }, prev, settings)).toEqual({});
+    const l = addAutoMesaiLocks({ c: { 7: 'BOS' } }, calendar, [staff[2]], { c: { days: [3] } }, prev, settings);
+    expect(l.c[7]).toBe('BOS');
+  });
+});
+
+describe('otomatik mesai kilitleriyle çözüm', () => {
+  it('sadece mesai kişiye 2 nöbet verilince çözülür ve kalan günler mesai olur', async () => {
+    const team = [mk('a'), mk('b'), mk('c'), mk('d'), mk('e'), mk('m', false)];
+    const cal = buildMonthCalendar(2026, 12, getHolidays(2026), { ...DEFAULT_SETTINGS });
+    const ov = { m: { days: [8, 15] } };
+    const locks = addAutoMesaiLocks(buildLocks(null, team, ov), cal, team, ov, prev, DEFAULT_SETTINGS);
+    const r = await solve({ calendar: cal, staff: team, settings: { ...DEFAULT_SETTINGS, solverTimeMs: 1500 }, prev, locks, nobetOverrides: ov, seed: 1 });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.cells.m[8].t).toBe('NOBET');
+    expect(r.cells.m[15].t).toBe('NOBET');
+    expect(r.cells.m[9].t).not.toBe('MESAI'); // nöbet sonrası dinlenme
+    expect(r.cells.m[10].t).toBe('MESAI'); // Perşembe çalışma günü
   });
 });

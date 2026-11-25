@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { usePlanContext } from '../../store/hooks';
 import { monthDaysIn, replaceMonthDays } from '../../store/planning';
-import { Button, Gap, ICON, LinkButton, List, MonthGrid, Muted, Pill, Row, RowText, Segmented, Sheet, T, Title } from '../../ui/kit';
+import { Alert, Button, Gap, ICON, LinkButton, List, MonthGrid, Muted, Pill, Row, RowText, Segmented, Sheet, T, Title } from '../../ui/kit';
 import { fmtDayLong, fmtMonth } from '../../ui/format';
 import { useTheme } from '../../ui/theme';
 
@@ -45,6 +45,7 @@ export function LeaveStep() {
   const { calendar, prev } = usePlanContext();
   const overrides = useApp((s) => s.plan.nobetOverrides);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [warnPerson, setWarnPerson] = useState(false);
   const active = useMemo(() => staff.filter((s) => s.active), [staff]);
 
   const existing = (s: Staff | undefined, kind: AbsenceKind): number[] =>
@@ -64,8 +65,10 @@ export function LeaveStep() {
     [active, year, month, overrides],
   );
 
-  const pick = (staffId: string | null, kind: AbsenceKind, fixed = false) =>
+  const pick = (staffId: string | null, kind: AbsenceKind, fixed = false) => {
+    setWarnPerson(false);
     setDraft({ staffId, kind, fixed, days: existing(active.find((s) => s.id === staffId), kind) });
+  };
 
   const save = async () => {
     if (!draft?.staffId) return;
@@ -84,18 +87,30 @@ export function LeaveStep() {
 
   const person = draft?.staffId ? active.find((s) => s.id === draft.staffId) : undefined;
   const kindLabel = (k: AbsenceKind) => tr(k === 'leave' ? 'v3.build.kindLeave' : k === 'pin' ? 'v3.build.kindPin' : k === 'pinM' ? 'v3.build.kindPinM' : 'v3.build.kindRequest');
-  // Sabit nöbet günü seçilemeyen günler: kişinin izin/isteği veya ertesi gün izin/istek
-  const blockedPin = useMemo(() => {
-    const st = person;
-    if (!st) return new Set<number>();
-    const by = computeBlocks(st, calendar, prev).byDay;
-    const out = new Set<number>();
+  // Sabit gün seçimi: nöbet ve mesai birbirini dışlar; nöbetin ertesi günü (yasal dinlenme) kilitlenir.
+  const pinInfo = useMemo(() => {
+    const disabled: number[] = [];
+    const badges: Record<number, { text: string; color: string }> = {};
+    if (!person || !draft || (draft.kind !== 'pin' && draft.kind !== 'pinM')) return { disabled, badges };
+    const by = computeBlocks(person, calendar, prev).byDay;
+    const savedN = overrides?.[person.id]?.days ?? [];
+    const savedM = overrides?.[person.id]?.mesaiDays ?? [];
+    const N = new Set(draft.kind === 'pin' ? draft.days : savedN);
+    const M = new Set(draft.kind === 'pinM' ? draft.days : savedM);
+    const other = draft.kind === 'pin' ? M : N;
+    for (const d of other) badges[d] = draft.kind === 'pin' ? { text: 'M', color: th.cell.MESAI.fg } : { text: 'N', color: th.cell.NOBET.fg };
     for (let d = 1; d <= calendar.daysInMonth; d++) {
-      const n = by[d + 1];
-      if (by[d] || (draft?.kind !== 'pinM' && (n === 'IZIN' || n === 'IZIN_HS' || n === 'ISTEK'))) out.add(d);
+      let off = !!by[d];
+      if (draft.kind === 'pin') {
+        const n = by[d + 1];
+        if (n === 'IZIN' || n === 'IZIN_HS' || n === 'ISTEK') off = true;
+        if (M.has(d) || M.has(d + 1) || N.has(d - 1) || N.has(d + 1)) off = true;
+      } else if (N.has(d) || N.has(d - 1)) off = true;
+      if (off) disabled.push(d);
     }
-    return out;
-  }, [person, calendar, prev, draft?.kind]);
+    return { disabled, badges };
+  }, [person, draft, calendar, prev, overrides, th]);
+  const kindColor = (k: AbsenceKind) => (k === 'leave' ? th.cell.IZIN.fg : k === 'request' ? th.cell.ISTEK.fg : k === 'pin' ? th.cell.NOBET.fg : th.cell.MESAI.fg);
 
   return (
     <>
@@ -105,7 +120,7 @@ export function LeaveStep() {
         {entries.map(({ s, kind, days }) => (
           <Row key={`${s.id}-${kind}`} label={`${s.name}, ${kindLabel(kind)}`} onPress={() => pick(s.id, kind, true)}>
             <RowText title={s.name} sub={`${fmtMonth(year, month, locale)}: ${compactDays(days)}`} titleSize={15} />
-            <Pill tone={kind === 'leave' ? 'rest' : kind === 'pin' || kind === 'pinM' ? 'accent' : 'neutral'}>{kindLabel(kind)}</Pill>
+            <Pill tone={kind === 'leave' ? 'rest' : kind === 'pin' ? 'nobet' : kind === 'pinM' ? 'mesai' : 'accent'}>{kindLabel(kind)}</Pill>
           </Row>
         ))}
         <Row>
@@ -159,6 +174,12 @@ export function LeaveStep() {
                 </View>
               </>
             )}
+            {warnPerson && !draft.staffId ? (
+              <View style={{ marginBottom: 12 }}>
+                <Alert tone="bad">{tr('v3.build.pickPersonFirst')}</Alert>
+              </View>
+            ) : null}
+            <View style={{ opacity: draft.staffId ? 1 : 0.45 }}>
             {draft.fixed ? null : (
               <Segmented
                 options={[
@@ -168,7 +189,7 @@ export function LeaveStep() {
                   { value: 'pinM', label: kindLabel('pinM') },
                 ]}
                 value={draft.kind}
-                onChange={(k) => pick(draft.staffId, k)}
+                onChange={(k) => (draft.staffId ? pick(draft.staffId, k) : setWarnPerson(true))}
               />
             )}
             <Muted style={{ marginTop: -6, marginBottom: 12 }}>{tr(draft.kind === 'leave' ? 'v3.build.kindLeaveSub' : draft.kind === 'pin' ? 'v3.build.kindPinSub' : draft.kind === 'pinM' ? 'v3.build.kindPinMSub' : 'v3.build.kindRequestSub')}</Muted>
@@ -183,13 +204,21 @@ export function LeaveStep() {
               firstDow={calendar.days[0].dow}
               daysInMonth={calendar.daysInMonth}
               selected={draft.days}
+              selectedColor={kindColor(draft.kind)}
+              badges={pinInfo.badges}
+              disabled={pinInfo.disabled}
               onToggle={(d) => {
-                if ((draft.kind === 'pin' || draft.kind === 'pinM') && blockedPin.has(d)) return;
+                if (!draft.staffId) {
+                  setWarnPerson(true);
+                  return;
+                }
                 setDraft((x) => (x ? { ...x, days: x.days.includes(d) ? x.days.filter((y) => y !== d) : [...x.days, d].sort((a, b) => a - b) } : x));
               }}
               dayLabel={(d) => fmtDayLong(year, month, d, locale)}
               weekdayLabels={tr('v3.build.weekdaysShort').split(' ')}
             />
+            </View>
+            {draft.kind === 'pin' && person && !person.canNobet ? <Muted style={{ marginTop: 8 }}>{tr('v3.build.pinMesaiOnlyNote')}</Muted> : null}
             <Gap h={16} />
             <Button
               title={draft.fixed && draft.days.length === 0 ? tr('v3.build.removeDay') : tr('v3.common.save')}
