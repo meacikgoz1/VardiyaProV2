@@ -73,8 +73,8 @@ export const RULES: RuleDef[] = [
   {
     id: 'leaveTouch',
     section: 'leave',
-    options: ['nearest', 'adjacent'],
-    get: (s) => s.leaveWeekendTouch ?? 'nearest',
+    options: ['ifNeeded', 'nearest', 'adjacent'],
+    get: (s) => s.leaveWeekendTouch ?? 'ifNeeded',
     set: (_s, v) => ({ leaveWeekendTouch: v as Settings['leaveWeekendTouch'] }),
     example: (s) => strip(leaveExample(s, [9, 9], [4, 14])),
     visible: (s) => s.leaveWeekend !== 'none',
@@ -155,17 +155,21 @@ export const RULES: RuleDef[] = [
   {
     id: 'shortStaff',
     section: 'mesai',
-    options: ['reduce', 'ask'],
-    get: (s) => s.shortStaff ?? 'reduce',
+    options: ['small', 'reduce', 'ask'],
+    get: (s) => s.shortStaff ?? 'small',
     set: (_s, v) => ({ shortStaff: v as Settings['shortStaff'] }),
-    example: (s) => ({
-      head: [0, 1, 2, 3, 4],
-      rows: [
-        { label: 'want', cells: nums(3, 4, 4, 4, 3) },
-        { label: 'can', cells: nums(3, 3, 4, 4, 3) },
-        { label: 'written', cells: s.shortStaff === 'ask' ? [{ text: '3' }, { text: '?' }, { text: '4' }, { text: '4' }, { text: '3' }] : nums(3, 3, 4, 4, 3) },
-      ],
-    }),
+    example: (s) => {
+      const mode = s.shortStaff ?? 'small';
+      const q: ExCell = { text: '?' };
+      return {
+        head: [0, 1, 2, 3, 4],
+        rows: [
+          { label: 'want', cells: nums(3, 4, 4, 4, 3) },
+          { label: 'can', cells: nums(3, 3, 2, 4, 3) },
+          { label: 'written', cells: mode === 'reduce' ? nums(3, 3, 2, 4, 3) : mode === 'small' ? [...nums(3, 3), q, ...nums(4, 3)] : [...nums(3), q, q, ...nums(4, 3)] },
+        ],
+      };
+    },
   },
   {
     id: 'autoMesai',
@@ -229,8 +233,8 @@ export function monthTarget(s: Settings): number {
 export function defaultRules(s: Settings): Settings {
   return {
     ...s,
-    leaveWeekend: 'both', leaveWeekendTouch: 'nearest', fridayBeforeLeave: 'ifNeeded',
+    leaveWeekend: 'both', leaveWeekendTouch: 'ifNeeded', fridayBeforeLeave: 'ifNeeded',
     gunAsiriMode: 'hard', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
-    extraMesai: false, shortStaff: 'reduce', autoMesai: true, equalizeWeekend: false, equalizeHoliday: false,
+    extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeWeekend: false, equalizeHoliday: false,
   };
 }

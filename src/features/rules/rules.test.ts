@@ -42,6 +42,7 @@ describe('izin örnekleri motorun hesabıdır (4 Aralık Cuma … 14 Aralık Paz
     expect(draw(ex('leaveWeekend', 'none').rows[0].cells)).toBe('???İİİİİ???');
   });
   it('hafta ortası izin', () => {
+    expect(draw(ex('leaveTouch', 'ifNeeded').rows[0].cells)).toBe('?--??İ??--?');
     expect(draw(ex('leaveTouch', 'nearest').rows[0].cells)).toBe('?--??İ??--?');
     expect(draw(ex('leaveTouch', 'adjacent').rows[0].cells)).toBe('?????İ?????');
     // Pazartesi–cuma izin iki tarafa da değer: kural değişse de boş kalır
@@ -93,35 +94,34 @@ describe('örnekteki "yazılır / yazılmaz" doğrulayıcıyla aynı', () => {
 
 describe('seçimler oluşturmaya gerçekten yansır', () => {
   const mk = (id: string, canNobet = true): Staff => ({ id, name: id, active: true, canNobet, leaves: [], requestsEnabled: false, requests: [], createdAt: '' });
-  const spy = async (s: Settings, code: 'SEARCH_FAILED' | 'CAP_WORK' = 'SEARCH_FAILED') => {
+  const spy = async (s: Settings) => {
     const seen: SolveInput[] = [];
     await runBuild({
       year: 2026, month: 12, staff: [mk('a'), mk('b'), mk('c'), mk('e', false)], settings: effectiveSettings(s, {}), holidays: [], demand: {}, cells: null,
       overrides: { e: { days: [8] } }, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
       solve: async (i) => {
         seen.push(i);
-        return { ok: false, diagnoses: [{ day: 9, need: 4, available: 3, message: '', suggestion: '', code }] };
+        return { ok: false, diagnoses: [{ day: 9, message: '', suggestion: '', code: 'SEARCH_FAILED' }] };
       },
     });
     return seen;
   };
-  const friday = async (v: string) => (await spy(withOpt('friday', v))).map((i) => !!i.settings.nobetBeforeLeaveWeekend);
+  const friday = async (v: string) => [...new Set((await spy(withOpt('friday', v, withOpt('leaveTouch', 'nearest')))).map((i) => !!i.settings.nobetBeforeLeaveWeekend))];
 
   it('cuma nöbeti: gerekirse / serbest / hiç', async () => {
     expect(await friday('ifNeeded')).toEqual([false, true]);
     expect(await friday('free')).toEqual([true]);
     expect(await friday('never')).toEqual([false]);
   });
+  it('hafta ortası izne yakın hafta sonu: gerekirse / hep boş / değiyorsa', async () => {
+    const touch = async (v: string) => [...new Set((await spy(withOpt('leaveTouch', v))).map((i) => i.calendar.leaveWeekend?.touch ?? 'nearest'))];
+    expect(await touch('ifNeeded')).toEqual(['nearest', 'adjacent']);
+    expect(await touch('nearest')).toEqual(['nearest']);
+    expect(await touch('adjacent')).toEqual(['adjacent']);
+  });
   it('fazladan mesai', async () => {
     expect((await spy(base))[0].settings.mesaiDemandMode).toBe('exact');
     expect((await spy(withOpt('extraMesai', 'yes')))[0].settings.mesaiDemandMode).toBe('min');
-  });
-  it('kişi yetmezse: azalt / sor', async () => {
-    const reduced = await spy(base, 'CAP_WORK');
-    expect(reduced[0].calendar.days[8].demand.mesai).toBe(3);
-    expect(reduced[1].calendar.days[8].demand.mesai).toBe(2);
-    const ask = await spy(withOpt('shortStaff', 'ask'), 'CAP_WORK');
-    expect(ask.every((i) => i.calendar.days[8].demand.mesai === 3)).toBe(true);
   });
   it('sadece mesai kişiye nöbet verilince kalan günler', async () => {
     expect((await spy(base))[0].locks.e).toMatchObject({ 7: 'MESAI', 8: 'NOBET', 10: 'MESAI' });

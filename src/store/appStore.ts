@@ -9,17 +9,17 @@ import { monthId, prevMonth } from '../core/dates';
 import { getHolidays } from '../core/holidays';
 import {
   DEFAULT_SETTINGS,
+  type BuildNote,
   type Cells,
   type DayDemand,
   type HolidayEdits,
   type MonthPlan,
   type Settings,
-  type SolveResult,
   type Staff,
 } from '../core/types';
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
-import { runBuild } from './buildRun';
+import { runBuild, type BuildResult } from './buildRun';
 import { effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
@@ -77,6 +77,10 @@ interface AppStore {
   focus: FocusCell | null;
   /** Çizelgede kısa süre parlatılan kişi (Bugün ekranından gelince); diğerleri solar */
   highlightStaff: string | null;
+  /** Yeni oluşturulan çizelgenin notları bir kez kendiliğinden açılır */
+  showNotes: boolean;
+  /** Son başarısız oluşturmada denenen yollar (sorun ekranı) */
+  lastTried: BuildNote[];
   toast: ToastState | null;
   swaps: SwapRequest[];
 
@@ -93,7 +97,7 @@ interface AppStore {
    * Çizelgeyi arka planda (işbirlikçi, parçalı) üretir. `demandPatch` yalnızca bu çalıştırma için
    * güne özel ihtiyacı değiştirir ("Elle düzenle": eksik gün düşük ihtiyaçla kurulur, açık elle kapatılır).
    */
-  generate: (opts?: { demandPatch?: Record<number, DayDemand> }) => Promise<GenerateOutcome>;
+  generate: (opts?: { acceptClamp?: boolean; demandPatch?: Record<number, DayDemand> }) => Promise<GenerateOutcome>;
   cancelGeneration: () => void;
   setFocus: (f: FocusCell | null) => void;
   setHighlight: (staffId: string | null) => void;
@@ -143,6 +147,8 @@ export const useApp = create<AppStore>((set, get) => {
     generation: { running: false, fraction: 0, stage: 'prepare' },
     focus: null,
     highlightStaff: null,
+    showNotes: false,
+    lastTried: [],
     toast: null,
     swaps: [],
 
@@ -251,7 +257,7 @@ export const useApp = create<AppStore>((set, get) => {
       // Arayüzün ilerleme çubuğunu çizmesine izin ver
       await new Promise((r) => setTimeout(r, 30));
 
-      let result: SolveResult;
+      let result: BuildResult;
       try {
         result = await runBuild({
           year: cur.year,
@@ -263,6 +269,7 @@ export const useApp = create<AppStore>((set, get) => {
           cells: cur.cells,
           overrides: cur.nobetOverrides ?? {},
           prev: prevInfoFromPlan(prevPlan),
+          acceptClamp: opts?.acceptClamp,
           signal: ctl.signal,
           onProgress: (f) => {
             if (ctl.signal.aborted) return;
@@ -273,6 +280,7 @@ export const useApp = create<AppStore>((set, get) => {
         result = {
           ok: false,
           diagnoses: [{ message: e instanceof Error ? e.message : String(e), suggestion: '', code: 'INTERNAL' }],
+          notes: [],
         };
       }
 
@@ -295,7 +303,9 @@ export const useApp = create<AppStore>((set, get) => {
           warnings: result.warnings,
           diagnoses: [],
           demandConfirmed: true,
+          buildNotes: result.notes,
         });
+        set({ showNotes: true });
       } else {
         await get().savePlan({
           ...latest,
@@ -305,7 +315,7 @@ export const useApp = create<AppStore>((set, get) => {
         });
       }
       if (controller === ctl) controller = null;
-      set({ generation: { running: false, fraction: 1, stage: 'check' } });
+      set({ generation: { running: false, fraction: 1, stage: 'check' }, lastTried: result.ok ? [] : result.notes });
       return result.ok ? 'ok' : 'infeasible';
     },
 

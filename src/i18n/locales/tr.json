@@ -484,10 +484,12 @@
       },
       "leaveTouch": {
         "q": "İzin hafta ortasındaysa da hafta sonu boş kalsın mı?",
-        "o_nearest": "Evet, en yakın hafta sonu boş kalsın",
+        "o_ifNeeded": "Boş kalsın, başka çare yoksa yazılabilir",
+        "o_nearest": "Hep boş kalsın",
         "o_adjacent": "Hayır, yalnızca izin hafta sonuna değiyorsa",
         "ex_nearest": "Ayşe sadece 9 Aralık Çarşamba izinli. İzin hafta ortasında olsa da yakınındaki hafta sonu boş kalır.",
-        "ex_adjacent": "Ayşe sadece 9 Aralık Çarşamba izinli. İzin hafta sonuna değmediği için hafta sonlarına görev yazılabilir. İzin pazartesi başlasaydı ya da cuma bitseydi o taraftaki hafta sonu boş kalırdı."
+        "ex_adjacent": "Ayşe sadece 9 Aralık Çarşamba izinli. İzin hafta sonuna değmediği için hafta sonlarına görev yazılabilir. İzin pazartesi başlasaydı ya da cuma bitseydi o taraftaki hafta sonu boş kalırdı.",
+        "ex_ifNeeded": "Ayşe sadece 9 Aralık Çarşamba izinli. Yakınındaki hafta sonu boş bırakılır; başka liste bulunamazsa yazılır ve sana söylenir."
       },
       "friday": {
         "q": "İzinden önceki cumaya nöbet yazılsın mı?",
@@ -531,10 +533,12 @@
       },
       "shortStaff": {
         "q": "İzinler yüzünden yeterli kişi yoksa ne olsun?",
-        "o_reduce": "Mümkün olan kadar mesai yaz",
-        "o_ask": "Dur ve bana sor",
-        "ex_reduce": "Salı 4 mesai istedin ama o gün 3 kişi çalışabiliyor. 3 yazılır ve çizelgede not çıkar. Nöbetçi sayısı azaltılmaz.",
-        "ex_ask": "Salı 4 mesai istedin ama o gün 3 kişi çalışabiliyor. Liste kurulmaz, o günü ne yapacağını sana sorar."
+        "o_small": "1 kişi eksikse yaz ve bildir, fazlaysa izin iste",
+        "o_reduce": "Sormadan mümkün olan kadar yaz",
+        "o_ask": "Her seferinde bana sor",
+        "ex_small": "Salı 4 istedin, 3 mümkün: 3 yazılır ve nedeni söylenir. Çarşamba 4 istedin, 2 mümkün: önce izin istenir. Nöbetçi sayısı azaltılmaz.",
+        "ex_reduce": "Salı 3, Çarşamba 2 yazılır ve nedeni çizelgede söylenir. Nöbetçi sayısı azaltılmaz.",
+        "ex_ask": "Salı ve Çarşamba için liste kurulmadan önce sana sorulur."
       },
       "autoMesai": {
         "q": "Sadece mesai yapan birine nöbet verirsem kalan günler?",
@@ -578,6 +582,36 @@
         "half": "Arife günü hedefi",
         "halfEx": "Arifede hedefe {{n}} saat yazılır"
       }
+    },
+    "short": {
+      "title_one": "1 günde istenen sayıya ulaşılamadı",
+      "title_other": "{{count}} günde istenen sayıya ulaşılamadı",
+      "lead": "O günlere neden daha fazla kişi yazılamadığı, kişi kişi:",
+      "mesai": "{{want}} mesai istedin, {{got}} yazıldı.",
+      "nobet": "{{want}} nöbetçi istedin, {{got}} yazıldı.",
+      "noOne": "O güne yazılabilecek başka kimse yok.",
+      "someFree": "Boşta olan: {{names}}.",
+      "addMesai": "{{name}} için mesai yaz",
+      "addDuty": "{{name}} için nöbet yaz",
+      "showDay": "Çizelgede göster",
+      "r_leave": "İzinli: {{names}}",
+      "r_leaveWeekend": "İzne yakın hafta sonu: {{names}}",
+      "r_request": "Boş gün istedi: {{names}}",
+      "r_duty": "Nöbetçi: {{names}}",
+      "r_rest": "Dinlenmede: {{names}}",
+      "r_mesai": "Mesaide: {{names}}",
+      "r_lockedOff": "Elle boş bırakılmış: {{names}}",
+      "r_rule": "Başka bir kural izin vermiyor: {{names}}",
+      "didTitle": "Bunları böyle yaptım, çünkü",
+      "all": "Hepsini gör",
+      "fix": "Boştaki kişiyi yaz",
+      "ok": "Anladım",
+      "n_friday": "{{name}}, izninden önceki {{date}} nöbetçi: başka uyan liste bulamadım.",
+      "n_gunAsiri": "{{name}}, {{a}} ve {{b}} gün aşırı nöbetçi: gün aşırısız liste bulamadım, iznin vardı.",
+      "n_pinDropped": "{{name}}: {{days}} için verdiğin mesaiyi yazmadım, o günlerde izinli ya da boş gün istemiş.",
+      "n_raised": "{{date}}: {{from}} mesai istemiştin ama {{to}} kişiye mesai günü verdiğin için {{to}} yazdım.",
+      "n_longGap": "Boşluk sınırını aşmadan liste bulamadım; bazı kişiler daha uzun boş kaldı, iznin vardı.",
+      "n_midweek": "{{name}}, hafta ortası izni nedeniyle boş kalacak hafta sonuna denk gelen {{date}} görevli: başka uyan liste bulamadım."
     },
     "letter": {
       "NOBET": "N",
@@ -871,8 +905,6 @@
       "focusNoOne_one": "{{count}} {{type}} eksik. O gün yazılabilecek uygun kimse yok; ihtiyacı azalt veya ekibe kişi ekle.",
       "focusNoOne_other": "{{count}} kişi eksik. O gün yazılabilecek uygun kimse yok; ihtiyacı azalt veya ekibe kişi ekle.",
       "saveAnyway": "Yine de kaydet ve kilitle",
-      "shortMesai_one": "{{days}}: mesai, istenen sayının altında. Nöbetçi tam. Göstermek için dokun.",
-      "shortMesai_other": "{{count}} günde mesai, istenen sayının altında ({{days}}…). Nöbetçiler tam. Göstermek için dokun.",
       "shortDays_one": "{{days}}: ihtiyaç karşılanmıyor. Dokun ve eksik hücreyi göster.",
       "shortDays_other": "{{count}} günde ihtiyaç karşılanmıyor ({{days}}). Dokun ve ilkini göster.",
       "rebuild": "Yeniden oluştur (kilitli hücreler korunur)",
@@ -898,6 +930,19 @@
       "INACTIVE_STAFF": "{{name}} pasif personel."
     },
     "issues": {
+      "permLead": "Bu günlerde istediğin kadar kişi yok. Sana sormadan değiştirmedim.",
+      "permTitle": "İzin verirsen şöyle kurarım:",
+      "permLine": "{{date}}: {{want}} mesai yerine {{got}}",
+      "permNote": "Nöbetçi sayısı değişmez. Diğer günler istediğin gibi kalır; 1 kişi eksik kalan günleri çizelgede bildiririm.",
+      "permYes": "İzin veriyorum, böyle kur",
+      "tried": "Sırayla denedim: {{steps}}. Her birini 3 farklı başlangıçla aradım, uyan liste bulamadım.",
+      "step": {
+        "rules": "bütün kurallarla",
+        "friday": "izinden önceki cuma nöbetiyle",
+        "gap": "boşluk sınırını gevşeterek",
+        "gunAsiri": "gün aşırı nöbetle",
+        "midweek": "hafta ortası izne yakın hafta sonlarını açarak"
+      },
       "title_one": "{{count}} gün kurulamadı",
       "title_other": "{{count}} gün kurulamadı",
       "titleGeneric": "Çizelge kurulamadı",

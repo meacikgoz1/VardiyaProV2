@@ -5,6 +5,8 @@
  */
 import { useRouter } from 'expo-router';
 import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, FileDown, Lock, Share2 } from 'lucide-react-native';
+import { explainShortDays } from '../features/schedule/explainDay';
+import { ShortDays } from '../features/schedule/ShortDays';
 import { ExportSheet } from '../features/output/ExportSheet';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
@@ -376,14 +378,8 @@ export default function ScheduleScreen() {
   }
 
   const missing = short ? short.nobet + short.mesai : 0;
-  // Odak yokken de eksik günler görünür (ör. "Elle düzenle" taslağı yeniden açıldığında)
-  const shortDays = focus ? [] : days.filter((d) => {
-    const x = dayShortfall(ctx, cells, d.day);
-    return x.nobet + x.mesai > 0;
-  });
-
-  // Nöbetçisi tam, yalnız mesaisi eksik günler hata değil bilgidir
-  const onlyMesai = shortDays.every((d) => dayShortfall(ctx, cells, d.day).nobet === 0);
+  // Odak yokken de eksik günler, nedenleriyle görünür
+  const shortList = focus ? [] : explainShortDays(ctx, cells);
 
   return (
     <Screen>
@@ -402,21 +398,7 @@ export default function ScheduleScreen() {
         </View>
       ) : null}
 
-      {shortDays.length ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => useApp.getState().setFocus({ day: shortDays[0].day, staffId: null })}
-          style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: onlyMesai ? t.surfaceAlt : t.dangerSoft, marginBottom: 12, minHeight: 44 }}
-        >
-          <AlertTriangle size={18} strokeWidth={ICON} color={onlyMesai ? t.textMuted : t.danger} />
-          <T size={13} color={onlyMesai ? t.textMuted : t.danger} tabular style={{ flex: 1 }}>
-            {tr(onlyMesai ? 'v3.schedule.shortMesai' : 'v3.schedule.shortDays', {
-              count: shortDays.length,
-              days: shortDays.slice(0, 3).map((d) => fmtDayShort(year, month, d.day, locale)).join(', '),
-            })}
-          </T>
-        </Pressable>
-      ) : null}
+      <ShortDays ctx={ctx} cells={cells} list={shortList} notes={focus ? [] : (plan.buildNotes ?? [])} readOnly={readOnly} onShowDay={(day) => useApp.getState().setFocus({ day, staffId: null })} />
 
       {conflicted ? (
         <View style={{ marginBottom: 12 }}>

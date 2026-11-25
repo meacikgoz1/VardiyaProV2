@@ -485,10 +485,12 @@
       },
       "leaveTouch": {
         "q": "Also when the leave is mid-week?",
-        "o_nearest": "Yes, keep the nearest weekend empty",
+        "o_ifNeeded": "Keep empty, assign if there is no other way",
+        "o_nearest": "Always keep it empty",
         "o_adjacent": "No, only if the leave touches the weekend",
         "ex_nearest": "Ayşe is only on leave on Wednesday 9 December. Nearby weekends still stay empty.",
-        "ex_adjacent": "Ayşe is only on leave on Wednesday 9 December. It does not touch a weekend, so weekends can be assigned. If it started on Monday or ended on Friday, the weekend on that side would stay empty."
+        "ex_adjacent": "Ayşe is only on leave on Wednesday 9 December. It does not touch a weekend, so weekends can be assigned. If it started on Monday or ended on Friday, the weekend on that side would stay empty.",
+        "ex_ifNeeded": "Ayşe is only on leave on Wednesday 9 December. Nearby weekends stay empty; if no other schedule is found they are used and you are told."
       },
       "friday": {
         "q": "On-call on the Friday before leave?",
@@ -532,10 +534,12 @@
       },
       "shortStaff": {
         "q": "What if leave leaves too few people?",
-        "o_reduce": "Write as many as possible",
-        "o_ask": "Stop and ask me",
-        "ex_reduce": "You asked for 4 on Tuesday but only 3 can work. 3 are written and the schedule shows a note. On-call is never reduced.",
-        "ex_ask": "You asked for 4 on Tuesday but only 3 can work. No schedule is built; you are asked what to do."
+        "o_small": "One short: write and tell me; more: ask first",
+        "o_reduce": "Write as many as possible without asking",
+        "o_ask": "Ask me every time",
+        "ex_small": "Tuesday: 4 wanted, 3 possible, so 3 are written with the reason. Wednesday: 4 wanted, 2 possible, so you are asked first. On-call is never reduced.",
+        "ex_reduce": "Tuesday 3 and Wednesday 2 are written, with the reason on the schedule. On-call is never reduced.",
+        "ex_ask": "You are asked about Tuesday and Wednesday before the schedule is built."
       },
       "autoMesai": {
         "q": "If I give on-call to a day-shift-only person, the other days?",
@@ -579,6 +583,36 @@
         "half": "Half-day target",
         "halfEx": "A half-day holiday adds {{n}} hours to the target"
       }
+    },
+    "short": {
+      "title_one": "1 day is below the requested number",
+      "title_other": "{{count}} days are below the requested number",
+      "lead": "Why no more people could be assigned, person by person:",
+      "mesai": "You asked for {{want}} day shifts, {{got}} written.",
+      "nobet": "You asked for {{want}} on call, {{got}} written.",
+      "noOne": "No one else can be assigned that day.",
+      "someFree": "Free: {{names}}.",
+      "addMesai": "Assign day shift to {{name}}",
+      "addDuty": "Assign on-call to {{name}}",
+      "showDay": "Show in rota",
+      "r_leave": "On leave: {{names}}",
+      "r_leaveWeekend": "Weekend near leave: {{names}}",
+      "r_request": "Asked for the day off: {{names}}",
+      "r_duty": "On call: {{names}}",
+      "r_rest": "Resting: {{names}}",
+      "r_mesai": "On day shift: {{names}}",
+      "r_lockedOff": "Left empty by hand: {{names}}",
+      "r_rule": "Another rule prevents it: {{names}}",
+      "didTitle": "What I did, and why",
+      "all": "See all",
+      "fix": "Assign the free person",
+      "ok": "Got it",
+      "n_friday": "{{name}} is on call on {{date}}, right before leave: I found no other schedule.",
+      "n_gunAsiri": "{{name}} is on call on {{a}} and {{b}}: I found no schedule without it and you allowed it.",
+      "n_pinDropped": "{{name}}: I skipped the day shifts you assigned on {{days}} because of leave or a day-off request.",
+      "n_raised": "{{date}}: you asked for {{from}} day shifts but assigned {{to}} people, so I wrote {{to}}.",
+      "n_longGap": "I found no schedule within the gap limit; some people are off longer, as you allowed.",
+      "n_midweek": "{{name}} works on {{date}}, in a weekend kept empty for mid-week leave: I found no other schedule."
     },
     "letter": {
       "NOBET": "N",
@@ -883,8 +917,6 @@
       "focusNoOne_one": "{{count}} {{type}} missing. Nobody can be assigned that day; lower the need or add someone to the team.",
       "focusNoOne_other": "{{count}} people missing. Nobody can be assigned that day; lower the need or add someone to the team.",
       "saveAnyway": "Save anyway and lock",
-      "shortMesai_one": "{{days}}: fewer day-shift staff than requested. On-call is covered. Tap to show.",
-      "shortMesai_other": "{{count}} days have fewer day-shift staff than requested ({{days}}…). On-call is covered. Tap to show.",
       "shortDays_one": "{{days}}: the need isn't met. Tap to show the missing cell.",
       "shortDays_other": "The need isn't met on {{count}} days ({{days}}). Tap to show the first.",
       "rebuild": "Rebuild (locked cells are kept)",
@@ -910,6 +942,19 @@
       "INACTIVE_STAFF": "{{name}} is inactive."
     },
     "issues": {
+      "permLead": "There are not enough people on these days. I did not change anything without asking.",
+      "permTitle": "With your permission I will build it like this:",
+      "permLine": "{{date}}: {{got}} day shifts instead of {{want}}",
+      "permNote": "On-call numbers stay the same. Other days stay as requested; days one person short are reported on the schedule.",
+      "permYes": "Allow and build",
+      "tried": "I tried, in order: {{steps}}. Each was searched from 3 different starting points; no schedule fit.",
+      "step": {
+        "rules": "with all rules",
+        "friday": "with on-call on the Friday before leave",
+        "gap": "with a longer gap",
+        "gunAsiri": "with every-other-day on-call",
+        "midweek": "with weekends near mid-week leave opened"
+      },
       "title_one": "{{count}} day couldn't be filled",
       "title_other": "{{count}} days couldn't be filled",
       "titleGeneric": "Schedule couldn't be built",

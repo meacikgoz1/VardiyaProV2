@@ -399,7 +399,7 @@ export default function BuildScreen() {
                   <StageText label={tr(`v3.stage.s${stageIndex(smooth.pct)}`)} />
                 </View>
               </View>
-              <ScheduleAssembly bar={smooth.bar} done={phase === 'finishing' && smooth.pct >= 100} />
+              <ScheduleAssembly bar={smooth.bar} />
               <SmoothBar bar={smooth.bar} />
             </View>
           </EnterTransition>

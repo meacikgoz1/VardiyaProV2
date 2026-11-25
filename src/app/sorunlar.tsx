@@ -65,6 +65,7 @@ export default function IssuesScreen() {
   const staff = useApp((s) => s.staff);
   const settings = useApp((s) => s.settings);
   const generation = useApp((s) => s.generation);
+  const lastTried = useApp((s) => s.lastTried);
   const ctx = usePlanContext();
   const [note, setNote] = useState<string | null>(null);
   const beforeRef = useRef<{ settings: Settings; plan: MonthPlan } | null>(null);
@@ -203,6 +204,9 @@ export default function IssuesScreen() {
   const primary = shown[0];
   const actions = primary ? actionsFor(primary) : [];
   const runAction = actions.find((a) => a.key !== 'team');
+  // Yalnızca kişi yetmediği için kurulamıyorsa: tek izinle hepsi mümkün olan sayıyla kurulur
+  const capDays = list.length > 0 && list.every((d) => (d.code === 'CAP_WORK' || d.code === 'CAP_AFTER_REST') && typeof d.day === 'number' && demandOf(d.day).mesai >= (d.need ?? 0) - (d.available ?? 0)) ? list : [];
+  const tried = lastTried.flatMap((n) => (n.kind === 'tried' ? n.steps : []));
   const others = actions.filter((a) => a !== runAction);
   // "Elle düzenle" yalnızca kapasite sorunlarında anlamlı: o gün düşük ihtiyaçla kurulur, açık elle kapatılır
   const MANUAL_CODES = new Set(['CAP_NOBET', 'CAP_WORK', 'CAP_TWO_DAYS', 'CAP_AFTER_REST', 'CAP_GUN_ASIRI', 'SEARCH_FAILED']);
@@ -240,7 +244,12 @@ export default function IssuesScreen() {
       <Title size={26} style={{ marginBottom: 6 }}>
         {days > 0 ? tr('v3.issues.title', { count: days }) : tr('v3.issues.titleGeneric')}
       </Title>
-      <Muted style={{ marginBottom: 20 }}>{tr('v3.issues.lead')}</Muted>
+      <Muted style={{ marginBottom: 20 }}>{tr(capDays.length ? 'v3.issues.permLead' : 'v3.issues.lead')}</Muted>
+      {tried.length ? (
+        <View style={{ marginBottom: 16 }}>
+          <Alert tone="info">{tr('v3.issues.tried', { steps: tried.map((x) => tr(`v3.issues.step.${x}`)).join(', ') })}</Alert>
+        </View>
+      ) : null}
 
       {shown.map((d, i) => {
         const gap = typeof d.need === 'number' && typeof d.available === 'number' ? d.need - d.available : 0;
@@ -299,7 +308,23 @@ export default function IssuesScreen() {
           </View>
         ) : (
           <View>
-            {runAction ? (
+            {capDays.length ? (
+              <>
+                <T size={15} weight="600">
+                  {tr('v3.issues.permTitle')}
+                </T>
+                {capDays.map((d) => {
+                  const want = demandOf(d.day!).mesai;
+                  return (
+                    <T key={d.day} size={14} tabular style={{ marginTop: 6 }}>
+                      {tr('v3.issues.permLine', { date: dateOf(d.day), want, got: want - ((d.need ?? 0) - (d.available ?? 0)) })}
+                    </T>
+                  );
+                })}
+                <Muted style={{ marginTop: 6, marginBottom: 14 }}>{tr('v3.issues.permNote')}</Muted>
+                <Button title={tr('v3.issues.permYes')} onPress={() => void rerun({ acceptClamp: true })} />
+              </>
+            ) : runAction ? (
               <>
                 <T size={15} weight="500">
                   {runAction.label}
@@ -316,7 +341,7 @@ export default function IssuesScreen() {
             ) : (
               <Muted style={{ marginBottom: 8 }}>{tr('v3.issues.noRelax')}</Muted>
             )}
-            {others.map((a) => (
+            {(capDays.length ? actions.filter((a) => a.key === 'team') : others).map((a) => (
               <Button
                 key={a.key}
                 title={a.label}
@@ -328,7 +353,7 @@ export default function IssuesScreen() {
                 }}
               />
             ))}
-            {manualDay && manualPatch && plan.diagnoses.every((x) => x.code !== 'NO_STAFF') ? (
+            {!capDays.length && manualDay && manualPatch && plan.diagnoses.every((x) => x.code !== 'NO_STAFF') ? (
               <Button
                 title={manualDropsNobet ? tr('v3.issues.manualNoDuty', { date: dateOf(manualDay) }) : tr('v3.issues.manual')}
                 variant="ghost"

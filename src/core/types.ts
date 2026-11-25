@@ -122,16 +122,19 @@ export interface Settings {
   /** Yıllık izne bitişik hafta sonu boş bırakılsın mı? Varsayılan 'both'. */
   leaveWeekend?: LeaveWeekendRule['sides'];
   /**
-   * 'nearest' (varsayılan): izin hafta ortasındaysa bile en yakın hafta sonları boş kalır.
-   * 'adjacent': yalnızca izin pazartesi başlıyor / cuma bitiyorsa.
+   * İzin hafta ortasındaysa en yakın hafta sonu: 'ifNeeded' (varsayılan) boş kalır ama başka liste
+   * bulunamazsa yazılabilir; 'nearest' hep boş; 'adjacent' yalnızca izin hafta sonuna değiyorsa boş.
    */
-  leaveWeekendTouch?: LeaveWeekendRule['touch'];
+  leaveWeekendTouch?: LeaveWeekendRule['touch'] | 'ifNeeded';
   /** İzinden önceki cuma nöbeti: hiç yazma / gerekirse yaz (varsayılan) / serbestçe yaz. */
   fridayBeforeLeave?: 'never' | 'ifNeeded' | 'free';
   /** Açıksa eşitlik için girilen mesai sayısından fazlası yazılabilir. Varsayılan kapalı: tam girilen sayı. */
   extraMesai?: boolean;
-  /** Kişi yetmeyen günde: mesaiyi mümkün olan sayıya indir (varsayılan) / dur ve sor. */
-  shortStaff?: 'reduce' | 'ask';
+  /**
+   * Kişi yetmeyen günde: 1 kişi eksikse yaz ve bildir, fazlaysa izin iste (varsayılan 'small') /
+   * sormadan mümkün olan sayıya indir / her seferinde dur ve sor.
+   */
+  shortStaff?: 'small' | 'reduce' | 'ask';
   /** Sadece mesai kişiye elle nöbet verilince kalan günler: hepsi mesai (varsayılan true) / normal dağıtım. */
   autoMesai?: boolean;
   solverTimeMs: number;
@@ -395,6 +398,17 @@ export type SolveResult =
       reason?: 'gap' | 'cancelled';
     };
 
+/** Oluştururken kullanıcının girdisinden farklı yapılan işler ("bu yüzden böyle yaptım") */
+export type BuildNote =
+  | { kind: 'clamp'; day: number; want: number; got: number }
+  | { kind: 'friday'; day: number; staffId: string }
+  | { kind: 'midweek'; day: number; staffId: string }
+  | { kind: 'gunAsiri'; day: number; staffId: string }
+  | { kind: 'pinDropped'; staffId: string; days: number[] }
+  | { kind: 'raised'; day: number; from: number; to: number }
+  | { kind: 'longGap' }
+  | { kind: 'tried'; steps: ('rules' | 'friday' | 'midweek' | 'gap' | 'gunAsiri')[] };
+
 export interface MonthPlan {
   id: string; // 'YYYY-MM'
   year: number;
@@ -415,6 +429,8 @@ export interface MonthPlan {
   staffSnapshot: Staff[];
   warnings: string[];
   diagnoses: Diagnosis[];
+  /** Son oluşturmanın notları (yalnız bu cihazda) */
+  buildNotes?: BuildNote[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

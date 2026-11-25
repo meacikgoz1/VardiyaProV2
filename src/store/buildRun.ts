@@ -11,6 +11,7 @@ import { buildMonthCalendar, computeBlocks } from '../core/calendar';
 import { addDays, inRange, isWeekend, iso } from '../core/dates';
 import { solve as coreSolve } from '../core/solver';
 import type {
+  BuildNote,
   Cells,
   DayDemand,
   Diagnosis,
@@ -128,21 +129,38 @@ export interface BuildArgs {
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   solve?: (input: SolveInput) => Promise<SolveResult>;
+  /** Kullanıcı, kişi yetmeyen günlerin mümkün olan sayıyla kurulmasına izin verdi */
+  acceptClamp?: boolean;
 }
 
-export async function runBuild(a: BuildArgs): Promise<SolveResult> {
+export type BuildResult = SolveResult & { notes: BuildNote[] };
+
+type Step = { settings: Settings; step: 'rules' | 'friday' | 'midweek' | 'gap' | 'gunAsiri' };
+/** Arama sezgiseldir: bulunamadıysa vazgeçmeden farklı başlangıçlarla yeniden denenir */
+const RETRY_CODES = new Set(['SEARCH_FAILED', 'GUN_ASIRI_INFEASIBLE', 'LONG_GAP']);
+const SEEDS = 3;
+
+export async function runBuild(a: BuildArgs): Promise<BuildResult> {
   const solve = a.solve ?? coreSolve;
   const ov = solveOverrides(a.overrides, a.staff, a.year, a.month);
   const staff = withPinnedWeekends(a.staff, ov, a.year, a.month);
   let demand = { ...a.demand };
-  const calOf = () => buildMonthCalendar(a.year, a.month, a.holidays, a.settings, demand);
+  const calOf = (s: Settings = a.settings) => buildMonthCalendar(a.year, a.month, a.holidays, s, demand);
+  const notes: BuildNote[] = [];
 
-  // Kişilere elle verilen mesai günü, o günün sayısından daha özel bir istektir: sayı en az o kadar olur
-  const base = calOf();
-  for (const di of base.days) {
-    const pinned = Object.values(ov).filter((o) => o.mesaiDays?.includes(di.day)).length;
-    if (pinned > di.demand.mesai) demand[di.day] = { ...di.demand, mesai: pinned };
+  for (const s of a.staff) {
+    const lost = (a.overrides[s.id]?.mesaiDays ?? []).filter((d) => !ov[s.id]?.mesaiDays?.includes(d));
+    if (lost.length) notes.push({ kind: 'pinDropped', staffId: s.id, days: lost });
   }
+  // Kişilere elle verilen mesai günü, o günün sayısından daha özel bir istektir: sayı en az o kadar olur
+  for (const di of calOf().days) {
+    const pinned = Object.values(ov).filter((o) => o.mesaiDays?.includes(di.day)).length;
+    if (pinned > di.demand.mesai) {
+      notes.push({ kind: 'raised', day: di.day, from: di.demand.mesai, to: pinned });
+      demand[di.day] = { ...di.demand, mesai: pinned };
+    }
+  }
+  const asked = calOf();
 
   // Sıra: kuralların tümüyle → izin öncesi cuma nöbetiyle → kullanıcının onayladığı gevşetmelerle
   const fridayRule = a.settings.fridayBeforeLeave ?? 'ifNeeded';
@@ -154,17 +172,27 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
     nobetBeforeLeaveWeekend: fridayRule === 'free',
   };
   const friday: Settings = { ...strict, nobetBeforeLeaveWeekend: fridayRule !== 'never' };
+  // Hafta ortası izne en yakın hafta sonu: yalnız başka liste bulunamazsa
+  const midweek = (a.settings.leaveWeekendTouch ?? 'ifNeeded') === 'ifNeeded' && a.settings.leaveWeekend !== 'none';
+  const last: Settings = midweek ? { ...friday, leaveWeekendTouch: 'adjacent' } : friday;
   const softGA = a.settings.gunAsiriMode === 'soft';
   const softGap = a.settings.gapMode === 'soft';
-  const attempts: Settings[] = fridayRule === 'ifNeeded' ? [strict, friday] : [strict];
-  if (softGap) attempts.push({ ...friday, gapMode: 'soft' });
-  if (softGA) attempts.push({ ...friday, gunAsiriMode: 'soft' });
-  if (softGA && softGap) attempts.push({ ...friday, gunAsiriMode: 'soft', gapMode: 'soft' });
+  const attempts: Step[] = [{ settings: strict, step: 'rules' }];
+  if (fridayRule === 'ifNeeded') attempts.push({ settings: friday, step: 'friday' });
+  if (midweek) attempts.push({ settings: last, step: 'midweek' });
+  if (softGap) attempts.push({ settings: { ...last, gapMode: 'soft' }, step: 'gap' });
+  if (softGA) attempts.push({ settings: { ...last, gunAsiriMode: 'soft' }, step: 'gunAsiri' });
+  if (softGA && softGap) attempts.push({ settings: { ...last, gunAsiriMode: 'soft', gapMode: 'soft' }, step: 'gunAsiri' });
 
+  const clampMode = a.acceptClamp ? 'reduce' : (a.settings.shortStaff ?? 'small');
+  /** Kişi yetmeyen günün son tanısı (izin ekranında nedeni göstermek için) */
+  const lastCap = new Map<number, Diagnosis>();
+  const tried: Step['step'][] = [];
   let result: SolveResult = { ok: false, diagnoses: [] };
-  for (const settings of attempts) {
-    for (let k = 0; k < 8; k++) {
-      const cal = calOf();
+  for (const { settings, step } of attempts) {
+    let searched = false;
+    for (let k = 0, seedNo = 0; k < 8 + SEEDS && seedNo < SEEDS; k++) {
+      const cal = calOf(settings);
       const manual = manualLocks(a.cells, staff, ov, cal, a.prev);
       const merged = mergeLocks(manual, ov, staff);
       const locks = a.settings.autoMesai === false ? merged : addAutoMesaiLocks(merged, cal, staff, ov, a.prev);
@@ -175,15 +203,21 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
         prev: a.prev,
         locks,
         nobetOverrides: ov,
-        seed: a.seed,
+        seed: seedNo === 0 ? a.seed : (a.seed ?? 20240601) + seedNo * 7919,
         signal: a.signal,
         onProgress: (f) => a.onProgress?.(f),
       });
-      if (a.signal?.aborted) return result;
+      if (a.signal?.aborted) return { ...result, notes: [] };
       if (!result.ok) {
-        const patch = a.settings.shortStaff === 'ask' ? null : clampMesai(cal, result.diagnoses);
-        if (!patch) break;
-        demand = { ...demand, ...patch };
+        const patch = clampMesai(cal, result.diagnoses);
+        if (patch) {
+          for (const x of result.diagnoses) lastCap.set(x.day!, x);
+          demand = { ...demand, ...patch };
+          continue;
+        }
+        if (!result.diagnoses.some((x) => x.code && RETRY_CODES.has(x.code))) break;
+        searched = true;
+        seedNo++;
         continue;
       }
       // Bağımsız doğrulayıcı: kesin kural ihlali varsa çizelge başarılı sayılmaz
@@ -195,10 +229,50 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
         };
         break;
       }
-      return { ...result, cells: keepManualLocks(result.cells, manual) };
+      const clamps = asked.days.flatMap((di) => {
+        const got = cal.days[di.day - 1].demand.mesai;
+        return got < di.demand.mesai ? [{ kind: 'clamp' as const, day: di.day, want: di.demand.mesai, got }] : [];
+      });
+      // İzin, KESİN sonuç bulunduktan sonra istenir: kullanıcıya söylenen sayı yazılacak sayının aynısıdır
+      const needOk =
+        clampMode === 'ask' ? clamps : clampMode === 'small' ? clamps.filter((c) => c.want - c.got > 1 || c.got === 0) : [];
+      if (needOk.length)
+        return {
+          ok: false,
+          notes: [],
+          diagnoses: needOk.map((c): Diagnosis => {
+            const n = asked.days[c.day - 1].demand.nobet;
+            const base: Diagnosis = lastCap.get(c.day) ?? { day: c.day, message: '', suggestion: '', code: 'CAP_WORK' };
+            return { ...base, need: n + c.want, available: n + c.got };
+          }),
+        };
+      notes.push(...clamps);
+      notes.push(...usedExceptions(result.cells, staff, calOf({ ...a.settings, leaveWeekendTouch: 'nearest' }), cal, a.prev, fridayRule));
+      if (settings.gapMode === 'soft' && result.warnings.length) notes.push({ kind: 'longGap' });
+      return { ...result, cells: keepManualLocks(result.cells, manual), notes };
+    }
+    if (searched) tried.push(step);
+  }
+  return { ...result, notes: tried.length ? [{ kind: 'tried', steps: tried }] : [] };
+}
+
+/** Çizelgede gerçekten kullanılan istisnalar: izin öncesi cuma, hafta ortası izne yakın hafta sonu, gün aşırı */
+function usedExceptions(cells: Cells, staff: Staff[], nearest: MonthCalendar, used: MonthCalendar, prev: PrevMonthInfo, fridayRule: string): BuildNote[] {
+  const out: BuildNote[] = [];
+  for (const s of staff) {
+    const near = computeBlocks(s, nearest, prev).byDay;
+    const by = computeBlocks(s, used, prev).byDay;
+    for (const di of nearest.days) {
+      const t = cells[s.id]?.[di.day]?.t;
+      if (t !== 'NOBET' && t !== 'MESAI') continue;
+      const next = di.day + 1;
+      // Nöbetin bittiği günü de kapsar (ör. cuma nöbeti, kapalı cumartesiye taşar)
+      if (near[di.day] === 'IZIN_HS' || (t === 'NOBET' && near[next] === 'IZIN_HS' && !by[next])) out.push({ kind: 'midweek', day: di.day, staffId: s.id });
+      else if (t === 'NOBET' && fridayRule === 'ifNeeded' && by[next] === 'IZIN_HS') out.push({ kind: 'friday', day: di.day, staffId: s.id });
+      if (t === 'NOBET' && cells[s.id]?.[di.day + 2]?.t === 'NOBET') out.push({ kind: 'gunAsiri', day: di.day, staffId: s.id });
     }
   }
-  return result;
+  return out;
 }
 
 /** Çözücü her kilidi hücreye işler; yalnız kullanıcının elle koyduğu kilitler kalıcıdır. */

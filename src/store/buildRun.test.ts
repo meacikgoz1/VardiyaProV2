@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { buildMonthCalendar } from '../core/calendar';
 import { getHolidays } from '../core/holidays';
 import { recomputeDerivedCells } from '../core/hours';
-import { DEFAULT_SETTINGS, type Cells, type DayDemand, type NobetOverrides, type Settings, type SolveResult, type Staff } from '../core/types';
+import { DEFAULT_SETTINGS, type Cells, type DayDemand, type NobetOverrides, type Settings, type Staff } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
-import { runBuild, solveOverrides, withPinnedWeekends } from './buildRun';
+import { runBuild, solveOverrides, type BuildResult, withPinnedWeekends } from './buildRun';
+import { explainDay } from '../features/schedule/explainDay';
 import { effectiveSettings } from './planning';
 
 const range = (a: number, b: number) => ({ start: `2026-12-${String(a).padStart(2, '0')}`, end: `2026-12-${String(b).padStart(2, '0')}` });
@@ -19,12 +20,12 @@ const WEEKDAYS = [1, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25,
 /** Kullanıcının kendi listesindeki ilk ve son hafta sayıları */
 const userDemand: Record<number, DayDemand> = Object.fromEntries(([[1, 2], [2, 3], [3, 3], [4, 2], [29, 3], [30, 3], [31, 3]] as const).map(([d, m]) => [d, { nobet: 1, mesai: m }]));
 
-const build = (staff: Staff[], overrides: NobetOverrides, o: { settings?: Partial<Settings>; demand?: Record<number, DayDemand>; cells?: Cells; seed?: number } = {}) =>
+const build = (staff: Staff[], overrides: NobetOverrides, o: { settings?: Partial<Settings>; demand?: Record<number, DayDemand>; cells?: Cells; seed?: number; acceptClamp?: boolean } = {}) =>
   runBuild({
     year: 2026, month: 12, staff, settings: { ...settings, ...o.settings }, holidays: getHolidays(2026), demand: o.demand ?? {}, cells: o.cells ?? null,
-    overrides, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, seed: o.seed,
+    overrides, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, seed: o.seed, acceptClamp: o.acceptClamp,
   });
-function okOf(r: SolveResult) {
+function okOf(r: BuildResult) {
   if (!r.ok) throw new Error(JSON.stringify(r.diagnoses.map((d) => [d.code, d.day, d.message])));
   return r;
 }
@@ -63,9 +64,25 @@ describe('Aralık 2026 vakası', () => {
     expect(net).toEqual({ sabri: 40, mehmet: 40, abdullah: 40, fatma: 40, gizem: 40, sadiye: 0, samed: 32 });
   });
 
-  it('Samed 2–5 nöbet, 1–4 mesai, kalanı izin: eski mesai günleri izinle çakışsa da kurulur', async () => {
+  it('Samed 2–5 nöbet, 1–4 mesai, kalanı izin: büyük eksik için önce izin ister, izinle kurulur ve ne yaptığını söyler', async () => {
     const samed = mk('samed', false, [[7, 11], [14, 18], [21, 25], [28, 31]]);
-    const { cells } = okOf(await build([...others(), samed], { samed: { days: [2, 5], mesaiDays: WEEKDAYS } }));
+    const ov = { samed: { days: [2, 5], mesaiDays: WEEKDAYS } };
+    const ask = await build([...others(), samed], ov);
+    expect(ask.ok).toBe(false);
+    if (!ask.ok) expect(ask.diagnoses.map((d) => d.day)).toEqual([29, 30, 31]);
+    const { cells, notes } = okOf(await build([...others(), samed], ov, { acceptClamp: true }));
+    // İzin istenen sayı ile yazılan sayı aynıdır
+    if (!ask.ok)
+      for (const d of ask.diagnoses) {
+        const n = notes.find((x) => x.kind === 'clamp' && x.day === d.day);
+        expect(n && n.kind === 'clamp' && n.want - n.got).toBe(d.need! - d.available!);
+      }
+    const clampDays = notes.flatMap((x) => (x.kind === 'clamp' ? [x.day] : []));
+    const always = await build([...others(), samed], ov, { settings: { shortStaff: 'ask' } });
+    expect(always.ok ? [] : always.diagnoses.map((d) => d.day)).toEqual(clampDays);
+    expect((await build([...others(), samed], ov, { settings: { shortStaff: 'reduce' } })).ok).toBe(true);
+    expect(notes).toContainEqual({ kind: 'clamp', day: 31, want: 4, got: 2 });
+    expect(notes).toContainEqual({ kind: 'pinDropped', staffId: 'samed', days: WEEKDAYS.slice(2) });
     expect(daysOf(cells, 'samed', 'NOBET')).toEqual([2, 5]);
     expect(daysOf(cells, 'samed', 'MESAI')).toEqual([1, 4]);
     for (let d = 1; d <= 31; d++) expect(count(cells, d, 'NOBET')).toBe(1);
@@ -115,7 +132,8 @@ describe('izinden önceki cuma nöbeti', () => {
     // 25 Aralık Cuma: izne çıkacak a dışında herkes o gün izinli
     const staff = [mk('a', true, [[28, 31]]), mk('b', true, [[25, 25]]), mk('c', true, [[25, 25]]), mk('d', true, [[25, 25]]), mk('e', false)];
     const demand = { 26: { nobet: 0, mesai: 0 }, 27: { nobet: 0, mesai: 0 }, 19: { nobet: 0, mesai: 0 }, 20: { nobet: 0, mesai: 0 }, 24: { nobet: 0, mesai: 0 } };
-    const { cells } = okOf(await build(staff, {}, { settings: easy, demand }));
+    const { cells, notes } = okOf(await build(staff, {}, { settings: easy, demand }));
+    expect(notes).toContainEqual({ kind: 'friday', day: 25, staffId: 'a' });
     expect(cells.a[25].t).toBe('NOBET');
     expect(cells.a[26].t).toBe('DINLENME');
     expect(cells.a[27].t).toBe('BOS');
@@ -132,9 +150,9 @@ describe('izinden önceki cuma nöbeti', () => {
         return { ok: false, diagnoses: [{ message: '', suggestion: '', code: 'SEARCH_FAILED' }] };
       },
     });
-    expect(seen[0]).toBe('hard/-');
-    expect(seen[1]).toBe('hard/cuma');
-    expect(seen.slice(1).every((x) => x.endsWith('cuma'))).toBe(true);
+    // Her yol üç farklı başlangıçla denenir
+    expect(seen.slice(0, 6)).toEqual(['hard/-', 'hard/-', 'hard/-', 'hard/cuma', 'hard/cuma', 'hard/cuma']);
+    expect(seen.slice(3).every((x) => x.endsWith('cuma'))).toBe(true);
   });
 
   it('izin (hafta içi) gününden bir gün önce nöbet yine yasak', async () => {
@@ -162,4 +180,31 @@ it('kullanıcının elle kurduğu Aralık listesi kurallara uygun sayılır (25 
   const v = validateSchedule(cal, staff, recomputeDerivedCells(cal, staff, raw, prev), eff, prev, { samed: { days: [2, 5] } });
   expect(v.filter((x) => x.severity === 'hard').map((x) => x.message)).toEqual([]);
   expect(hasHardViolations(v)).toBe(false);
+});
+
+it('31 Aralık: Abdullah da izinliyken 3 mesai istenirse 2 yazılır, nedeni not edilir ve açıklanır', async () => {
+  const staff = [...others().map((s) => (s.id === 'abdullah' ? { ...s, leaves: [range(31, 31)] } : s)), mk('samed', false)];
+  const demand = { ...userDemand, 31: { nobet: 1, mesai: 3 } };
+  const r = okOf(await build(staff, { samed: { days: [2, 5] } }, { demand }));
+  // Hafta ortası (perşembe) izin yüzünden kapanan 26–27 hafta sonu gerekince açılır, gün aşırı yine yazılmaz
+  expect(gunAsiri(r.cells)).toBe(0);
+  expect(r.notes.filter((n) => n.kind === 'midweek').map((n) => n.kind === 'midweek' && n.staffId)).toContain('abdullah');
+  expect(r.notes).toContainEqual({ kind: 'clamp', day: 31, want: 3, got: 2 });
+  const eff = effectiveSettings(settings, {});
+  const ctx = { calendar: buildMonthCalendar(2026, 12, getHolidays(2026), eff, demand), staff, settings: eff, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, overrides: {} };
+  const x = explainDay(ctx, r.cells, 31)!;
+  expect(x).toMatchObject({ missing: 'MESAI', want: { mesai: 3 }, got: { nobet: 1, mesai: 2 } });
+  expect(x.byReason.leave).toEqual(['mehmet', 'abdullah', 'fatma']);
+  expect(x.byReason.free).toBeUndefined();
+});
+
+it('boşta biri varsa açıklama onu gösterir', async () => {
+  const staff = [...others(), mk('samed', false)];
+  const r = okOf(await build(staff, { samed: { days: [2, 5] } }, { demand: userDemand }));
+  const eff = effectiveSettings(settings, {});
+  const ctx = { calendar: buildMonthCalendar(2026, 12, getHolidays(2026), eff, userDemand), staff, settings: eff, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, overrides: {} };
+  const worker = daysOf(r.cells, 'sadiye', 'MESAI').includes(16);
+  expect(worker).toBe(true);
+  const cells = { ...r.cells, sadiye: { ...r.cells.sadiye, 16: { t: 'BOS' as const } } };
+  expect(explainDay(ctx, cells, 16)!.byReason.free).toContain('sadiye');
 });

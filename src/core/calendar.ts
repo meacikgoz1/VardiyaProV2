@@ -50,7 +50,7 @@ export function buildMonthCalendar(
     days.push({ day: d, date, dow: w, kind, holiday: hol, demand: { ...demand }, targetHours });
   }
   const sides = settings.leaveWeekend ?? 'both';
-  const touch = settings.leaveWeekendTouch ?? 'nearest';
+  const touch: LeaveWeekendRule['touch'] = settings.leaveWeekendTouch === 'adjacent' ? 'adjacent' : 'nearest';
   // Varsayılan kuralda alan hiç yazılmaz (takvim nesnesi önceki sürümlerle aynı kalır)
   const leaveWeekend = sides === 'both' && touch === 'nearest' ? {} : { leaveWeekend: { sides, touch } };
   return { year, month, daysInMonth: n, days, ...leaveWeekend };
