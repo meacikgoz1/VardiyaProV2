@@ -1136,11 +1136,14 @@ export function EnterTransition({
   children,
   from = 'right',
   duration = DUR_OPEN,
+  delay = 0,
   style,
 }: {
   children: React.ReactNode;
   from?: 'right' | 'left' | 'below';
   duration?: number;
+  /** Sıralı giriş (stagger): bölümler arasında ~60 ms fark */
+  delay?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReduceMotion();
@@ -1150,7 +1153,7 @@ export function EnterTransition({
       v.setValue(1);
       return;
     }
-    const a = Animated.timing(v, { toValue: 1, duration, easing: EASE_OPEN, useNativeDriver: useNative });
+    const a = Animated.timing(v, { toValue: 1, duration, delay, easing: EASE_OPEN, useNativeDriver: useNative });
     a.start(({ finished }) => {
       if (!finished) v.setValue(1);
     });
@@ -1158,7 +1161,7 @@ export function EnterTransition({
       a.stop();
       v.setValue(1);
     };
-  }, [v, reduced, duration]);
+  }, [v, reduced, duration, delay]);
   const shift = v.interpolate({ inputRange: [0, 1], outputRange: [from === 'right' ? 28 : from === 'left' ? -28 : 8, 0] });
   return (
     <Animated.View style={[style, { opacity: v, transform: from === 'below' ? [{ translateY: shift }] : [{ translateX: shift }] }]}>{children}</Animated.View>

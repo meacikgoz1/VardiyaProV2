@@ -916,6 +916,7 @@
       "leadBigger": "Ekibinde {{count}} aktif kişi var. Bu çizelge için daha büyük paket gerekiyor.",
       "small": "Küçük ekip",
       "unit": "Birim",
+      "recommended": "Önerilen",
       "yearly": "Yıllık",
       "monthly": "Aylık",
       "yearlyPrice": "{{price}} / yıl",

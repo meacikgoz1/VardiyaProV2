@@ -930,6 +930,7 @@
       "leadBigger_other": "Your team has {{count}} active people. This schedule needs a larger plan.",
       "small": "Small team",
       "unit": "Unit",
+      "recommended": "Recommended",
       "yearly": "Yearly",
       "monthly": "Monthly",
       "yearlyPrice": "{{price}} / year",

@@ -236,10 +236,10 @@ export default function TodayScreen() {
         }
       />
       <Title>{fmtDayLong(y, m, d, locale)}</Title>
-      {block ? <EnterTransition from="below">{block}</EnterTransition> : null}
+      {block ? <EnterTransition from="below" delay={0}>{block}</EnterTransition> : null}
 
       {active.length > 0 && !firstRun ? (
-        <EnterTransition from="below">
+        <EnterTransition from="below" delay={60}>
           <SectionLabel first={!block}>{tr('v3.today.onDuty')}</SectionLabel>
           {hasCur ? (
             <List>
@@ -295,7 +295,7 @@ export default function TodayScreen() {
       ) : null}
 
       {myNext ? (
-        <EnterTransition from="below">
+        <EnterTransition from="below" delay={120}>
           <SectionLabel>{tr('v3.today.myNext')}</SectionLabel>
           <List>
             <Row>
@@ -313,14 +313,14 @@ export default function TodayScreen() {
       ) : null}
 
       {hasCur && hourRows.length ? (
-        <EnterTransition from="below">
+        <EnterTransition from="below" delay={180}>
           <SectionLabel>{tr('v3.hours.title')}</SectionLabel>
           <MonthSummaryCard rows={hourRows} mine={viewer.role === 'staff'} rates={rates} title={summaryTitle} onPress={() => open(y, m, '/denge')} />
         </EnterTransition>
       ) : null}
 
       {pending > 0 ? (
-        <EnterTransition from="below">
+        <EnterTransition from="below" delay={240}>
           <SectionLabel>{tr('v3.today.pending')}</SectionLabel>
           <List>
             <Row onPress={() => router.replace('/talepler')} label={tr('v3.today.pendingN', { count: pending })}>
@@ -335,7 +335,7 @@ export default function TodayScreen() {
       ) : null}
 
       {others.length ? (
-        <EnterTransition from="below">
+        <EnterTransition from="below" delay={300}>
           <SectionLabel>{tr('v3.today.otherPlans')}</SectionLabel>
           <List>
             {others.map((p) => {

@@ -3,6 +3,7 @@
  * kısa süre bulanık görünür (çıkan ve giren rakamın üst üste solması; yalnızca transform + opacity).
  */
 import React, { useEffect, useLayoutEffect, useState } from 'react';
+import { Check } from 'lucide-react-native';
 import { Animated, View } from 'react-native';
 import { EASE_SHEET, T, useNative, useReduceMotion } from './kit';
 import { useTheme } from './theme';
@@ -269,7 +270,7 @@ export function StageText({ label }: { label: string }) {
  * Oluşturma animasyonu: dağınık renkli parçalar (nöbet kırmızı, dinlenme yeşil, mesai sarı) ilerleme
  * arttıkça yerlerine uçup küçük bir çizelge olarak birleşir. Yalnızca transform ve opacity.
  */
-export function ScheduleAssembly({ bar }: { bar: Animated.Value }) {
+export function ScheduleAssembly({ bar, done = false }: { bar: Animated.Value; done?: boolean }) {
   const t = useTheme();
   const reduced = useReduceMotion();
   const [w, setW] = useState(0);
@@ -302,8 +303,49 @@ export function ScheduleAssembly({ bar }: { bar: Animated.Value }) {
           {PIECES.map((p) => (
             <Chip key={`${p.r}-${p.c}`} p={p} bar={bar} size={size} reduced={reduced} />
           ))}
+          <DoneMark show={done} reduced={reduced} width={COLS * size + (COLS - 1) * GAP} height={height} />
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** Bitiş anı (peak-end): çizelge tamamlanınca ortada küçük bir onay işareti yaylanarak belirir. */
+function DoneMark({ show, reduced, width, height }: { show: boolean; reduced: boolean; width: number; height: number }) {
+  const t = useTheme();
+  const [v] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!show) {
+      v.setValue(0);
+      return;
+    }
+    if (reduced) {
+      v.setValue(1);
+      return;
+    }
+    const a = Animated.spring(v, { toValue: 1, friction: 6, tension: 140, useNativeDriver: useNative });
+    a.start();
+    return () => a.stop();
+  }, [show, reduced, v]);
+  const d = 44;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: (width - d) / 2,
+        top: (height - d) / 2,
+        width: d,
+        height: d,
+        borderRadius: d / 2,
+        backgroundColor: t.success,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: v.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] }),
+        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }],
+      }}
+    >
+      <Check size={24} strokeWidth={2} color="#FFFFFF" />
+    </Animated.View>
   );
 }

@@ -7,7 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
-import { Alert, Button, ICON, LinkButton, List, Muted, Pill, Row, RowText, Segmented, Sheet, T } from '../../ui/kit';
+import { Alert, Button, ICON, LinkButton, Muted, Pill, Row, RowText, Segmented, Sheet, T } from '../../ui/kit';
 import { fmtMonth } from '../../ui/format';
 import { useTheme } from '../../ui/theme';
 import { useBilling } from './billingStore';
@@ -84,18 +84,31 @@ export function PaywallHost() {
           value={tier}
           onChange={setTier}
         />
-        <List>
+        {/* Von Restorff: önerilen (yıllık) seçenek tek vurguyla öne çıkar, diğeri nötr kalır */}
+        <View style={{ gap: 8, marginTop: 4 }}>
           {options.map((o) => {
             const on = selected?.id === o.id;
+            const rec = o.period === 'yearly';
             return (
-              <Row key={o.id} onPress={() => setPeriod(o.period)} label={tr(`v3.paywall.${o.period}`)}>
-                <View style={{ width: 22, alignItems: 'center' }}>{on ? <Check size={18} strokeWidth={ICON} color={th.primary} /> : null}</View>
-                <RowText title={tr(`v3.paywall.${o.period}`)} sub={tr(`v3.paywall.${o.period}Price`, { price: o.price })} titleSize={15} />
-                {o.period === 'yearly' ? <Pill tone="accent">{tr('v3.paywall.save')}</Pill> : null}
-              </Row>
+              <View
+                key={o.id}
+                style={{
+                  borderRadius: 14,
+                  overflow: 'hidden',
+                  borderWidth: rec ? 1.5 : 1,
+                  borderColor: rec ? th.primary : th.border,
+                  backgroundColor: rec ? th.primarySoft : th.surface,
+                }}
+              >
+                <Row onPress={() => setPeriod(o.period)} label={tr(`v3.paywall.${o.period}`)}>
+                  <View style={{ width: 22, alignItems: 'center' }}>{on ? <Check size={18} strokeWidth={ICON} color={th.primary} /> : null}</View>
+                  <RowText title={tr(`v3.paywall.${o.period}`)} sub={tr(`v3.paywall.${o.period}Price`, { price: o.price })} titleSize={15} />
+                  {rec ? <Pill tone="accent">{tr('v3.paywall.recommended')}</Pill> : null}
+                </Row>
+              </View>
             );
           })}
-        </List>
+        </View>
         <Muted style={{ marginTop: 8 }}>{tr('v3.paywall.limits')}</Muted>
         {mode === 'sandbox' ? (
           <View style={{ marginTop: 12 }}>
