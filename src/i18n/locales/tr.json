@@ -784,7 +784,7 @@
       "notConfigured": "Paylaşım için bulut bağlantısı gerekir. Bu kurulumda bulut ayarlı değil; çizelge yalnızca bu cihazda.",
       "signInTitle": "Paylaşmak için giriş yap",
       "signInText": "Giriş yapınca çizelgen hesabına yedeklenir; ekibinle link veya QR ile paylaşabilirsin. Giriş yapmadan da uygulama tam çalışır.",
-      "signIn": "Google ile giriş yap",
+      "signIn": "Giriş yap",
       "syncing": "Eşitleniyor…",
       "notManager": "Bu birimde yayınlama ve link oluşturma yalnızca yöneticiye açık.",
       "statusDraft": "Taslak · ekip henüz görmüyor",
@@ -851,7 +851,8 @@
       "errDenied": "Bu işlem için yetkin yok.",
       "errChanged": "Çizelge bu arada değişti; güncel hâli alındı, tekrar dene.",
       "errInvalid": "İstek geçersiz ya da artık güncel değil.",
-      "errGeneric": "Sunucuya ulaşılamadı; biraz sonra tekrar dene."
+      "errGeneric": "Sunucuya ulaşılamadı; biraz sonra tekrar dene.",
+      "signInOpen": "Giriş yap"
     },
     "shared": {
       "readOnly": "Salt okunur",
@@ -941,6 +942,37 @@
       "rolePh": "Örn. Birim sorumlusu",
       "name": "Ad soyad",
       "namePh": "Örn. Uzm. Dr. Ayşe Kaya"
+    },
+    "auth": {
+      "lead": "Giriş yaparsan çizelgen hesabına yedeklenir ve ekibinle eşitlenir.",
+      "apple": "Apple ile devam et",
+      "google": "Google ile devam et",
+      "email": "E-posta ile devam et",
+      "lastUsed": "Son kullanılan",
+      "emailLabel": "E-posta adresin",
+      "sendLink": "Giriş bağlantısı gönder",
+      "emailHint": "Şifre yok: e-postana gelen bağlantıya dokunman yeterli. Hesabın yoksa oluşturulur.",
+      "emailInvalid": "Geçerli bir e-posta adresi yaz.",
+      "emailFailed": "Bağlantı gönderilemedi. Biraz sonra yeniden dene.",
+      "sent": "Bağlantı {{email}} adresine gönderildi. E-postandaki bağlantıya bu cihazda dokun.",
+      "oauthFailed": "Giriş tamamlanamadı. Yeniden dene.",
+      "optional": "Giriş isteğe bağlı; uygulama girişsiz de tam çalışır.",
+      "privacy": "Gizlilik",
+      "terms": "Koşullar"
+    },
+    "legal": {
+      "p1": "Giriş yapmadan kullanırsan tüm veriler yalnızca bu cihazda durur.",
+      "p2": "Giriş yaparsan personel adları, çizelgeler, izin ve istek tarihleri AB bölgesindeki sunucumuzda saklanır.",
+      "p3": "Saatlik ücret ve tahmini kazanç yalnızca bu cihazda kalır; sunucuya, yedeğe veya paylaşım bağlantısına gitmez.",
+      "p4": "Reklam göstermiyoruz, veri satmıyor ve izleme yapmıyoruz.",
+      "p5": "Paylaşım bağlantısı olan herkes o çizelgedeki görünen adları ve görev günlerini görür; bağlantıyı istediğin an iptal edebilirsin.",
+      "p6": "Verilerine erişme, düzeltme ve silme hakkın var (KVKK / GDPR).",
+      "t1": "VardiyaPro çizelge hazırlamaya yardım eder; çizelgenin son kontrolü ve onayı birim yöneticisindedir.",
+      "t2": "Yasal kural denetimi Türkiye'deki nöbet uygulamalarına göredir; diğer ülkeler için uyum iddia edilmez.",
+      "t3": "Personel kullanımı ücretsizdir. Yöneticinin ilk ayı ücretsizdir; sonrası aboneliklidir ve mağaza hesabından istediğin an iptal edilebilir.",
+      "t4": "Hesabını ve paylaşım bağlantılarını başkalarıyla izinsiz paylaşma.",
+      "t5": "Tahmini kazanç bilgi amaçlıdır; vergi ve kesinti içermez.",
+      "updated": "Tam metin uygulama mağazası sayfasında yayınlanır."
     }
   }
 }

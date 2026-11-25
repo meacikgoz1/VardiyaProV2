@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Platform, useColorScheme, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, useColorScheme, useWindowDimensions } from 'react-native';
 import type { CellType } from '../core/types';
 import type { ShiftType } from '../db/localDb';
 
@@ -170,12 +170,57 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, []);
 
-  const setMode = useCallback((m: Mode) => {
-    setModeState(m);
-    AsyncStorage.setItem('vardiyapro:theme', m).catch(() => {});
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduced, () => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
+    return () => sub.remove();
   }, []);
 
+  /**
+   * Tema geçişi tek parça (mikro-animasyon kuralı 7): öğeler tek tek renk değiştirmez; tüm ekran
+   * ~300ms'de çapraz geçer. Web: View Transitions API. Yerel: eski zemin renginde bir katman solar.
+   */
+  const setMode = useCallback(
+    (m: Mode) => {
+      AsyncStorage.setItem('vardiyapro:theme', m).catch(() => {});
+      const doc = Platform.OS === 'web' && typeof document !== 'undefined' ? (document as Document & { startViewTransition?: (cb: () => void) => unknown }) : null;
+      if (doc?.startViewTransition && !reduced) {
+        // Yeni görüntü React yeni temayı çizdikten sonra (iki kare) yakalanır
+        doc.startViewTransition(
+          () =>
+            new Promise<void>((done) => {
+              setModeState(m);
+              requestAnimationFrame(() => requestAnimationFrame(() => done()));
+            }),
+        );
+        return;
+      }
+      setModeState(m);
+    },
+    [reduced],
+  );
+
   const isDark = mode === 'system' ? sys !== 'light' : mode === 'dark';
+
+  // Yerel çapraz geçiş katmanı: değişimden önceki zemin rengi, 300ms'de saydamlaşır
+  const [prevDark, setPrevDark] = useState(isDark);
+  const [fade] = useState(() => new Animated.Value(0));
+  const [fadeColor, setFadeColor] = useState<string | null>(null);
+  if (prevDark !== isDark) {
+    const from = prevDark ? dark.bg : light.bg;
+    setPrevDark(isDark);
+    if (Platform.OS !== 'web' && !reduced) {
+      fade.setValue(1);
+      setFadeColor(from);
+    }
+  }
+  useEffect(() => {
+    if (!fadeColor) return;
+    const a = Animated.timing(fade, { toValue: 0, duration: 300, easing: Easing.bezier(0.16, 1, 0.3, 1), useNativeDriver: true });
+    a.start(() => setFadeColor(null));
+    return () => a.stop();
+  }, [fadeColor, fade]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -193,7 +238,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }),
     [isDark, mode, setMode, accent],
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {fadeColor ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: fadeColor, opacity: fade }]} /> : null}
+    </Ctx.Provider>
+  );
 }
 
 export const useTheme = () => useContext(Ctx).theme;

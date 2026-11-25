@@ -9,7 +9,9 @@ import {
   Animated,
   Easing,
   Keyboard,
+  LayoutAnimation,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -48,6 +50,45 @@ export function useReduceMotion(): boolean {
 /** Basma geri bildirimi (~130ms ölçek) */
 function pressStyle(pressed: boolean, reduced: boolean): ViewStyle {
   return pressed && !reduced ? { transform: [{ scale: 0.98 }], opacity: 0.92 } : {};
+}
+
+/** Diyalog / sheet açılış eğrisi (mikro-animasyon kuralı 1) */
+export const EASE_SHEET = Easing.bezier(0.32, 0.72, 0, 1);
+/** Anlık geri bildirim (Doherty): basışta 130ms'de 0.97 */
+export const DUR_PRESS = 130;
+
+const APressable = Animated.createAnimatedComponent(Pressable);
+
+/** Basma geri bildirimi: 130ms içinde 0.97'ye iner, bırakınca 170ms'de geri döner (yalnızca transform). */
+function usePressScale(to = 0.97) {
+  const reduced = useReduceMotion();
+  const [s] = useState(() => new Animated.Value(1));
+  const go = (v: number, d: number) => {
+    if (reduced) return s.setValue(1);
+    Animated.timing(s, { toValue: v, duration: d, easing: Easing.out(Easing.quad), useNativeDriver: useNative }).start();
+  };
+  return { scale: s, onPressIn: () => go(to, DUR_PRESS), onPressOut: () => go(1, DUR_CLOSE) };
+}
+
+/**
+ * Bir sonraki yerleşim değişimini (liste öğesi eklendi/silindi, bölüm açıldı) yumuşatır.
+ * Yerel cihazda LayoutAnimation; webde etkisiz. Azaltılmış harekette çağrılmaz.
+ */
+let reducedGlobal = false;
+AccessibilityInfo.isReduceMotionEnabled().then(
+  (v) => (reducedGlobal = v),
+  () => {},
+);
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v: boolean) => (reducedGlobal = v));
+
+export function animateNextLayout(reduced = reducedGlobal) {
+  if (!useNative || reduced) return;
+  LayoutAnimation.configureNext({
+    duration: 220,
+    create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
+    update: { type: LayoutAnimation.Types.easeInEaseOut },
+    delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -262,21 +303,24 @@ export function Row({
   label?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const reduced = useReduceMotion();
+  // Tam genişlik satırda 0.97 fazla oynar; satırlar 0.98'e iner (yine 130ms, yalnızca transform)
+  const press = usePressScale(0.98);
   const base: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
-    <Pressable
+    <APressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       onPress={() => {
         triggerHaptic('selection');
         onPress();
       }}
-      style={({ pressed }) => [base, { opacity: pressed && !reduced ? 0.6 : 1 }, style]}
+      style={[base, { transform: [{ scale: press.scale }] }, style]}
     >
       {children}
-    </Pressable>
+    </APressable>
   );
 }
 
@@ -364,6 +408,7 @@ export function Button({
   disabled,
   style,
   flex,
+  textColor,
 }: {
   title: string;
   onPress?: () => void;
@@ -372,23 +417,27 @@ export function Button({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   flex?: boolean;
+  /** Özel zeminli düğmede (ör. Apple ile devam et) metin/ikon rengi */
+  textColor?: string;
 }) {
   const t = useTheme();
-  const reduced = useReduceMotion();
   const bg = variant === 'primary' ? t.primary : variant === 'secondary' ? t.surfaceAlt : 'transparent';
-  const fg = variant === 'primary' ? t.onPrimary : variant === 'secondary' ? t.text : variant === 'dangerGhost' ? t.danger : t.primary;
+  const fg = textColor ?? (variant === 'primary' ? t.onPrimary : variant === 'secondary' ? t.text : variant === 'dangerGhost' ? t.danger : t.primary);
   const ghost = variant === 'ghost' || variant === 'dangerGhost';
+  const press = usePressScale();
   return (
-    <Pressable
+    <APressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       onPress={() => {
         triggerHaptic('light');
         onPress?.();
       }}
-      style={({ pressed }) => [
+      style={[
         {
           minHeight: ghost ? 44 : 52,
           borderRadius: 14,
@@ -401,7 +450,7 @@ export function Button({
           opacity: disabled ? 0.45 : 1,
         },
         flex ? { flex: 1 } : null,
-        pressStyle(pressed, reduced),
+        { transform: [{ scale: press.scale }] },
         style,
       ]}
     >
@@ -409,24 +458,26 @@ export function Button({
       <T size={16} weight="600" color={fg} tabular>
         {title}
       </T>
-    </Pressable>
+    </APressable>
   );
 }
 
 export function IconButton({ label, onPress, children }: { label: string; onPress?: () => void; children: React.ReactNode }) {
-  const reduced = useReduceMotion();
+  const press = usePressScale();
   return (
-    <Pressable
+    <APressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       onPress={() => {
         triggerHaptic('selection');
         onPress?.();
       }}
-      style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, pressStyle(pressed, reduced)]}
+      style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', transform: [{ scale: press.scale }] }}
     >
       {children}
-    </Pressable>
+    </APressable>
   );
 }
 
@@ -611,6 +662,9 @@ export function TextField({
   autoFocus,
   onSubmitEditing,
   keyboardType,
+  error,
+  shakeKey = 0,
+  autoCapitalize,
 }: {
   value: string;
   onChangeText: (v: string) => void;
@@ -618,13 +672,27 @@ export function TextField({
   label: string;
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
-  keyboardType?: 'default' | 'decimal-pad';
+  keyboardType?: 'default' | 'decimal-pad' | 'email-address';
+  /** Hatalı giriş: kırmızı kenarlık + altta mesaj */
+  error?: string | null;
+  /** Her artışta alan kısa bir yatay sallanma yapar (hatalı gönderim) */
+  shakeKey?: number;
+  autoCapitalize?: 'none' | 'sentences' | 'words';
 }) {
   const t = useTheme();
   const [focused, setFocused] = useState(false);
   const sheetInput = useSheetInput();
+  const reduced = useReduceMotion();
+  const [shake] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!shakeKey) return;
+    triggerHaptic('light');
+    if (reduced) return;
+    const step = (v: number, d: number) => Animated.timing(shake, { toValue: v, duration: d, easing: Easing.linear, useNativeDriver: useNative });
+    Animated.sequence([step(-8, 45), step(8, 60), step(-6, 55), step(5, 50), step(0, 45)]).start();
+  }, [shakeKey, reduced, shake]);
   return (
-    <View>
+    <Animated.View style={{ transform: [{ translateX: shake }] }}>
       <T size={13} muted>
         {label}
       </T>
@@ -637,6 +705,7 @@ export function TextField({
         autoFocus={autoFocus}
         onSubmitEditing={onSubmitEditing}
         keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize}
         returnKeyType="done"
         style={{
           minHeight: 52,
@@ -653,6 +722,7 @@ export function TextField({
           // Web: tarayıcının varsayılan odak çerçevesi yerine vurgu rengi kenarlık
           ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
           ...(focused ? { borderColor: t.primary } : {}),
+          ...(error ? { borderColor: t.danger, marginBottom: 4 } : {}),
         }}
         onFocus={() => {
           setFocused(true);
@@ -663,7 +733,12 @@ export function TextField({
           sheetInput.onBlur();
         }}
       />
-    </View>
+      {error ? (
+        <T size={13} color={t.danger} style={{ marginBottom: 12 }}>
+          {error}
+        </T>
+      ) : null}
+    </Animated.View>
   );
 }
 
@@ -769,11 +844,20 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
   const [shown, setShown] = useState(visible);
   if (visible && !shown) setShown(true);
   const [p] = useState(() => new Animated.Value(0));
+  // Sürükleme payı (aşağı çekince kapanır; yukarı çekince lastik gibi direnir)
+  const [drag] = useState(() => new Animated.Value(0));
+  const closeRef = useRef(onClose);
+  const reducedRef = useRef(reduced);
+  useEffect(() => {
+    closeRef.current = onClose;
+    reducedRef.current = reduced;
+  });
 
   useEffect(() => {
     if (visible) {
+      drag.setValue(0);
       if (reduced) p.setValue(1);
-      else Animated.timing(p, { toValue: 1, duration: DUR_OPEN, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+      else Animated.timing(p, { toValue: 1, duration: DUR_OPEN, easing: EASE_SHEET, useNativeDriver: useNative }).start();
       return;
     }
     if (reduced) {
@@ -781,10 +865,42 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
       setShown(false);
       return;
     }
-    Animated.timing(p, { toValue: 0, duration: DUR_CLOSE, easing: EASE_CLOSE, useNativeDriver: useNative }).start(({ finished }) => {
-      if (finished) setShown(false);
+    const a = Animated.timing(p, { toValue: 0, duration: DUR_CLOSE, easing: EASE_CLOSE, useNativeDriver: useNative });
+    // Kesilse bile (finished=false) saydam Modal ekranda kalmaz
+    a.start(() => {
+      setShown(false);
+      drag.setValue(0);
     });
-  }, [visible, reduced, p]);
+    return () => a.stop();
+  }, [visible, reduced, p, drag]);
+
+  // Ref'ler yalnızca jest olaylarında okunur (render sırasında değil); derleyici kuralı bunu ayırt edemiyor
+  /* eslint-disable react-hooks/refs */
+  const pan = React.useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 4 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderMove: (_e, g) => {
+          // Yukarı: lastik etkisi (rubber banding) — sınırın ötesine dirençle uzar
+          const dim = 120;
+          const v = g.dy >= 0 ? g.dy : -(1 - 1 / ((-g.dy * 0.55) / dim + 1)) * dim;
+          drag.setValue(v);
+        },
+        onPanResponderRelease: (_e, g) => {
+          if (g.dy > 120 || g.vy > 0.9) {
+            closeRef.current();
+            return;
+          }
+          // Parmağın hızını devralan yay ile yerine oturur
+          if (reducedRef.current) drag.setValue(0);
+          else Animated.spring(drag, { toValue: 0, velocity: g.vy, tension: 170, friction: 20, useNativeDriver: useNative }).start();
+        },
+        onPanResponderTerminate: () => drag.setValue(0),
+      }),
+    [drag],
+  );
+  /* eslint-enable react-hooks/refs */
 
   const overlap = useKeyboardOverlap(hostRef, shown);
   // Yerel cihazda yazarken sheet üste çıkar; klavye olayı gelirse yüksekliği ona göre kısılır
@@ -820,10 +936,17 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
             borderTopRightRadius: 20,
             paddingTop: 8,
             paddingBottom: lifted ? 0 : insets.bottom,
-            transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [Math.min(height, 600), 0] }) }],
+            // Açılış: opacity + scale 0.97 + kısa yükselme (scale(0) değil); sürükleme payı eklenir
+            opacity: p,
+            transform: [
+              { translateY: Animated.add(p.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }), drag) },
+              { scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+            ],
           }}
         >
-          <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: t.border, alignSelf: 'center', marginBottom: 12 }} />
+          <View {...pan.panHandlers} style={{ marginTop: -8, paddingTop: 10, paddingBottom: 14 }}>
+            <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: t.border, alignSelf: 'center' }} />
+          </View>
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
             <SheetInputContext.Provider value={reportInput}>{children}</SheetInputContext.Provider>
           </ScrollView>
@@ -988,7 +1111,7 @@ export function EnterTransition({
   style,
 }: {
   children: React.ReactNode;
-  from?: 'right' | 'below';
+  from?: 'right' | 'left' | 'below';
   duration?: number;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -1008,10 +1131,43 @@ export function EnterTransition({
       v.setValue(1);
     };
   }, [v, reduced, duration]);
-  const shift = v.interpolate({ inputRange: [0, 1], outputRange: [from === 'right' ? 24 : 8, 0] });
+  const shift = v.interpolate({ inputRange: [0, 1], outputRange: [from === 'right' ? 28 : from === 'left' ? -28 : 8, 0] });
   return (
-    <Animated.View style={[style, { opacity: v, transform: from === 'right' ? [{ translateX: shift }] : [{ translateY: shift }] }]}>{children}</Animated.View>
+    <Animated.View style={[style, { opacity: v, transform: from === 'below' ? [{ translateY: shift }] : [{ translateX: shift }] }]}>{children}</Animated.View>
   );
+}
+
+/**
+ * Görünür/gizli geçişi: açılırken opacity + küçük kayma ile gelir, çevresindeki yerleşim (yerel
+ * cihazda) yükseklik animasyonuyla yer açar; hiçbir şey "tak" diye belirmez. Kapanış 170ms.
+ */
+export function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const reduced = useReduceMotion();
+  const [mounted, setMounted] = useState(open);
+  const [v] = useState(() => new Animated.Value(open ? 1 : 0));
+  if (open && !mounted) {
+    animateNextLayout(reduced);
+    setMounted(true);
+  }
+  // Azaltılmış harekette kapanış anlıktır
+  if (!open && mounted && reduced) setMounted(false);
+  useEffect(() => {
+    if (!mounted) return;
+    if (reduced) {
+      v.setValue(open ? 1 : 0);
+      return;
+    }
+    const a = Animated.timing(v, { toValue: open ? 1 : 0, duration: open ? DUR_OPEN : DUR_CLOSE, easing: open ? EASE_SHEET : EASE_CLOSE, useNativeDriver: useNative });
+    a.start(({ finished }) => {
+      if (finished && !open) {
+        animateNextLayout(reduced);
+        setMounted(false);
+      }
+    });
+    return () => a.stop();
+  }, [open, mounted, reduced, v]);
+  if (!mounted) return null;
+  return <Animated.View style={{ opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }] }}>{children}</Animated.View>;
 }
 
 /**

@@ -237,6 +237,7 @@ function UnitBlur({ onBlurSave }: { onBlurSave: () => void }) {
 
 function CloudSection() {
   const { t: tr, locale } = useI18n();
+  const router = useRouter();
   const configured = useCloud((s) => s.configured);
   const status = useCloud((s) => s.status);
   const email = useCloud((s) => s.email);
@@ -250,7 +251,7 @@ function CloudSection() {
     return (
       <>
         <Muted style={{ marginBottom: 12 }}>{tr('v3.cloud.signedOut')}</Muted>
-        <Button title={tr('v3.cloud.signIn')} variant="secondary" onPress={() => void useCloud.getState().signIn()} />
+        <Button title={tr('v3.cloud.signInOpen')} variant="secondary" onPress={() => router.push('/giris')} />
       </>
     );
   if (status === 'noUnit')

@@ -133,7 +133,7 @@ export default function ShareScreen() {
       <>
         <Title size={24}>{tr('v3.share.signInTitle')}</Title>
         <Muted style={{ marginTop: -12, marginBottom: 20 }}>{tr('v3.share.signInText')}</Muted>
-        <Button title={tr('v3.share.signIn')} icon={(c) => <LogIn size={18} strokeWidth={ICON} color={c} />} onPress={() => void useCloud.getState().signIn()} />
+        <Button title={tr('v3.share.signIn')} icon={(c) => <LogIn size={18} strokeWidth={ICON} color={c} />} onPress={() => router.push('/giris')} />
       </>
     );
   } else if (!link) {

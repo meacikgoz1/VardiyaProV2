@@ -55,7 +55,10 @@ interface CloudStore {
   joinUnit: (code: string, displayName: string) => Promise<'ok' | 'already' | 'invalid' | 'error'>;
   /** Talep işlemleri; başarılıysa eşitleme ve kutu yenilemesi yapılır */
   act: (fn: (db: NonNullable<ReturnType<typeof getSupabaseClient>>) => Promise<unknown>) => Promise<boolean>;
-  signIn: () => Promise<void>;
+  /** OAuth ile giriş (Google / Apple); hesap yoksa otomatik oluşur */
+  signIn: (provider?: 'google' | 'apple') => Promise<void>;
+  /** E-postaya tek kullanımlık giriş bağlantısı gönderir */
+  signInWithEmail: (email: string) => Promise<'sent' | 'error'>;
   signOut: () => Promise<void>;
   syncNow: () => Promise<SyncOutcome | null>;
   setMonthPublished: (monthId: string, published: boolean) => Promise<'ok' | 'conflict' | 'missing' | 'error'>;
@@ -69,6 +72,9 @@ let running: Promise<SyncOutcome | null> | null = null;
 let again = false;
 let started = false;
 let wantCreate = false;
+
+const authRedirect = () =>
+  Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/ayarlar` : 'vardiyapro://ayarlar';
 
 async function saveLink(link: CloudLink | null) {
   try {
@@ -263,12 +269,22 @@ export const useCloud = create<CloudStore>((set, get) => {
       });
     },
 
-    signIn: async () => {
+    signIn: async (provider = 'google') => {
       const db = getSupabaseClient();
       if (!db) return;
-      const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/ayarlar` : 'vardiyapro://ayarlar';
-      const { error } = await db.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+      const { error } = await db.auth.signInWithOAuth({ provider, options: { redirectTo: authRedirect() } });
       if (error) set({ status: 'error', lastError: error.message });
+    },
+
+    signInWithEmail: async (email) => {
+      const db = getSupabaseClient();
+      if (!db) return 'error';
+      const { error } = await db.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: authRedirect(), shouldCreateUser: true } });
+      if (error) {
+        set({ lastError: error.message });
+        return 'error';
+      }
+      return 'sent';
     },
 
     signOut: async () => {

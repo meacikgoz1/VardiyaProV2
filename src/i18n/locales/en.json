@@ -795,7 +795,7 @@
       "notConfigured": "Sharing needs a cloud connection. Cloud isn't set up in this build; the schedule stays on this device.",
       "signInTitle": "Sign in to share",
       "signInText": "Signing in backs up your schedule to your account so you can share it with your team by link or QR. The app works fully without signing in.",
-      "signIn": "Sign in with Google",
+      "signIn": "Sign in",
       "syncing": "Syncing…",
       "notManager": "In this unit only the manager can publish and create links.",
       "statusDraft": "Draft · the team can't see it yet",
@@ -862,7 +862,8 @@
       "errDenied": "You don't have permission for this.",
       "errChanged": "The schedule changed in the meantime; the latest version was loaded, try again.",
       "errInvalid": "The request is invalid or no longer current.",
-      "errGeneric": "Couldn't reach the server; try again shortly."
+      "errGeneric": "Couldn't reach the server; try again shortly.",
+      "signInOpen": "Sign in"
     },
     "shared": {
       "readOnly": "Read-only",
@@ -954,6 +955,37 @@
       "rolePh": "e.g. Unit manager",
       "name": "Full name",
       "namePh": "e.g. Dr. Jane Doe"
+    },
+    "auth": {
+      "lead": "Sign in to back up your rota and sync it with your team.",
+      "apple": "Continue with Apple",
+      "google": "Continue with Google",
+      "email": "Continue with email",
+      "lastUsed": "Last used",
+      "emailLabel": "Your email",
+      "sendLink": "Send sign-in link",
+      "emailHint": "No password: just tap the link we email you. An account is created if you don't have one.",
+      "emailInvalid": "Enter a valid email address.",
+      "emailFailed": "Couldn't send the link. Try again in a moment.",
+      "sent": "Link sent to {{email}}. Tap it on this device.",
+      "oauthFailed": "Sign-in didn't complete. Try again.",
+      "optional": "Signing in is optional; the app works fully without it.",
+      "privacy": "Privacy",
+      "terms": "Terms"
+    },
+    "legal": {
+      "p1": "If you don't sign in, all data stays on this device only.",
+      "p2": "If you sign in, staff names, rotas, leave and request dates are stored on our EU server.",
+      "p3": "Hourly rates and estimated pay stay on this device only; never sent to servers, backups or share links.",
+      "p4": "No ads, no data selling, no tracking.",
+      "p5": "Anyone with a share link sees that rota's display names and duty days; you can revoke the link anytime.",
+      "p6": "You can access, correct and delete your data (GDPR / KVKK).",
+      "t1": "VardiyaPro helps you build rotas; the unit manager makes the final check and approval.",
+      "t2": "Rule checks follow Turkish on-call practice; compliance in other countries is not claimed.",
+      "t3": "Staff use is free. A manager's first month is free; after that it's a subscription you can cancel anytime from your store account.",
+      "t4": "Don't share your account or share links without permission.",
+      "t5": "Estimated pay is for information only, before tax and deductions.",
+      "updated": "The full text is published on the app store page."
     }
   }
 }

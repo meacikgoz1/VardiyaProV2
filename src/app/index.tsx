@@ -13,44 +13,10 @@ import { MonthSummaryCard } from '../features/pay/HoursCard';
 import { useMonthHours, usePayRates, useViewer } from '../features/pay/hooks';
 import { useMonthPlan } from '../store/hooks';
 import { initials, nextDuty, shortName, todayAssignments } from '../store/planning';
-import { Avatar, Button, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
+import { Avatar, Button, EnterTransition, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
 import { useTheme } from '../ui/theme';
-import type { CellType } from '../core/types';
+import { SamplePreview } from '../ui/SamplePreview';
 import { fmtDayLong, fmtMonth, fmtMonthYear } from '../ui/format';
-
-// Örnek çizelge önizlemesi: 4 kişi × 7 gün (yalnızca görsel; harf ve renkler gerçek hücre tipleri)
-const SAMPLE: CellType[][] = [
-  ['NOBET', 'DINLENME', 'MESAI', 'MESAI', 'NOBET', 'DINLENME', 'MESAI'],
-  ['MESAI', 'NOBET', 'DINLENME', 'MESAI', 'MESAI', 'NOBET', 'DINLENME'],
-  ['MESAI', 'MESAI', 'NOBET', 'DINLENME', 'MESAI', 'MESAI', 'NOBET'],
-  ['IZIN', 'IZIN', 'MESAI', 'NOBET', 'DINLENME', 'MESAI', 'MESAI'],
-];
-const SAMPLE_PEOPLE = ['AK', 'MT', 'SE', 'CY'];
-
-function SamplePreview() {
-  const th = useTheme();
-  const { t: tr } = useI18n();
-  return (
-    <View accessible accessibilityLabel={tr('v3.today.guideExample')} style={{ gap: 4 }}>
-      {SAMPLE.map((row, r) => (
-        <View key={r} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <View style={{ width: 30 }}>
-            <T size={11} weight="600" muted>
-              {SAMPLE_PEOPLE[r]}
-            </T>
-          </View>
-          {row.map((c, i) => (
-            <View key={i} style={{ flex: 1, height: 26, borderRadius: 7, backgroundColor: th.cell[c].bg, alignItems: 'center', justifyContent: 'center' }}>
-              <T size={11} weight="600" color={th.cell[c].fg}>
-                {tr(`v3.letter.${c}`)}
-              </T>
-            </View>
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-}
 
 type StepState = 'done' | 'current' | 'todo';
 
@@ -254,10 +220,10 @@ export default function TodayScreen() {
         }
       />
       <Title>{fmtDayLong(y, m, d, locale)}</Title>
-      {block}
+      {block ? <EnterTransition from="below">{block}</EnterTransition> : null}
 
       {active.length > 0 && !firstRun ? (
-        <>
+        <EnterTransition from="below">
           <SectionLabel first={!block}>{tr('v3.today.onDuty')}</SectionLabel>
           {hasCur ? (
             <List>
@@ -285,11 +251,11 @@ export default function TodayScreen() {
           ) : (
             <Muted>{tr('v3.today.noPlan')}</Muted>
           )}
-        </>
+        </EnterTransition>
       ) : null}
 
       {myNext ? (
-        <>
+        <EnterTransition from="below">
           <SectionLabel>{tr('v3.today.myNext')}</SectionLabel>
           <List>
             <Row>
@@ -303,18 +269,18 @@ export default function TodayScreen() {
               />
             </Row>
           </List>
-        </>
+        </EnterTransition>
       ) : null}
 
       {hasCur && hourRows.length ? (
-        <>
+        <EnterTransition from="below">
           <SectionLabel>{tr('v3.hours.title')}</SectionLabel>
           <MonthSummaryCard rows={hourRows} mine={viewer.role === 'staff'} rates={rates} title={summaryTitle} onPress={() => open(y, m, '/denge')} />
-        </>
+        </EnterTransition>
       ) : null}
 
       {pending > 0 ? (
-        <>
+        <EnterTransition from="below">
           <SectionLabel>{tr('v3.today.pending')}</SectionLabel>
           <List>
             <Row onPress={() => router.replace('/talepler')} label={tr('v3.today.pendingN', { count: pending })}>
@@ -325,11 +291,11 @@ export default function TodayScreen() {
               <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
             </Row>
           </List>
-        </>
+        </EnterTransition>
       ) : null}
 
       {others.length ? (
-        <>
+        <EnterTransition from="below">
           <SectionLabel>{tr('v3.today.otherPlans')}</SectionLabel>
           <List>
             {others.map((p) => {
@@ -344,7 +310,7 @@ export default function TodayScreen() {
               );
             })}
           </List>
-        </>
+        </EnterTransition>
       ) : null}
       <Gap h={8} />
     </Screen>

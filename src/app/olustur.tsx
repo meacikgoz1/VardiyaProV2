@@ -15,6 +15,7 @@ import {
   DUR_OPEN,
   EASE_OPEN,
   EnterTransition,
+  animateNextLayout,
   Gap,
   Header,
   ICON,
@@ -74,7 +75,16 @@ export default function BuildScreen() {
   const plan = useApp((s) => s.plan);
   const generation = useApp((s) => s.generation);
   const { calendar } = usePlanContext();
-  const [step, setStep] = useState(1);
+  const [step, setStepRaw] = useState(1);
+  // Yönlü geçiş: ileri sağdan, geri soldan gelir
+  const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
+  const setStep = useCallback(
+    (n: number) => {
+      setDir(n > step ? 'fwd' : 'back');
+      setStepRaw(n);
+    },
+    [step],
+  );
   const readOnly = useReadOnly();
   const [sheet, setSheet] = useState<DaySheet | null>(null);
   const [specialMode, setSpecialMode] = useState<'date' | 'dow'>('date');
@@ -84,9 +94,8 @@ export default function BuildScreen() {
   // Bu ay izin veya isteği olan kişi sayısı (özet satırı)
   const absentCount = useMemo(
     () =>
-      staff.filter(
-        (s) => s.active && (monthDaysIn(s.leaves, year, month).length > 0 || (s.requestsEnabled && monthDaysIn(s.requests, year, month).length > 0)),
-      ).length,
+      staff.filter((s) => s.active && (monthDaysIn(s.leaves, year, month).length > 0 || (s.requestsEnabled && monthDaysIn(s.requests, year, month).length > 0)))
+        .length,
     [staff, year, month],
   );
   const overrideDays = useMemo(
@@ -102,7 +111,7 @@ export default function BuildScreen() {
     if (step > 1) setStep(step - 1);
     else if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [running, step, router]);
+  }, [running, step, router, setStep]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -114,7 +123,7 @@ export default function BuildScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [running, step]);
+  }, [running, step, setStep]);
 
   const setDemand = (kinds: DayKind[], key: keyof DayDemand, v: number) => {
     const dd = { ...settings.demandDefaults };
@@ -203,13 +212,25 @@ export default function BuildScreen() {
         <Title size={26}>{tr('v3.build.t1')}</Title>
         <SectionLabel first>{tr('v3.build.weekday')}</SectionLabel>
         <List>
-          {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={dd.weekday.nobet} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'nobet', v)} />)}
-          {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={dd.weekday.mesai} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'mesai', v)} />)}
+          {num(
+            tr('v3.build.nobet'),
+            <Stepper label={tr('v3.build.nobet')} value={dd.weekday.nobet} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'nobet', v)} />,
+          )}
+          {num(
+            tr('v3.build.mesai'),
+            <Stepper label={tr('v3.build.mesai')} value={dd.weekday.mesai} onChange={(v) => setDemand(['weekday', 'halfHoliday'], 'mesai', v)} />,
+          )}
         </List>
         <SectionLabel>{tr('v3.build.weekend')}</SectionLabel>
         <List>
-          {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={dd.saturday.nobet} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'nobet', v)} />)}
-          {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={dd.saturday.mesai} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'mesai', v)} />)}
+          {num(
+            tr('v3.build.nobet'),
+            <Stepper label={tr('v3.build.nobet')} value={dd.saturday.nobet} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'nobet', v)} />,
+          )}
+          {num(
+            tr('v3.build.mesai'),
+            <Stepper label={tr('v3.build.mesai')} value={dd.saturday.mesai} onChange={(v) => setDemand(['saturday', 'sunday', 'holiday'], 'mesai', v)} />,
+          )}
         </List>
         <SectionLabel>{tr('v3.build.special')}</SectionLabel>
         <Muted style={{ marginTop: -4, marginBottom: 10 }}>{tr('v3.build.specialHint')}</Muted>
@@ -222,22 +243,24 @@ export default function BuildScreen() {
           onChange={setSpecialMode}
           style={{ marginBottom: 12 }}
         />
-        {specialMode === 'dow' ? (
-          <DowDemandList />
-        ) : (
-          <List>
-            {overrideDays.map((d) => (
-              <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
-                <RowText title={fmtDayLong(year, month, d, locale)} titleSize={15} />
-                <Pill tone="nobet">{tr('v3.build.nobetN', { count: plan.demandOverrides[d].nobet })}</Pill>
-                <Pill tone="mesai">{tr('v3.build.mesaiN', { count: plan.demandOverrides[d].mesai })}</Pill>
+        <EnterTransition key={specialMode} from={specialMode === 'dow' ? 'right' : 'left'}>
+          {specialMode === 'dow' ? (
+            <DowDemandList />
+          ) : (
+            <List>
+              {overrideDays.map((d) => (
+                <Row key={d} onPress={() => openEdit(d)} label={fmtDayLong(year, month, d, locale)}>
+                  <RowText title={fmtDayLong(year, month, d, locale)} titleSize={15} />
+                  <Pill tone="nobet">{tr('v3.build.nobetN', { count: plan.demandOverrides[d].nobet })}</Pill>
+                  <Pill tone="mesai">{tr('v3.build.mesaiN', { count: plan.demandOverrides[d].mesai })}</Pill>
+                </Row>
+              ))}
+              <Row>
+                <LinkButton title={tr('v3.build.addDay')} onPress={openAdd} icon={<Plus size={18} strokeWidth={ICON} color={t.primary} />} />
               </Row>
-            ))}
-            <Row>
-              <LinkButton title={tr('v3.build.addDay')} onPress={openAdd} icon={<Plus size={18} strokeWidth={ICON} color={t.primary} />} />
-            </Row>
-          </List>
-        )}
+            </List>
+          )}
+        </EnterTransition>
       </>
     );
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(2)} />;
@@ -292,7 +315,8 @@ export default function BuildScreen() {
     );
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(4)} />;
   } else {
-    const gapText = gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
+    const gapText =
+      gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
     const sum = (label: string, value: string) => (
       <Row>
         <View style={{ flex: 1 }}>
@@ -366,7 +390,9 @@ export default function BuildScreen() {
           <StepBar key={i} on={i <= step} />
         ))}
       </View>
-      <EnterTransition key={step}>{body}</EnterTransition>
+      <EnterTransition key={step} from={dir === 'fwd' ? 'right' : 'left'}>
+        {body}
+      </EnterTransition>
       <Gap h={8} />
 
       <Sheet visible={!!sheet} onClose={() => setSheet(null)} closeLabel={tr('v3.common.close')}>
@@ -395,14 +421,18 @@ export default function BuildScreen() {
                   dayLabel={(d) => fmtDayLong(year, month, d, locale)}
                   weekdayLabels={weekdayLabels}
                 />
-                {overrideDays.length ? (
-                  <Muted style={{ marginTop: 6 }}>{tr('v3.build.markedHint')}</Muted>
-                ) : null}
+                {overrideDays.length ? <Muted style={{ marginTop: 6 }}>{tr('v3.build.markedHint')}</Muted> : null}
               </View>
             ) : null}
             <List>
-              {num(tr('v3.build.nobet'), <Stepper label={tr('v3.build.nobet')} value={sheet.nobet} onChange={(v) => setSheet({ ...sheet, nobet: v, touched: true })} />)}
-              {num(tr('v3.build.mesai'), <Stepper label={tr('v3.build.mesai')} value={sheet.mesai} onChange={(v) => setSheet({ ...sheet, mesai: v, touched: true })} />)}
+              {num(
+                tr('v3.build.nobet'),
+                <Stepper label={tr('v3.build.nobet')} value={sheet.nobet} onChange={(v) => setSheet({ ...sheet, nobet: v, touched: true })} />,
+              )}
+              {num(
+                tr('v3.build.mesai'),
+                <Stepper label={tr('v3.build.mesai')} value={sheet.mesai} onChange={(v) => setSheet({ ...sheet, mesai: v, touched: true })} />,
+              )}
             </List>
             <Gap h={16} />
             <Button
@@ -413,6 +443,7 @@ export default function BuildScreen() {
                 const cur = useApp.getState().plan;
                 const o = { ...cur.demandOverrides };
                 for (const day of sheet.days) o[day] = { nobet: sheet.nobet, mesai: sheet.mesai };
+                animateNextLayout();
                 void useApp.getState().savePlan({ ...cur, demandOverrides: o });
                 setSheet(null);
               }}
@@ -423,6 +454,7 @@ export default function BuildScreen() {
                   title={tr('v3.build.removeDay')}
                   variant="dangerGhost"
                   onPress={() => {
+                    animateNextLayout();
                     useApp.getState().setDemandOverride(sheet.days[0], null);
                     setSheet(null);
                   }}

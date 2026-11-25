@@ -24,6 +24,7 @@ import { hasHardViolations, validateSchedule } from '../core/validate';
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
 import { buildLocks, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
+import { animateNextLayout } from '../ui/kit';
 
 /** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
 export const INITIAL_SETTINGS: Settings = {
@@ -150,6 +151,8 @@ export const useApp = create<AppStore>((set, get) => {
         if (gotStaff && gotSettings) set({ ready: true });
       };
       const u1 = repository.subscribeStaff((staff) => {
+        // Kişi eklenince/silinince listeler yumuşakça yer açar (ilk yüklemede değil)
+        if (gotStaff && staff.length !== get().staff.length) animateNextLayout();
         gotStaff = true;
         set({ staff });
         markReady();
