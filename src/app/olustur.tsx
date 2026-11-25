@@ -67,6 +67,9 @@ type DaySheet = { mode: 'add' | 'edit'; days: number[]; nobet: number; mesai: nu
 const STAGE_AT = [0, 14, 30, 58, 78, 92];
 const stageIndex = (pct: number) => STAGE_AT.reduce((n, at, i) => (pct >= at ? i : n), 0);
 
+/** Kurallar ekranına gidip dönünce kalınan adım */
+const resume = { step: 0 };
+
 export default function BuildScreen() {
   const t = useTheme();
   const router = useRouter();
@@ -78,7 +81,10 @@ export default function BuildScreen() {
   const plan = useApp((s) => s.plan);
   const generation = useApp((s) => s.generation);
   const { calendar } = usePlanContext();
-  const [step, setStepRaw] = useState(1);
+  const [step, setStepRaw] = useState(() => resume.step || 1);
+  useEffect(() => {
+    resume.step = 0;
+  }, []);
   // Yönlü geçiş: ileri sağdan, geri soldan gelir
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
   const setStep = useCallback(
@@ -150,7 +156,7 @@ export default function BuildScreen() {
   const patch = (p: Partial<Settings>) => void useApp.getState().saveSettings({ ...settings, ...p });
 
   const gc = gapConfig(settings);
-  const noGap = settings.gapRule?.mode === 'no_extra_gap';
+  const noGap = settings.gapRule?.mode === 'no_extra_gap' || settings.gapRule?.mode === 'full';
   const maxGapValue = Math.max(1, Math.min(15, settings.gapRule?.maxDays ?? settings.maxGap ?? 4));
 
   const openAdd = () => {
@@ -340,13 +346,19 @@ export default function BuildScreen() {
             <Switch label={tr('v3.build.eqWeekend')} value={settings.equalizeWeekend} onChange={(v) => patch({ equalizeWeekend: v })} />
           </Row>
         </List>
-        <LinkButton title={tr('v3.rules.openAll')} onPress={() => router.push('/kurallar')} />
+        <LinkButton
+          title={tr('v3.rules.openAll')}
+          onPress={() => {
+            resume.step = 3;
+            router.push('/kurallar');
+          }}
+        />
       </>
     );
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(4)} />;
   } else {
     const gapText =
-      gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
+      settings.gapRule?.mode === 'full' ? tr('v3.build.gapFull') : gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
     // Özel ihtiyaç: belirli tarihler ve haftanın günü ayarları tek satırda
     const specialParts = [
       overrideDays.length ? tr('v3.build.datesN', { count: overrideDays.length }) : null,

@@ -37,7 +37,7 @@ export interface GapConfig {
 
 export function gapConfig(s: Settings): GapConfig {
   if (s.gapRule) {
-    if (s.gapRule.mode === 'none') {
+    if (s.gapRule.mode === 'none' || s.gapRule.mode === 'full') {
       return { mode: 'none', maxGap: 0, hard: false };
     }
     if (s.gapRule.mode === 'no_extra_gap') {

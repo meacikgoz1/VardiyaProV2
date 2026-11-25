@@ -49,10 +49,16 @@ export function buildMonthCalendar(
     const demand = demandOverrides[d] ?? byDow ?? settings.demandDefaults[kind];
     days.push({ day: d, date, dow: w, kind, holiday: hol, demand: { ...demand }, targetHours });
   }
-  const sides = settings.leaveWeekend ?? 'both';
-  const touch: LeaveWeekendRule['touch'] = settings.leaveWeekendTouch === 'adjacent' ? 'adjacent' : 'nearest';
+  const rule: LeaveWeekendRule = {
+    sides: settings.leaveWeekend ?? 'both',
+    touch: settings.leaveWeekendTouch ?? 'nearest',
+    ...(settings.leaveWeekendDuty && settings.leaveWeekendDuty !== 'both' ? { duty: settings.leaveWeekendDuty } : {}),
+    ...(settings.fridayNobet === false ? { fridayNobet: false } : {}),
+    ...(settings.fridayMesai === false ? { fridayMesai: false } : {}),
+  };
   // Varsayılan kuralda alan hiç yazılmaz (takvim nesnesi önceki sürümlerle aynı kalır)
-  const leaveWeekend = sides === 'both' && touch === 'nearest' ? {} : { leaveWeekend: { sides, touch } };
+  const plain = rule.sides === 'both' && rule.touch === 'nearest' && Object.keys(rule).length === 2;
+  const leaveWeekend = plain ? {} : { leaveWeekend: rule };
   return { year, month, daysInMonth: n, days, ...leaveWeekend };
 }
 
@@ -96,6 +102,28 @@ export function blockReasonForDate(staff: Staff, date: ISODate, rule?: LeaveWeek
   return undefined;
 }
 
+/** Gün kapalı değil ama izin çevresi kuralı yüzünden nöbet ya da mesai yazılamıyor mu? */
+export function leaveDutyBan(staff: Staff, date: ISODate, rule?: LeaveWeekendRule): { nobet: boolean; mesai: boolean } {
+  const ban = { nobet: false, mesai: false };
+  if (!rule || staff.pinnedWeekend?.includes(date)) return ban;
+  for (const l of staff.leaves) {
+    if (rule.duty && isWeekend(date) && leaveAdjacentWeekendDates(l, { sides: 'both', touch: 'adjacent' }).includes(date)) {
+      if (rule.duty === 'mesai') ban.nobet = true;
+      if (rule.duty === 'nobet') ban.mesai = true;
+    }
+    if (rule.fridayNobet === false || rule.fridayMesai === false) {
+      // Cuma: izin pazartesi ya da hafta sonu içinde başlıyorsa, ondan önceki cuma
+      let f = addDays(l.start, -1);
+      while (dow(f) === 0 || dow(f) === 6) f = addDays(f, -1);
+      if (f === date && dow(f) === 5) {
+        if (rule.fridayNobet === false) ban.nobet = true;
+        if (rule.fridayMesai === false) ban.mesai = true;
+      }
+    }
+  }
+  return ban;
+}
+
 /**
  * Personelin ay içindeki kesin engelleri.
  * - IZIN: yıllık izin günü
@@ -105,14 +133,27 @@ export function blockReasonForDate(staff: Staff, date: ISODate, rule?: LeaveWeek
  */
 export function computeBlocks(staff: Staff, cal: MonthCalendar, prev: PrevMonthInfo): StaffBlocks {
   const byDay: Record<number, BlockReason> = {};
+  const noNobet: Record<number, true> = {};
+  const noMesai: Record<number, true> = {};
   for (const di of cal.days) {
     const r = blockReasonForDate(staff, di.date, cal.leaveWeekend);
     if (r) byDay[di.day] = r;
+    else if (cal.leaveWeekend) {
+      const ban = leaveDutyBan(staff, di.date, cal.leaveWeekend);
+      if (ban.nobet) noNobet[di.day] = true;
+      if (ban.mesai) noMesai[di.day] = true;
+    }
   }
   if (!byDay[1] && prev.nobetOnLastDay.includes(staff.id)) byDay[1] = 'DINLENME_PREV';
   const nextFirst = addDays(cal.days[cal.daysInMonth - 1].date, 1);
   const nextReason = blockReasonForDate(staff, nextFirst, cal.leaveWeekend);
-  return { byDay, nextMonthFirstDayBlocked: !!nextReason, ...(nextReason === 'IZIN_HS' ? { nextMonthFirstDayLeaveWeekend: true } : {}) };
+  return {
+    byDay,
+    nextMonthFirstDayBlocked: !!nextReason,
+    ...(nextReason === 'IZIN_HS' ? { nextMonthFirstDayLeaveWeekend: true } : {}),
+    ...(Object.keys(noNobet).length ? { noNobet } : {}),
+    ...(Object.keys(noMesai).length ? { noMesai } : {}),
+  };
 }
 
 /** Hedeften düşen yıllık izin günleri: izin aralığındaki, hedefe katkısı > 0 olan günler. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings, type SolveInput, type Staff } from '../../core/types';
 import { validateSchedule } from '../../core/validate';
-import { buildMonthCalendar } from '../../core/calendar';
+import { buildMonthCalendar, computeBlocks } from '../../core/calendar';
 import { recomputeDerivedCells } from '../../core/hours';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
@@ -12,7 +12,7 @@ import { defaultRules, lastNightSplit, monthTarget, RULES, type ExCell, type Rul
 const base: Settings = { ...DEFAULT_SETTINGS };
 const rule = (id: RuleId) => RULES.find((r) => r.id === id)!;
 const withOpt = (id: RuleId, v: string, s: Settings = base): Settings => ({ ...s, ...rule(id).set(s, v) });
-const LETTER: Record<string, string> = { NOBET: 'N', MESAI: 'M', DINLENME: 'D', IZIN: 'İ', BOS: '-', FREE: '?' };
+const LETTER: Record<string, string> = { NOBET: 'N', MESAI: 'M', DINLENME: 'D', IZIN: 'İ', BOS: '-', FREE: '?', OK: '+', NO: 'x' };
 const draw = (cells: ExCell[]) => cells.map((c) => (typeof c === 'object' ? c.text : LETTER[c])).join('');
 const ex = (id: RuleId, v: string, s: Settings = base) => rule(id).example(withOpt(id, v, s));
 
@@ -35,23 +35,42 @@ describe('seçenekler', () => {
 });
 
 describe('izin örnekleri motorun hesabıdır (4 Aralık Cuma … 14 Aralık Pazartesi)', () => {
-  it('izne yakın hafta sonu', () => {
-    expect(draw(ex('leaveWeekend', 'both').rows[0].cells)).toBe('?--İİİİİ--?');
-    expect(draw(ex('leaveWeekend', 'before').rows[0].cells)).toBe('?--İİİİİ???');
-    expect(draw(ex('leaveWeekend', 'after').rows[0].cells)).toBe('???İİİİİ--?');
-    expect(draw(ex('leaveWeekend', 'none').rows[0].cells)).toBe('???İİİİİ???');
+  const two = (s: Settings) => rule('leaveWeekend').example(s).rows.map((r) => draw(r.cells));
+  it('izne değen hafta sonu: evet / hayır, başı / sonu, ne yazılabilir', () => {
+    expect(two(base)).toEqual(['+--İİİİİ--+', '+--İİİİİ--+']);
+    expect(two(withOpt('leaveSide', 'before'))).toEqual(['+--İİİİİ+++', '+--İİİİİ+++']);
+    expect(two(withOpt('leaveSide', 'after'))).toEqual(['++xİİİİİ--+', '+++İİİİİ--+']);
+    const no = withOpt('leaveWeekend', 'no');
+    expect(two(no)).toEqual(['++xİİİİİ+++', '+++İİİİİ+++']);
+    expect(two(withOpt('leaveDuty', 'mesai', no))).toEqual(['+xxİİİİİxx+', '+++İİİİİ+++']);
+    expect(two(withOpt('leaveDuty', 'nobet', no))).toEqual(['++xİİİİİ+++', '+xxİİİİİxx+']);
+    // Evet'e dönünce başı ve sonu boş
+    expect(two(withOpt('leaveWeekend', 'yes', no))).toEqual(['+--İİİİİ--+', '+--İİİİİ--+']);
   });
-  it('hafta ortası izin', () => {
-    expect(draw(ex('leaveTouch', 'ifNeeded').rows[0].cells)).toBe('?--??İ??--?');
-    expect(draw(ex('leaveTouch', 'nearest').rows[0].cells)).toBe('?--??İ??--?');
-    expect(draw(ex('leaveTouch', 'adjacent').rows[0].cells)).toBe('?????İ?????');
-    // Pazartesi–cuma izin iki tarafa da değer: kural değişse de boş kalır
-    expect(draw(rule('leaveWeekend').example(withOpt('leaveTouch', 'adjacent')).rows[0].cells)).toBe('?--İİİİİ--?');
+  it('cuma: nöbet ve mesai ayrı ayrı kapatılır, örnekte çarpı çıkar', () => {
+    expect(two(withOpt('fridayNobet', 'no'))).toEqual(['x--İİİİİ--+', '+--İİİİİ--+']);
+    expect(two(withOpt('fridayMesai', 'no'))).toEqual(['+--İİİİİ--+', 'x--İİİİİ--+']);
   });
-  it('cuma nöbeti: cumartesi dinlenme, pazar boş', () => {
-    expect(draw(ex('friday', 'ifNeeded').rows[0].cells)).toBe('?ND-İİİİİ');
-    expect(ex('friday', 'never').rows[0].verdict).toBe('no');
-    expect(ex('friday', 'free').rows[0].verdict).toBe('yes');
+  it('örnekteki her işaret doğrulayıcının söylediğiyle aynı', () => {
+    const st: Staff = { id: 'x', name: 'x', active: true, canNobet: true, leaves: [{ start: '2026-12-07', end: '2026-12-11' }], requestsEnabled: false, requests: [], createdAt: '' };
+    const prev = { nobetOnLastDay: [], nobetOnSecondLastDay: [] };
+    for (const s of [base, withOpt('leaveWeekend', 'no'), withOpt('leaveDuty', 'mesai', withOpt('leaveWeekend', 'no')), withOpt('leaveDuty', 'nobet', withOpt('leaveSide', 'before')), withOpt('fridayNobet', 'no'), withOpt('fridayMesai', 'no')]) {
+      const eff = effectiveSettings(s, {});
+      const cal = buildMonthCalendar(2026, 12, [], eff);
+      const e = rule('leaveWeekend').example(s);
+      e.rows.forEach((r, i) =>
+        r.cells.forEach((c, j) => {
+          const row = Object.fromEntries(Array.from({ length: 31 }, (_, d) => [d + 1, { t: d + 1 === e.dates![j] ? (i === 0 ? 'NOBET' : 'MESAI') : 'BOS' }])) as Record<number, { t: 'NOBET' | 'MESAI' | 'BOS' }>;
+          const bad = validateSchedule(cal, [st], { x: row }, eff, prev).some((v) => ['WORK_ON_LEAVE', 'WORK_ON_LEAVE_WEEKEND', 'NOBET_INTO_BLOCKED'].includes(v.code));
+          expect(bad, `${JSON.stringify(cal.leaveWeekend)} ${i} ${e.dates![j]}`).toBe(c !== 'OK');
+        }),
+      );
+    }
+  });
+  it('hafta ortası izin hafta sonunu etkilemez', () => {
+    const st: Staff = { id: 'x', name: 'x', active: true, canNobet: true, leaves: [{ start: '2026-12-09', end: '2026-12-09' }], requestsEnabled: false, requests: [], createdAt: '' };
+    const cal = buildMonthCalendar(2026, 12, [], effectiveSettings(base, {}));
+    expect(computeBlocks(st, cal, { nobetOnLastDay: [], nobetOnSecondLastDay: [] }).byDay).toEqual({ 9: 'IZIN' });
   });
   it('saat örnekleri', () => {
     expect(lastNightSplit(base)).toEqual({ thisMonth: '24', nextMonth: '0' });
@@ -106,19 +125,6 @@ describe('seçimler oluşturmaya gerçekten yansır', () => {
     });
     return seen;
   };
-  const friday = async (v: string) => [...new Set((await spy(withOpt('friday', v, withOpt('leaveTouch', 'nearest')))).map((i) => !!i.settings.nobetBeforeLeaveWeekend))];
-
-  it('cuma nöbeti: gerekirse / serbest / hiç', async () => {
-    expect(await friday('ifNeeded')).toEqual([false, true]);
-    expect(await friday('free')).toEqual([true]);
-    expect(await friday('never')).toEqual([false]);
-  });
-  it('hafta ortası izne yakın hafta sonu: gerekirse / hep boş / değiyorsa', async () => {
-    const touch = async (v: string) => [...new Set((await spy(withOpt('leaveTouch', v))).map((i) => i.calendar.leaveWeekend?.touch ?? 'nearest'))];
-    expect(await touch('ifNeeded')).toEqual(['nearest', 'adjacent']);
-    expect(await touch('nearest')).toEqual(['nearest']);
-    expect(await touch('adjacent')).toEqual(['adjacent']);
-  });
   it('fazladan mesai', async () => {
     expect((await spy(base))[0].settings.mesaiDemandMode).toBe('exact');
     expect((await spy(withOpt('extraMesai', 'yes')))[0].settings.mesaiDemandMode).toBe('min');

@@ -18,7 +18,7 @@ import { prevMonth } from '../core/dates';
 import { getHolidays } from '../core/holidays';
 import { recomputeDerivedCells } from '../core/hours';
 import { DEFAULT_SETTINGS, type MonthPlan, type Settings, type Staff } from '../core/types';
-import { prevInfoFromPlan } from '../store/planning';
+import { normalizeRules, prevInfoFromPlan } from '../store/planning';
 import {
   desiredLeaveRows,
   diffLeaveRows,
@@ -353,7 +353,7 @@ function withDerivedCells(plans: MonthPlan[], ids: Set<string>, staff: Staff[], 
     if (!ids.has(p.id) || !p.cells) return p;
     const pm = prevMonth(p.year, p.month);
     const prev = prevInfoFromPlan(byId.get(`${pm.year}-${String(pm.month).padStart(2, '0')}`));
-    const cal = buildMonthCalendar(p.year, p.month, getHolidays(p.year, holidayEdits), settings, p.demandOverrides);
+    const cal = buildMonthCalendar(p.year, p.month, getHolidays(p.year, holidayEdits), normalizeRules(settings), p.demandOverrides);
     const known = staff.filter((s) => p.cells![s.id]);
     return { ...p, cells: { ...p.cells, ...recomputeDerivedCells(cal, known, p.cells, prev) } };
   });

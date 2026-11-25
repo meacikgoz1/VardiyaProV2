@@ -5,13 +5,14 @@
  */
 import { useRouter } from 'expo-router';
 import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, FileDown, Lock, Share2 } from 'lucide-react-native';
-import { explainShortDays } from '../features/schedule/explainDay';
+import { explainShortDays, fairState, type FairState } from '../features/schedule/explainDay';
+import { FairPrompt } from '../features/schedule/FairPrompt';
 import { ShortDays } from '../features/schedule/ShortDays';
 import { ExportSheet } from '../features/output/ExportSheet';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { nextMonth, prevMonth } from '../core/dates';
-import type { CellType, LockValue } from '../core/types';
+import type { Cells, CellType, LockValue, MonthPlan } from '../core/types';
 import { useI18n } from '../i18n';
 import { commitCells, useApp } from '../store/appStore';
 import { useCloud, useReadOnly } from '../store/cloudStore';
@@ -335,6 +336,17 @@ export default function ScheduleScreen() {
       })
       .join(' ');
 
+  // Elle değişiklik saatleri eşitsizleştirdiyse sor (zaten eşitsizdiyse ve kötüleşmediyse sorma)
+  const [fair, setFair] = useState<FairState | null>(null);
+  const askFair = (before: MonthPlan, next: Cells) => {
+    if (!before.cells) return;
+    const now = fairState(ctx, next);
+    if (now.range > fairState(ctx, before.cells).range) {
+      useApp.setState({ showNotes: false });
+      setFair(now);
+    }
+  };
+
   const closeSheet = () => {
     setSel(null);
     setMsg(null);
@@ -372,6 +384,7 @@ export default function ScheduleScreen() {
     }
     const prev = await commitCells(p.cells);
     closeSheet();
+    askFair(prev, p.cells);
     useApp.getState().showToast(tr('v3.schedule.edited', { name: first, date, type: tr(`v3.cell.${v}`) }), () => useApp.getState().savePlan(prev));
   };
 
@@ -470,7 +483,9 @@ export default function ScheduleScreen() {
         readOnly={readOnly}
         onShowDay={(day) => useApp.getState().setFocus({ day, staffId: null })}
         onLocate={(staffId, day) => useApp.getState().setHighlight(staffId, day)}
+        onEdited={askFair}
       />
+      <FairPrompt ctx={ctx} state={fair} onClose={() => setFair(null)} />
 
       {conflicted ? (
         <View style={{ marginBottom: 12 }}>

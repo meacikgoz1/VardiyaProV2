@@ -75,6 +75,8 @@ interface Model {
   S: number; // satır adımı: gün -1..D+2 → indeks p*S + d + 1
   avail: Uint8Array;
   nAllowed: Uint8Array;
+  /** Mesai yazılamaz (izin çevresi kuralı); nöbet yasağı `nAllowed` içindedir */
+  mBan: Uint8Array;
   lock: Uint8Array;
   izin: Uint8Array;
   nDem: Int32Array;
@@ -113,6 +115,7 @@ function buildModel(input: SolveInput, staff: Staff[]): Model {
   const S = D + 4;
   const avail = new Uint8Array(P * S);
   const nAllowed = new Uint8Array(P * S);
+  const mBan = new Uint8Array(P * S);
   const lock = new Uint8Array(P * S);
   const izin = new Uint8Array(P * S);
   const nDem = new Int32Array(D + 3);
@@ -174,7 +177,8 @@ function buildModel(input: SolveInput, staff: Staff[]): Model {
           if (rn === 'IZIN' || (rn === 'IZIN_HS' && !s.nobetBeforeLeaveWeekend) || rn === 'ISTEK') ok = false;
         } else if (b.nextMonthFirstDayBlocked && !(s.nobetBeforeLeaveWeekend && b.nextMonthFirstDayLeaveWeekend)) ok = false;
       }
-      nAllowed[i] = ok ? 1 : 0;
+      nAllowed[i] = ok && !b.noNobet?.[d] ? 1 : 0;
+      mBan[i] = b.noMesai?.[d] ? 1 : 0;
       const lv: LockValue | undefined = lk[d];
       lock[i] = lv === 'NOBET' ? L_N : lv === 'MESAI' ? L_M : lv === 'BOS' ? L_B : 0;
       gcls[i] = staticGapClass(cal, s, b, can, d, lv === 'BOS');
@@ -182,7 +186,7 @@ function buildModel(input: SolveInput, staff: Staff[]): Model {
     gCarry[p] = gapCarry(st.id, input.prev);
   }
   return {
-    cal, staff, P, D, S, avail, nAllowed, lock, izin, nDem, mDem, extraOK, cN, cM, baseNet,
+    cal, staff, P, D, S, avail, nAllowed, mBan, lock, izin, nDem, mDem, extraOK, cN, cM, baseNet,
     canNobet, prevLast, prevSecond, weekend, holidayKind, blocks, nobetIdx, eqIdx, fixedCount,
     equalizeWeekend: !!s.equalizeWeekend, equalizeHoliday: !!s.equalizeHoliday,
     maxGap: gc.maxGap, gapHard: gc.hard, gcls, gCarry,
@@ -212,7 +216,7 @@ function validCell(m: Model, a: Int8Array, hardGA: boolean, p: number, d: number
     return true;
   }
   if (s === MS) {
-    if (!m.avail[i]) return false;
+    if (!m.avail[i] || m.mBan[i]) return false;
     if (lk && lk !== L_M) return false;
     if (a[i - 1] === NB) return false;
     return true;
@@ -353,7 +357,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
         });
         continue;
       }
-      if (!m.avail[i]) {
+      if (!m.avail[i] || (lk === L_M && m.mBan[i])) {
         fatal.push({
           day: d, staffId: st.id,
           message: `${st.name} ${fmtDay(cal, d)} günü ${BLOCK_TR[b.byDay[d]] ?? 'engelli'}; bu güne ${what} kilidi konamaz.`,
@@ -437,7 +441,7 @@ function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
       const lk = m.lock[i];
       const nx = lockAt(p, d + 1);
       if (m.nAllowed[i] && (lk === 0 || lk === L_N) && nx !== L_N && nx !== L_M) e.push(p);
-      if (m.avail[i] && lk !== L_B) w.push(p);
+      if (m.avail[i] && lk !== L_B && (m.nAllowed[i] || !m.mBan[i])) w.push(p);
     }
     E.push(e);
     A.push(w);
@@ -591,7 +595,7 @@ function constructNobet(m: Model, hardGA: boolean, rng: () => number, nodeLimit:
   };
   const canWork = (p: number, d: number) => {
     const i = p * S + d + 1;
-    return m.avail[i] === 1 && m.lock[i] !== L_B;
+    return m.avail[i] === 1 && !m.mBan[i] && m.lock[i] !== L_B;
   };
 
   /** d gününün seçimi yapılmışken d ve sonrası için ileri bakış */
@@ -767,7 +771,7 @@ function repairNobet(m: Model, hardGA: boolean, rng: () => number, maxSteps: num
     let av = 0;
     for (let p = 0; p < P; p++) {
       const i = p * S + d + 1;
-      if (m.avail[i] && m.lock[i] !== L_B && a[i] !== NB && a[i - 1] !== NB) av++;
+      if (m.avail[i] && !m.mBan[i] && m.lock[i] !== L_B && a[i] !== NB && a[i - 1] !== NB) av++;
     }
     return Math.max(0, m.mDem[d] - av);
   };
@@ -919,7 +923,7 @@ function fillMesai(m: Model, a: Int8Array, rng: () => number): boolean {
   }
   const canM = (p: number, d: number) => {
     const i = p * S + d + 1;
-    return m.avail[i] === 1 && a[i] === 0 && a[i - 1] !== NB && m.lock[i] !== L_B && m.lock[i] !== L_N;
+    return m.avail[i] === 1 && !m.mBan[i] && a[i] === 0 && a[i - 1] !== NB && m.lock[i] !== L_B && m.lock[i] !== L_N;
   };
   for (const d of order) {
     let c = 0;

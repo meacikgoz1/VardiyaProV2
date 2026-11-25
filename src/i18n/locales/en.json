@@ -435,7 +435,7 @@
       "example": "EXAMPLE",
       "when": "Changes apply to the next build; shifts in your current schedule stay as they are.",
       "reset": "Reset rules to default",
-      "resetDone": "Rules reset to default (hours unchanged)",
+      "resetDone": "Defaults selected, remember to save",
       "hoursN": "{{n}} h",
       "openAll": "All rules, with examples",
       "settingsSub": "Detailed settings with examples",
@@ -453,7 +453,9 @@
         "D": "Rest",
         "I": "Leave",
         "B": "Stays empty",
-        "F": "Can be assigned"
+        "F": "Schedule decides",
+        "O": "Allowed",
+        "X": "Not allowed"
       },
       "verdict": {
         "yes": "Allowed",
@@ -465,7 +467,9 @@
         "written": "Written",
         "can": "Possible",
         "thisMonth": "Dec (h)",
-        "nextMonth": "Jan (h)"
+        "nextMonth": "Jan (h)",
+        "duty": "On-call",
+        "shift": "Day shift"
       },
       "legal": {
         "q": "Rest and leave",
@@ -473,33 +477,11 @@
         "ex": "The day after on-call is rest; nothing is assigned. Nothing is assigned on leave. No on-call the day right before leave, because it ends the next morning, during the leave."
       },
       "leaveWeekend": {
-        "q": "Should weekends near annual leave stay empty?",
-        "o_both": "Yes, before and after",
-        "o_before": "Only the weekend before",
-        "o_after": "Only the weekend after",
-        "o_none": "No, treat weekends as normal days",
-        "ex_both": "Ayşe is on leave 7–11 December. 5–6 and 12–13 December stay empty automatically. Monday 14 is normal again.",
-        "ex_before": "Ayşe is on leave 7–11 December. 5–6 stay empty; 12–13 can be assigned.",
-        "ex_after": "Ayşe is on leave 7–11 December. 5–6 can be assigned, except on-call on the 6th because leave starts on the 7th. 12–13 stay empty.",
-        "ex_none": "Ayşe is on leave 7–11 December. Both weekends can be assigned, except on-call on the 6th because leave starts on the 7th."
-      },
-      "leaveTouch": {
-        "q": "Also when the leave is mid-week?",
-        "o_ifNeeded": "Keep empty, assign if there is no other way",
-        "o_nearest": "Always keep it empty",
-        "o_adjacent": "No, only if the leave touches the weekend",
-        "ex_nearest": "Ayşe is only on leave on Wednesday 9 December. Nearby weekends still stay empty.",
-        "ex_adjacent": "Ayşe is only on leave on Wednesday 9 December. It does not touch a weekend, so weekends can be assigned. If it started on Monday or ended on Friday, the weekend on that side would stay empty.",
-        "ex_ifNeeded": "Ayşe is only on leave on Wednesday 9 December. Nearby weekends stay empty; if no other schedule is found they are used and you are told."
-      },
-      "friday": {
-        "q": "On-call on the Friday before leave?",
-        "o_ifNeeded": "Only if needed",
-        "o_free": "Yes, like any day",
-        "o_never": "No, never",
-        "ex_ifNeeded": "Ayşe's leave starts on 7 December. A schedule without on-call on Friday 4 is tried first; it is used only if there is no other way. Saturday is rest.",
-        "ex_free": "Friday 4 December is a normal day, so on-call can be assigned. It ends on Saturday morning; Saturday is rest. If Ayşe wants that day off, add a day-off request.",
-        "ex_never": "No on-call on Friday 4 December. If there is no other way, the app stops and asks you."
+        "q": "If leave touches a weekend, should it stay empty?",
+        "o_yes": "Yes",
+        "o_no": "No",
+        "ex_yes": "Ayşe is on leave 7–11 December (Monday–Friday). The weekend touching the leave stays empty. Mid-week leave does not touch a weekend.",
+        "ex_no": "Ayşe is on leave 7–11 December but weekends can be assigned. Only on-call on the 6th is not allowed because leave starts on the 7th."
       },
       "gunAsiri": {
         "q": "Allow every-other-day on-call?",
@@ -516,7 +498,9 @@
         "o_none": "Does not matter",
         "ex_max_days": "At most {{days}} days off in a row; {{over}} is over the limit. The rest day after on-call counts, leave does not.",
         "ex_no_extra_gap": "The day after rest is filled when possible. An empty day can remain if unavoidable.",
-        "ex_none": "Ayşe can be off many days in a row; the app does not check."
+        "ex_none": "Ayşe can be off many days in a row; the app does not check.",
+        "o_full": "No empty days at all",
+        "ex_full": "Only legal rest, leave and requested days stay empty; every other working day is filled. The number you entered is exceeded. Weekends are not filled."
       },
       "gapOver": {
         "q": "What if the limit cannot be kept?",
@@ -582,36 +566,80 @@
         "dailyEx": "December 2026: 23 working days × {{n}} = {{total}} hours. Anything above is overtime.",
         "half": "Half-day target",
         "halfEx": "A half-day holiday adds {{n}} hours to the target"
-      }
+      },
+      "leaveSide": {
+        "q": "Which weekend stays empty?",
+        "o_both": "Before and after",
+        "o_before": "Only before the leave",
+        "o_after": "Only after the leave",
+        "ex_both": "5–6 and 12–13 December stay empty.",
+        "ex_before": "5–6 December stay empty; 12–13 can be assigned.",
+        "ex_after": "12–13 December stay empty. 5–6 can be assigned, except on-call on the 6th because leave starts on the 7th."
+      },
+      "leaveDuty": {
+        "q": "What can go on a weekend that is not kept empty?",
+        "o_both": "On-call and day shift",
+        "o_mesai": "Day shift only",
+        "o_nobet": "On-call only",
+        "ex_both": "Both can be assigned on the weekend touching the leave.",
+        "ex_mesai": "Day shift can be assigned on that weekend, on-call cannot.",
+        "ex_nobet": "On-call can be assigned on that weekend, day shift cannot."
+      },
+      "fridayNobet": {
+        "q": "On-call on the Friday before leave?",
+        "o_yes": "Yes, allowed",
+        "o_no": "No",
+        "ex_yes": "On-call can be assigned on Friday 4 December. It ends on Saturday morning.",
+        "ex_no": "No on-call on Friday 4 December."
+      },
+      "fridayMesai": {
+        "q": "Day shift on the Friday before leave?",
+        "o_yes": "Yes, allowed",
+        "o_no": "No",
+        "ex_yes": "Day shift can be assigned on Friday 4 December.",
+        "ex_no": "No day shift on Friday 4 December."
+      },
+      "save": "Save",
+      "saved": "Rules saved",
+      "noChange": "No changes",
+      "leaveTitle": "Not saved",
+      "leaveText": "Your changes are not saved.",
+      "leaveDiscard": "Leave without saving"
     },
     "short": {
       "title_one": "1 day is below the requested number",
       "title_other": "{{count}} days are below the requested number",
-      "lead": "Why no more people could be assigned, person by person:",
-      "mesai": "You asked for {{want}} day shifts, {{got}} written.",
-      "nobet": "You asked for {{want}} on call, {{got}} written.",
-      "noOne": "No one else can be assigned that day.",
-      "someFree": "Free: {{names}}.",
+      "lead": "Tap a day to highlight it in the rota.",
+      "mesai": "You asked for {{want}} day shifts, {{got}} written",
+      "nobet": "You asked for {{want}} on call, {{got}} written",
+      "working": "Working",
+      "off": "Cannot work",
+      "onDuty": "On call",
+      "onMesai": "Day shift",
+      "r_leave": "On leave",
+      "r_leaveWeekend": "Leave weekend",
+      "r_request": "Asked for day off",
+      "r_rest": "Resting",
+      "r_lockedOff": "Left empty by hand",
+      "r_rule": "A rule prevents it",
+      "r_free": "Free",
+      "noOne": "That is why: no one else can be assigned that day.",
+      "because": "That is why it is short.",
+      "s_free": "Suggestion: {{name}} is free and can be assigned.",
+      "s_lockedOff": "Suggestion: {{name}}. You left that day empty by hand.",
+      "s_preference": "Suggestion: {{name}}. It breaks the every-other-day or gap rule.",
+      "s_request": "Suggestion: {{name}}. They asked for that day off; assigning removes the request for that day.",
+      "stays": "I did not assign it. If you do nothing, it stays like this.",
       "addMesai": "Assign day shift to {{name}}",
       "addDuty": "Assign on-call to {{name}}",
       "showDay": "Show in rota",
-      "r_leave": "On leave: {{names}}",
-      "r_leaveWeekend": "Weekend near leave: {{names}}",
-      "r_request": "Asked for the day off: {{names}}",
-      "r_duty": "On call: {{names}}",
-      "r_rest": "Resting: {{names}}",
-      "r_mesai": "On day shift: {{names}}",
-      "r_lockedOff": "Left empty by hand: {{names}}",
-      "r_rule": "Another rule prevents it: {{names}}",
       "didTitle": "What I did, and why",
       "all": "See all",
-      "fix": "Assign the free person",
       "ok": "Got it",
       "n_gunAsiri": "{{name}} is on call on {{a}} and {{b}}: I found no schedule without it and you allowed it.",
       "n_pinDropped": "{{name}}: I skipped the day shifts you assigned on {{days}} because of leave or a day-off request.",
-      "n_raised": "{{date}}: you asked for {{from}} day shifts but assigned {{to}} people, so I wrote {{to}}.",
+      "n_raised": "{{date}}: you asked for {{from}} day shifts but assigned {{to}} by hand, so I wrote {{to}}.",
       "n_longGap": "I found no schedule within the gap limit; some people are off longer, as you allowed.",
-      "n_midweek": "{{name}} works on {{date}}, in a weekend kept empty for mid-week leave: I found no other schedule.",
       "fillDuty": "Choose on-call by hand"
     },
     "letter": {
@@ -877,7 +905,8 @@
       "datesN_one": "{{count}} date",
       "datesN_other": "{{count}} dates",
       "dowN_one": "{{count}} weekday",
-      "dowN_other": "{{count}} weekdays"
+      "dowN_other": "{{count}} weekdays",
+      "gapFull": "No empty days at all"
     },
     "balance": {
       "title": "Balance · {{month}}",
@@ -950,10 +979,8 @@
       "tried": "I tried, in order: {{steps}}. Each was searched from 3 different starting points; no schedule fit.",
       "step": {
         "rules": "with all rules",
-        "friday": "with on-call on the Friday before leave",
         "gap": "with a longer gap",
-        "gunAsiri": "with every-other-day on-call",
-        "midweek": "with weekends near mid-week leave opened"
+        "gunAsiri": "with every-other-day on-call"
       },
       "title_one": "{{count}} day couldn't be filled",
       "title_other": "{{count}} days couldn't be filled",
@@ -1220,6 +1247,17 @@
       "t4": "Don't share your account or share links without permission.",
       "t5": "Estimated pay is for information only, before tax and deductions.",
       "updated": "The full text is published on the app store page."
+    },
+    "fair": {
+      "title": "Overtime is not equal",
+      "lead": "This change created a {{range}} hour difference.",
+      "yes": "Equalize",
+      "no": "Keep it",
+      "note": "Equalizing rewrites the schedule and keeps your manual change. You can undo it.",
+      "busy": "Looking for an equal schedule…",
+      "done": "Hours are equal now",
+      "better": "This is the most equal: {{range}} hours apart",
+      "none": "No more equal schedule was found; kept as is"
     }
   }
 }

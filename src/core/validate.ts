@@ -102,6 +102,16 @@ export function validateSchedule(
         }
       }
 
+      if ((t === 'NOBET' && blocks.noNobet?.[d]) || (t === 'MESAI' && blocks.noMesai?.[d])) {
+        out.push({
+          code: 'WORK_ON_LEAVE_WEEKEND',
+          severity: 'hard',
+          staffId: s.id,
+          day: d,
+          message: `${s.name}, ${dateStr(d)} tarihinde izin çevresi kuralı nedeniyle ${t === 'NOBET' ? 'nöbete' : 'mesaiye'} yazılamaz.`,
+        });
+      }
+
       if (t === 'NOBET') {
         // Nöbet sonrası dinlenme: bitiş günü tamamen boş olmalı
         if (d < N && isWork(type(s.id, d + 1))) {

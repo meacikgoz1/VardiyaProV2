@@ -50,11 +50,24 @@ export function prevInfoFromPlan(p: MonthPlan | null | undefined): PrevMonthInfo
 }
 
 /**
- * Bu ay için onaylanan gevşetmeler (gün aşırı / uzun boşluk) uygulanmış ayarlar. İzin öncesi cuma nöbeti
- * elle düzenlemede serbesttir; otomatik oluşturma onu yalnızca gerekirse kullanır (`runBuild`).
+ * Uygulamanın izin kuralı: yalnızca izin hafta sonuna değiyorsa o hafta sonu ilgilenir; cuma nöbetinin
+ * cumartesiye taşması engel değildir (cuma için ayrı soru var). Eski kayıtlardaki ara seçenekler çevrilir.
+ */
+export function normalizeRules(settings: Settings): Settings {
+  const { fridayBeforeLeave, ...s } = settings as Settings & { fridayBeforeLeave?: string };
+  return {
+    ...s,
+    leaveWeekendTouch: 'adjacent',
+    nobetBeforeLeaveWeekend: true,
+    ...(fridayBeforeLeave === 'never' && s.fridayNobet === undefined ? { fridayNobet: false } : {}),
+  };
+}
+
+/**
+ * Bu ay için onaylanan gevşetmeler (gün aşırı / uzun boşluk) uygulanmış ayarlar.
  */
 export function effectiveSettings(settings: Settings, plan: Pick<MonthPlan, 'allowGunAsiri' | 'allowLongGap'>): Settings {
-  let s: Settings = { ...settings, nobetBeforeLeaveWeekend: settings.fridayBeforeLeave !== 'never' };
+  let s: Settings = normalizeRules(settings);
   if (plan.allowGunAsiri) s = { ...s, gunAsiriMode: 'soft' };
   if (plan.allowLongGap) s = { ...s, gapMode: 'soft' };
   return s;
@@ -94,10 +107,10 @@ export function addAutoMesaiLocks(locks: Locks, cal: MonthCalendar, staff: Staff
     const days = overrides[st.id]?.days;
     if (st.canNobet || !days?.length) continue;
     const N = new Set(days);
-    const by = computeBlocks(st, cal, prev).byDay;
+    const { byDay: by, noMesai } = computeBlocks(st, cal, prev);
     for (const di of cal.days) {
       const d = di.day;
-      if (di.targetHours <= 0 || by[d] || N.has(d) || N.has(d - 1) || locked(d) >= di.demand.mesai) continue;
+      if (di.targetHours <= 0 || by[d] || noMesai?.[d] || N.has(d) || N.has(d - 1) || locked(d) >= di.demand.mesai) continue;
       const row = (locks[st.id] ??= {});
       if (row[d] === undefined) row[d] = 'MESAI';
     }

@@ -4,15 +4,15 @@
  */
 import { useRouter } from 'expo-router';
 import { Check, ChevronDown, ChevronLeft, CircleHelp, Lock, X } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Pressable, View } from 'react-native';
 import { parseHM } from '../core/dates';
 import type { Settings } from '../core/types';
 import { defaultRules, lastNightSplit, maxGapDays, monthTarget, RULES, type ExCell, type Example, type RuleDef, type RuleId, type Verdict } from '../features/rules/rules';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { useReadOnly } from '../store/cloudStore';
-import { Header, ICON, IconButton, LinkButton, List, Muted, Reveal, Row, Screen, SectionLabel, Stepper, T, Title } from '../ui/kit';
+import { Button, Header, ICON, IconButton, LinkButton, List, Muted, Reveal, Row, Screen, SectionLabel, Sheet, Stepper, T, Title } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -29,22 +29,41 @@ export default function RulesScreen() {
   const { t: tr } = useI18n();
   const th = useTheme();
   const router = useRouter();
-  const settings = useApp((s) => s.settings);
+  const saved = useApp((s) => s.settings);
   const readOnly = useReadOnly();
+  // Değişiklikler taslakta tutulur; "Kaydet"e basınca yazılır
+  const [draft, setDraft] = useState<Partial<Settings>>({});
+  const settings = React.useMemo<Settings>(() => ({ ...saved, ...draft }), [saved, draft]);
+  const dirty = (Object.keys(draft) as (keyof Settings)[]).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(saved[k]));
+  const [confirm, setConfirm] = useState(false);
   const [open, setOpen] = useState<RuleId | 'legal' | null>(null);
   const toggle = (id: RuleId | 'legal') => setOpen((o) => (o === id ? null : id));
-  const patch = (p: Partial<Settings>) => void useApp.getState().saveSettings({ ...useApp.getState().settings, ...p });
-  const reset = () => {
-    const before = useApp.getState().settings;
-    void useApp.getState().saveSettings(defaultRules(before));
-    useApp.getState().showToast(tr('v3.rules.resetDone'), () => useApp.getState().saveSettings(before));
+  const patch = (p: Partial<Settings>) => setDraft((d) => ({ ...d, ...p }));
+  // Oluşturma akışından gelindiyse geri dönüş aynı adıma (3) açılır
+  const leave = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/ayarlar')), [router]);
+  const back = useCallback(() => (dirty ? setConfirm(true) : leave()), [dirty, leave]);
+  const save = () => {
+    void useApp.getState().saveSettings({ ...useApp.getState().settings, ...draft });
+    useApp.getState().showToast(tr('v3.rules.saved'));
+    leave();
   };
+  const reset = () => {
+    setDraft(defaultRules(settings));
+    useApp.getState().showToast(tr('v3.rules.resetDone'));
+  };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      back();
+      return true;
+    });
+    return () => sub.remove();
+  }, [back]);
 
   return (
-    <Screen>
+    <Screen footer={readOnly ? undefined : <Button title={tr(dirty ? 'v3.rules.save' : 'v3.rules.noChange')} disabled={!dirty} onPress={save} />}>
       <Header
         left={
-          <IconButton label={tr('v3.common.back')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/ayarlar'))}>
+          <IconButton label={tr('v3.common.back')} onPress={back}>
             <ChevronLeft size={24} strokeWidth={ICON} color={th.text} />
           </IconButton>
         }
@@ -82,6 +101,14 @@ export default function RulesScreen() {
 
       <Muted style={{ marginTop: 16 }}>{tr('v3.rules.when')}</Muted>
       {readOnly ? null : <LinkButton title={tr('v3.rules.reset')} onPress={reset} />}
+      <Sheet visible={confirm} onClose={() => setConfirm(false)} closeLabel={tr('v3.common.close')}>
+        <T size={20} weight="700">
+          {tr('v3.rules.leaveTitle')}
+        </T>
+        <Muted style={{ marginTop: 4, marginBottom: 16 }}>{tr('v3.rules.leaveText')}</Muted>
+        <Button title={tr('v3.rules.save')} onPress={save} />
+        <Button title={tr('v3.rules.leaveDiscard')} variant="ghost" style={{ marginTop: 4 }} onPress={leave} />
+      </Sheet>
     </Screen>
   );
 }
@@ -193,6 +220,14 @@ function Cell({ c }: { c: ExCell }) {
         </T>
       </View>
     );
+  if (c === 'OK' || c === 'NO') {
+    const Icon = c === 'OK' ? Check : X;
+    return (
+      <View style={[base, { backgroundColor: c === 'OK' ? th.cell.DINLENME.bg : th.dangerSoft }]}>
+        <Icon size={14} strokeWidth={1.5} color={c === 'OK' ? th.success : th.danger} />
+      </View>
+    );
+  }
   if (c === 'FREE')
     return (
       <View style={[base, { borderWidth: 1, borderStyle: 'dashed', borderColor: th.textMuted }]}>
@@ -211,16 +246,17 @@ function Cell({ c }: { c: ExCell }) {
   );
 }
 
-const OWN_LABELS = new Set(['want', 'written', 'can', 'thisMonth', 'nextMonth']);
+const OWN_LABELS = new Set(['duty', 'shift', 'want', 'written', 'can', 'thisMonth', 'nextMonth']);
 
 function ExampleBox({ example, text }: { example: Example; text: string }) {
   const th = useTheme();
   const { t: tr } = useI18n();
   const wd = tr('v3.build.weekdaysShort').split(' ');
-  const wide = example.rows.some((r) => r.label && OWN_LABELS.has(r.label));
-  const labelW = wide ? 84 : 58;
+  const caps = example.rows.some((r) => r.label === 'duty');
+  const wide = !caps && example.rows.some((r) => r.label && OWN_LABELS.has(r.label));
+  const labelW = caps ? 46 : wide ? 84 : 58;
   // Uzun şeritte isim sütunu yer kaplamasın (metin zaten kişiyi söylüyor)
-  const stacked = example.rows.some((r) => r.cells.length > 7);
+  const stacked = !caps && example.rows.some((r) => r.cells.length > 7);
   const numeric = wide || example.rows.every((r) => r.cells.every((c) => typeof c === 'object'));
   return (
     <View style={{ borderRadius: 12, padding: 12, backgroundColor: th.surfaceAlt }}>
@@ -275,6 +311,8 @@ const LEGEND: [ExCell, string][] = [
   ['DINLENME', 'D'],
   ['IZIN', 'I'],
   ['BOS', 'B'],
+  ['OK', 'O'],
+  ['NO', 'X'],
   ['FREE', 'F'],
 ];
 function Legend() {

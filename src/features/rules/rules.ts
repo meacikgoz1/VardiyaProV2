@@ -4,11 +4,12 @@
  */
 import { buildMonthCalendar, computeBlocks } from '../../core/calendar';
 import { gapConfig } from '../../core/gaps';
-import { buildCells, hourModel } from '../../core/hours';
+import { hourModel } from '../../core/hours';
 import type { CellType, Settings, Staff } from '../../core/types';
+import { normalizeRules } from '../../store/planning';
 
-/** 'FREE': o güne görev yazılabilir (ne yazılacağına çizelge karar verir). */
-export type ExCell = CellType | 'FREE' | { text: string };
+/** 'FREE': ne yazılacağına çizelge karar verir · 'OK' yazılabilir · 'NO' yazılamaz */
+export type ExCell = CellType | 'FREE' | 'OK' | 'NO' | { text: string };
 export type Verdict = 'yes' | 'no' | 'maybe';
 export interface ExRow {
   /** i18n anahtarı (v3.rules.row.*) veya kişi adı */
@@ -25,7 +26,7 @@ export interface Example {
 }
 
 export type RuleId =
-  | 'leaveWeekend' | 'leaveTouch' | 'friday' | 'gunAsiri' | 'gap' | 'gapOver'
+  | 'leaveWeekend' | 'leaveSide' | 'leaveDuty' | 'fridayNobet' | 'fridayMesai' | 'gunAsiri' | 'gap' | 'gapOver'
   | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
 
 export interface RuleDef {
@@ -42,51 +43,72 @@ export interface RuleDef {
 const nums = (...n: number[]): ExCell[] => n.map((x) => ({ text: String(x) }));
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
-/** Aralık 2026: 4'ü Cuma, 7'si Pazartesi. Hücreler çekirdekten hesaplanır. */
-function leaveExample(s: Settings, leave: [number, number], days: [number, number], duty?: number): { days: number[]; cells: ExCell[] } {
-  const cal = buildMonthCalendar(2026, 12, [], s);
-  const iso = (d: number) => `2026-12-${String(d).padStart(2, '0')}`;
-  const person: Staff = {
-    id: 'x', name: 'x', active: true, canNobet: true, leaves: [{ start: iso(leave[0]), end: iso(leave[1]) }], requestsEnabled: false, requests: [], createdAt: '',
-  };
-  const prev = { nobetOnLastDay: [], nobetOnSecondLastDay: [] };
-  const blocks = computeBlocks(person, cal, prev);
-  const built = buildCells(cal, [person], { x: duty ? { [duty]: 'NOBET' } : {} }, { x: blocks });
-  const list = range(days[0], days[1]);
-  return { days: list, cells: list.map((d) => (built.x[d].t === 'BOS' && !blocks.byDay[d] ? 'FREE' : built.x[d].t)) };
-}
 const dowOf = (d: number) => (new Date(Date.UTC(2026, 11, d)).getUTCDay() + 6) % 7;
-const strip = (x: { days: number[]; cells: ExCell[] }, verdict?: Verdict): Example => ({ head: x.days.map(dowOf), dates: x.days, rows: [{ label: 'Ayşe', cells: x.cells, verdict }] });
+
+/** 7–11 Aralık 2026 (Pazartesi–Cuma) izinli kişinin çevresindeki günlere ne yazılabilir? Çekirdekten hesaplanır. */
+function leaveExample(settings: Settings): Example {
+  const s = normalizeRules(settings);
+  const cal = buildMonthCalendar(2026, 12, [], s);
+  const person: Staff = {
+    id: 'x', name: 'x', active: true, canNobet: true, leaves: [{ start: '2026-12-07', end: '2026-12-11' }], requestsEnabled: false, requests: [], createdAt: '',
+  };
+  const { byDay, noNobet, noMesai } = computeBlocks(person, cal, { nobetOnLastDay: [], nobetOnSecondLastDay: [] });
+  const days = range(4, 14);
+  const cell = (d: number, duty: boolean): ExCell => {
+    if (byDay[d] === 'IZIN') return 'IZIN';
+    if (byDay[d]) return 'BOS';
+    // Nöbet ertesi sabah biter: ertesi gün izinse yazılamaz
+    return (duty ? noNobet?.[d] || byDay[d + 1] === 'IZIN' : noMesai?.[d]) ? 'NO' : 'OK';
+  };
+  return { head: days.map(dowOf), dates: days, rows: [{ label: 'duty', cells: days.map((d) => cell(d, true)) }, { label: 'shift', cells: days.map((d) => cell(d, false)) }] };
+}
 
 const bool = (v: boolean) => (v ? 'yes' : 'no');
+export const gapMode = (s: Settings) => (s.gapRule?.mode === 'full' ? 'full' : gapConfig(s).mode);
 export const maxGapDays = (s: Settings) => Math.max(1, Math.min(15, s.gapRule?.maxDays ?? s.maxGap ?? 4));
 
 export const RULES: RuleDef[] = [
   {
     id: 'leaveWeekend',
     section: 'leave',
-    options: ['both', 'before', 'after', 'none'],
-    get: (s) => s.leaveWeekend ?? 'both',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.leaveWeekend !== 'none'),
+    set: (s, v) => ({ leaveWeekend: v === 'no' ? 'none' : s.leaveWeekend && s.leaveWeekend !== 'none' ? s.leaveWeekend : 'both' }),
+    example: leaveExample,
+  },
+  {
+    id: 'leaveSide',
+    section: 'leave',
+    options: ['both', 'before', 'after'],
+    get: (s) => (s.leaveWeekend === 'before' || s.leaveWeekend === 'after' ? s.leaveWeekend : 'both'),
     set: (_s, v) => ({ leaveWeekend: v as Settings['leaveWeekend'] }),
-    example: (s) => strip(leaveExample(s, [7, 11], [4, 14])),
-  },
-  {
-    id: 'leaveTouch',
-    section: 'leave',
-    options: ['ifNeeded', 'nearest', 'adjacent'],
-    get: (s) => s.leaveWeekendTouch ?? 'ifNeeded',
-    set: (_s, v) => ({ leaveWeekendTouch: v as Settings['leaveWeekendTouch'] }),
-    example: (s) => strip(leaveExample(s, [9, 9], [4, 14])),
+    example: leaveExample,
     visible: (s) => s.leaveWeekend !== 'none',
   },
   {
-    id: 'friday',
+    id: 'leaveDuty',
     section: 'leave',
-    options: ['free', 'ifNeeded', 'never'],
-    get: (s) => s.fridayBeforeLeave ?? 'free',
-    set: (_s, v) => ({ fridayBeforeLeave: v as Settings['fridayBeforeLeave'] }),
-    example: (s) => strip(leaveExample(s, [7, 11], [3, 11], 4), s.fridayBeforeLeave === 'ifNeeded' ? 'maybe' : s.fridayBeforeLeave === 'never' ? 'no' : 'yes'),
-    visible: (s) => s.leaveWeekend !== 'none',
+    options: ['both', 'mesai', 'nobet'],
+    get: (s) => s.leaveWeekendDuty ?? 'both',
+    set: (_s, v) => ({ leaveWeekendDuty: v as Settings['leaveWeekendDuty'] }),
+    example: leaveExample,
+    visible: (s) => (s.leaveWeekend ?? 'both') !== 'both',
+  },
+  {
+    id: 'fridayNobet',
+    section: 'leave',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.fridayNobet !== false),
+    set: (_s, v) => ({ fridayNobet: v === 'yes' }),
+    example: leaveExample,
+  },
+  {
+    id: 'fridayMesai',
+    section: 'leave',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.fridayMesai !== false),
+    set: (_s, v) => ({ fridayMesai: v === 'yes' }),
+    example: leaveExample,
   },
   {
     id: 'gunAsiri',
@@ -105,11 +127,19 @@ export const RULES: RuleDef[] = [
   {
     id: 'gap',
     section: 'duty',
-    options: ['max_days', 'no_extra_gap', 'none'],
-    get: (s) => gapConfig(s).mode,
-    set: (s, v) => ({ gapRule: v === 'max_days' ? { mode: 'max_days', maxDays: maxGapDays(s) } : { mode: v as 'none' | 'no_extra_gap' } }),
+    options: ['max_days', 'no_extra_gap', 'full', 'none'],
+    get: gapMode,
+    set: (s, v) => ({ gapRule: v === 'max_days' ? { mode: 'max_days', maxDays: maxGapDays(s) } : { mode: v as 'none' | 'no_extra_gap' | 'full' } }),
     example: (s) => {
-      const mode = gapConfig(s).mode;
+      const mode = gapMode(s);
+      if (mode === 'full')
+        return {
+          head: [0, 1, 2, 3, 4],
+          rows: [
+            { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'MESAI', 'MESAI', 'MESAI'], verdict: 'yes' },
+            { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'BOS', 'MESAI', 'MESAI'], verdict: 'no' },
+          ],
+        };
       if (mode === 'none') return { rows: [{ label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'BOS', 'BOS', 'BOS', 'BOS', 'BOS', 'MESAI'], verdict: 'yes' }] };
       if (mode === 'no_extra_gap')
         return {
@@ -136,13 +166,15 @@ export const RULES: RuleDef[] = [
     get: (s) => s.gapMode,
     set: (_s, v) => ({ gapMode: v as Settings['gapMode'] }),
     example: () => ({ rows: [] }),
-    visible: (s) => gapConfig(s).mode === 'max_days',
+    visible: (s) => gapMode(s) === 'max_days',
   },
   {
     id: 'extraMesai',
     section: 'mesai',
     options: ['no', 'yes'],
     get: (s) => bool(!!s.extraMesai),
+    // "Hiç boşluk olmasın" zaten sayının üstüne yazar
+    visible: (s) => gapMode(s) !== 'full',
     set: (_s, v) => ({ extraMesai: v === 'yes' }),
     example: (s) => ({
       head: [0, 1, 2, 3, 4],
@@ -233,7 +265,7 @@ export function monthTarget(s: Settings): number {
 export function defaultRules(s: Settings): Settings {
   return {
     ...s,
-    leaveWeekend: 'both', leaveWeekendTouch: 'ifNeeded', fridayBeforeLeave: 'free',
+    leaveWeekend: 'both', leaveWeekendDuty: 'both', fridayNobet: true, fridayMesai: true,
     gunAsiriMode: 'hard', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
     extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeWeekend: false, equalizeHoliday: false,
   };

@@ -50,7 +50,8 @@ export interface HolidayEdits {
   removed: ISODate[];
 }
 
-export type GapRuleMode = 'none' | 'max_days' | 'no_extra_gap';
+/** 'full': yasal dinlenme ve izin dışında iş günü boş kalmaz (çizelge kurulduktan sonra mesaiyle doldurulur) */
+export type GapRuleMode = 'none' | 'max_days' | 'no_extra_gap' | 'full';
 
 export interface GapRule {
   mode: GapRuleMode;
@@ -67,6 +68,11 @@ export interface GapDiagnostics {
 export interface LeaveWeekendRule {
   sides: 'both' | 'before' | 'after' | 'none';
   touch: 'nearest' | 'adjacent';
+  /** İzne değen ama boş bırakılmayan hafta sonuna ne yazılabilir */
+  duty?: 'both' | 'nobet' | 'mesai';
+  /** İzinden önceki cumaya yazılabilir mi */
+  fridayNobet?: boolean;
+  fridayMesai?: boolean;
 }
 
 /** Bir gün için gereken personel: nöbet sayısı KESİN, mesai sayısı ayara göre en az/kesin. */
@@ -121,13 +127,13 @@ export interface Settings {
   nobetBeforeLeaveWeekend?: boolean;
   /** Yıllık izne bitişik hafta sonu boş bırakılsın mı? Varsayılan 'both'. */
   leaveWeekend?: LeaveWeekendRule['sides'];
-  /**
-   * İzin hafta ortasındaysa en yakın hafta sonu: 'ifNeeded' (varsayılan) boş kalır ama başka liste
-   * bulunamazsa yazılabilir; 'nearest' hep boş; 'adjacent' yalnızca izin hafta sonuna değiyorsa boş.
-   */
-  leaveWeekendTouch?: LeaveWeekendRule['touch'] | 'ifNeeded';
-  /** İzinden önceki cuma nöbeti: hiç yazma / gerekirse yaz / serbestçe yaz (varsayılan; resmî olarak engel yok). */
-  fridayBeforeLeave?: 'never' | 'ifNeeded' | 'free';
+  /** 'adjacent' (uygulamada hep bu): yalnızca izin hafta sonuna değiyorsa; 'nearest': en yakın hafta sonu (çekirdek varsayılanı) */
+  leaveWeekendTouch?: LeaveWeekendRule['touch'];
+  /** İzne değen ama boş bırakılmayan hafta sonuna ne yazılabilir (varsayılan ikisi de) */
+  leaveWeekendDuty?: LeaveWeekendRule['duty'];
+  /** İzinden önceki cumaya nöbet / mesai yazılabilir mi (varsayılan evet) */
+  fridayNobet?: boolean;
+  fridayMesai?: boolean;
   /** Açıksa eşitlik için girilen mesai sayısından fazlası yazılabilir. Varsayılan kapalı: tam girilen sayı. */
   extraMesai?: boolean;
   /**
@@ -207,6 +213,9 @@ export interface StaffBlocks {
   nextMonthFirstDayBlocked: boolean;
   /** Sonraki ayın 1'i yalnızca izne bitişik hafta sonu olduğu için engelli */
   nextMonthFirstDayLeaveWeekend?: boolean;
+  /** Gün tümüyle kapalı değil ama nöbet / mesai yazılamaz (izin çevresi kuralları) */
+  noNobet?: Record<number, true>;
+  noMesai?: Record<number, true>;
 }
 
 export interface PersonStats {
@@ -401,12 +410,11 @@ export type SolveResult =
 /** Oluştururken kullanıcının girdisinden farklı yapılan işler ("bu yüzden böyle yaptım") */
 export type BuildNote =
   | { kind: 'clamp'; day: number; want: number; got: number }
-  | { kind: 'midweek'; day: number; staffId: string }
   | { kind: 'gunAsiri'; day: number; staffId: string }
   | { kind: 'pinDropped'; staffId: string; days: number[] }
   | { kind: 'raised'; day: number; from: number; to: number }
   | { kind: 'longGap' }
-  | { kind: 'tried'; steps: ('rules' | 'friday' | 'midweek' | 'gap' | 'gunAsiri')[] };
+  | { kind: 'tried'; steps: ('rules' | 'gap' | 'gunAsiri')[] };
 
 export interface MonthPlan {
   id: string; // 'YYYY-MM'

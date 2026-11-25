@@ -20,7 +20,7 @@ import {
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
 import { runBuild, type BuildResult } from './buildRun';
-import { effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
+import { normalizeRules, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
 /** İlk açılış ayarları: çekirdek varsayılanları, kişisel isim/imza olmadan. */
@@ -173,7 +173,7 @@ export const useApp = create<AppStore>((set, get) => {
       });
       const u2 = repository.subscribeSettings((s) => {
         gotSettings = true;
-        set({ settings: s ? { ...INITIAL_SETTINGS, ...s } : INITIAL_SETTINGS });
+        set({ settings: normalizeRules(s ? { ...INITIAL_SETTINGS, ...s } : INITIAL_SETTINGS) });
         markReady();
       });
       const u3 = repository.subscribeHolidayEdits((e) => set({ holidayEdits: e }));
