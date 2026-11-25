@@ -7,7 +7,7 @@ import { useRouter } from 'expo-router';
 import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, FileDown, Lock, Share2 } from 'lucide-react-native';
 import { ExportSheet } from '../features/output/ExportSheet';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { nextMonth, prevMonth } from '../core/dates';
 import type { CellType, LockValue } from '../core/types';
 import { useI18n } from '../i18n';
@@ -19,6 +19,7 @@ import { fmtDayLong, fmtDayShort, fmtMonth, fmtMonthYear, fmtWeekdayShort } from
 import {
   Alert,
   Button,
+  EASE_OPEN,
   Header,
   ICON,
   IconButton,
@@ -83,6 +84,51 @@ function GlowRing() {
       />
       <View pointerEvents="none" style={{ position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: 13, borderWidth: 2, borderColor: t.primary }} />
     </>
+  );
+}
+
+/**
+ * Çizelge satırı: bir kişi vurgulanınca (Bugün'den "Mesaide" listesinden gelince) o satır parlar,
+ * diğerleri solar. Yalnızca opacity/transform; azaltılmış harekette anlık.
+ */
+function HlRow({ mode, style, children }: { mode: 'none' | 'hot' | 'dim'; style: ViewStyle; children: React.ReactNode }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const [o] = useState(() => new Animated.Value(1));
+  const [pulse] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const to = mode === 'dim' ? 0.22 : 1;
+    if (reduced) o.setValue(to);
+    else Animated.timing(o, { toValue: to, duration: 320, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+  }, [mode, reduced, o]);
+  useEffect(() => {
+    if (mode !== 'hot') {
+      pulse.setValue(0);
+      return;
+    }
+    if (reduced) {
+      pulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+        Animated.timing(pulse, { toValue: 0.25, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [mode, reduced, pulse]);
+  return (
+    <Animated.View style={[style, { opacity: o }]}>
+      {mode === 'hot' ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: t.primary, opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.08, 0.22] }) }]}
+        />
+      ) : null}
+      {children}
+    </Animated.View>
   );
 }
 
@@ -152,6 +198,15 @@ export default function ScheduleScreen() {
   const year = useApp((s) => s.year);
   const month = useApp((s) => s.month);
   const focus = useApp((s) => s.focus);
+  const hlStaff = useApp((s) => s.highlightStaff);
+  const hlMode = (id: string): 'none' | 'hot' | 'dim' => (!hlStaff ? 'none' : id === hlStaff ? 'hot' : 'dim');
+  // Vurgu 4 sn sürer, sonra yumuşakça normale döner; sayfadan çıkınca da temizlenir
+  useEffect(() => {
+    if (!hlStaff) return;
+    const id = setTimeout(() => useApp.getState().setHighlight(null), 4000);
+    return () => clearTimeout(id);
+  }, [hlStaff]);
+  useEffect(() => () => useApp.getState().setHighlight(null), []);
   const running = useApp((s) => s.generation.running);
   const ctx = usePlanContext();
   const cells = plan.cells;
@@ -385,11 +440,11 @@ export default function ScheduleScreen() {
             </T>
           </View>
           {rows.map((s) => (
-            <View key={s.id} style={{ height: ROW_H, justifyContent: 'center', paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
-              <T size={13} weight="500" numberOfLines={1}>
+            <HlRow key={s.id} mode={hlMode(s.id)} style={{ height: ROW_H, justifyContent: 'center', paddingLeft: 12, paddingRight: 8, borderBottomWidth: 1, borderBottomColor: t.border }}>
+              <T size={13} weight={hlMode(s.id) === 'hot' ? '700' : '500'} numberOfLines={1} color={hlMode(s.id) === 'hot' ? t.primary : undefined}>
                 {shortName(s.name)}
               </T>
-            </View>
+            </HlRow>
           ))}
         </View>
 
@@ -413,7 +468,7 @@ export default function ScheduleScreen() {
               })}
             </View>
             {rows.map((s) => (
-              <View key={s.id} style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
+              <HlRow key={s.id} mode={hlMode(s.id)} style={{ flexDirection: 'row', height: ROW_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
                 {days.map((d) => {
                   const c = cells[s.id]?.[d.day];
                   const type: CellType = c?.t ?? 'BOS';
@@ -436,7 +491,7 @@ export default function ScheduleScreen() {
                     </View>
                   );
                 })}
-              </View>
+              </HlRow>
             ))}
           </View>
         </ScrollView>
@@ -452,11 +507,11 @@ export default function ScheduleScreen() {
             let n = 0;
             for (const d of days) if (cells[s.id]?.[d.day]?.t === 'NOBET') n++;
             return (
-              <View key={s.id} style={{ height: ROW_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.border }}>
+              <HlRow key={s.id} mode={hlMode(s.id)} style={{ height: ROW_H, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.border }}>
                 <T size={12} weight="600" tabular>
                   {n}
                 </T>
-              </View>
+              </HlRow>
             );
           })}
         </View>

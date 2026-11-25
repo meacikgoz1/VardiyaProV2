@@ -477,7 +477,8 @@
       "otherPlans": "Diğer çizelgeler",
       "tomorrow": "Yarın nöbette",
       "myNext": "Sıradaki nöbetin",
-      "todayWord": "Bugün"
+      "todayWord": "Bugün",
+      "showInRota": "Çizelgede göster"
     },
     "team": {
       "summary": "{{nobet}} kişi nöbet tutuyor, {{mesai}} kişi sadece mesaide.",
@@ -597,8 +598,8 @@
       "legal1": "Nöbet sonrası 24 saat dinlenme",
       "legal2": "İzinli kişiye görev yazılmaz",
       "prefs": "Tercihler",
-      "gunAsiri": "İki nöbet arası en az 2 gün",
-      "gunAsiriSub": "Pazartesi nöbet → en erken Perşembe",
+      "gunAsiri": "Gün aşırı nöbet olmasın",
+      "gunAsiriSub": "Pazartesi nöbet tutan Çarşamba nöbet tutmaz",
       "maxGap": "En fazla ardışık boş gün",
       "maxGapOff": "Aşağıdaki ayar açıkken gerekmez",
       "noGap": "Hiç fazladan boşluk olmasın",
@@ -649,7 +650,11 @@
       "kindRequest": "Boş gün isteği",
       "kindLeaveSub": "Yıllık izin veya rapor: bu günlere kesinlikle görev yazılmaz.",
       "kindRequestSub": "Kişinin boş kalmak istediği günler: bu günlere görev yazılmaz.",
-      "leaveRow": "İzin / istek"
+      "leaveRow": "İzin / istek",
+      "specialRow": "Özel ihtiyaç",
+      "specialNone": "Yok",
+      "datesN": "{{count}} tarih",
+      "dowN": "{{count}} haftanın günü"
     },
     "balance": {
       "title": "Denge · {{month}}",

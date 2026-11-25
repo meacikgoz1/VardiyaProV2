@@ -78,6 +78,8 @@ interface AppStore {
   prevPlan: MonthPlan | null;
   generation: GenerationState;
   focus: FocusCell | null;
+  /** Çizelgede kısa süre parlatılan kişi (Bugün ekranından gelince); diğerleri solar */
+  highlightStaff: string | null;
   toast: ToastState | null;
   swaps: SwapRequest[];
 
@@ -95,6 +97,7 @@ interface AppStore {
   generate: (opts?: { demandPatch?: Record<number, DayDemand> }) => Promise<GenerateOutcome>;
   cancelGeneration: () => void;
   setFocus: (f: FocusCell | null) => void;
+  setHighlight: (staffId: string | null) => void;
   showToast: (message: string, undo?: () => void | Promise<void>) => void;
   dismissToast: () => void;
   removeSwap: (id: string) => Promise<void>;
@@ -140,6 +143,7 @@ export const useApp = create<AppStore>((set, get) => {
     prevPlan: null,
     generation: { running: false, fraction: 0, stage: 'prepare' },
     focus: null,
+    highlightStaff: null,
     toast: null,
     swaps: [],
 
@@ -315,6 +319,7 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     setFocus: (focus) => set({ focus }),
+    setHighlight: (highlightStaff) => set({ highlightStaff }),
 
     showToast: (message, undo) => set({ toast: { id: ++toastSeq, message, undo } }),
     dismissToast: () => set({ toast: null }),

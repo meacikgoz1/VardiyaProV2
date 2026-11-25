@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { CalendarClock, CalendarDays, Check, ChevronRight, Inbox, SlidersHorizontal } from 'lucide-react-native';
-import React from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { useCloud, useReadOnly } from '../store/cloudStore';
@@ -13,7 +13,7 @@ import { MonthSummaryCard } from '../features/pay/HoursCard';
 import { useMonthHours, usePayRates, useViewer } from '../features/pay/hooks';
 import { useMonthPlan } from '../store/hooks';
 import { initials, nextDuty, shortName, todayAssignments } from '../store/planning';
-import { Avatar, Button, EnterTransition, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title } from '../ui/kit';
+import { Avatar, Button, DUR_CLOSE, DUR_OPEN, EASE_SHEET, EnterTransition, Gap, Header, ICON, IconButton, IconTile, List, LogoMark, Muted, Pill, Row, RowText, Screen, SectionLabel, T, Title, Reveal, useNative, useReduceMotion } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { SamplePreview } from '../ui/SamplePreview';
 import { fmtDayLong, fmtMonth, fmtMonthYear } from '../ui/format';
@@ -59,6 +59,21 @@ function GuideStep({ n, state, title, sub, last }: { n: number; state: StepState
   );
 }
 
+/** Açık/kapalı durumunda 90° dönen ok (transform) */
+function TurnChevron({ open, color }: { open: boolean; color: string }) {
+  const reduced = useReduceMotion();
+  const [v] = useState(() => new Animated.Value(open ? 1 : 0));
+  useEffect(() => {
+    if (reduced) v.setValue(open ? 1 : 0);
+    else Animated.timing(v, { toValue: open ? 1 : 0, duration: open ? DUR_OPEN : DUR_CLOSE, easing: EASE_SHEET, useNativeDriver: useNative }).start();
+  }, [open, reduced, v]);
+  return (
+    <Animated.View style={{ transform: [{ rotate: v.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) }] }}>
+      <ChevronRight size={18} strokeWidth={ICON} color={color} />
+    </Animated.View>
+  );
+}
+
 export default function TodayScreen() {
   const { t: tr, locale } = useI18n();
   const th = useTheme();
@@ -79,6 +94,7 @@ export default function TodayScreen() {
   const cur = useMonthPlan(y, m);
   const next = useMonthPlan(ny, nm);
   const readOnly = useReadOnly();
+  const [mesaiOpen, setMesaiOpen] = React.useState(false);
   const viewer = useViewer();
   const rates = usePayRates();
   const hours = useMonthHours(cur);
@@ -239,14 +255,38 @@ export default function TodayScreen() {
                   <RowText title={tr('v3.today.tomorrow')} sub={tomorrow.map((s) => shortName(s.name)).join(', ')} titleSize={15} />
                 </Row>
               ) : null}
-              <Row onPress={() => open(y, m, '/cizelge')} label={tr('v3.today.onMesai', { count: today.mesai.length })}>
-                <RowText
-                  title={tr('v3.today.onMesai', { count: today.mesai.length })}
-                  sub={`${settings.mesaiStart} – ${settings.mesaiEnd}`}
-                  titleSize={15}
-                />
-                <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
-              </Row>
+              <View>
+                <Row
+                  onPress={() => (today.mesai.length ? setMesaiOpen((v) => !v) : open(y, m, '/cizelge'))}
+                  label={tr('v3.today.onMesai', { count: today.mesai.length })}
+                >
+                  <RowText
+                    title={tr('v3.today.onMesai', { count: today.mesai.length })}
+                    sub={`${settings.mesaiStart} – ${settings.mesaiEnd}`}
+                    titleSize={15}
+                  />
+                  <TurnChevron open={mesaiOpen && today.mesai.length > 0} color={th.textMuted} />
+                </Row>
+                {/* Kimler mesaide: dokununca çizelgede o kişi parlar, diğerleri solar (4 sn) */}
+                <Reveal open={mesaiOpen && today.mesai.length > 0}>
+                  <View style={{ borderTopWidth: 1, borderTopColor: th.border }}>
+                    {today.mesai.map((s) => (
+                      <Row
+                        key={s.id}
+                        label={`${s.name}, ${tr('v3.today.showInRota')}`}
+                        onPress={() => {
+                          useApp.getState().setHighlight(s.id);
+                          open(y, m, '/cizelge');
+                        }}
+                      >
+                        <Avatar text={initials(s.name)} />
+                        <RowText title={s.name} sub={tr('v3.today.showInRota')} titleSize={15} />
+                        <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+                      </Row>
+                    ))}
+                  </View>
+                </Reveal>
+              </View>
             </List>
           ) : (
             <Muted>{tr('v3.today.noPlan')}</Muted>

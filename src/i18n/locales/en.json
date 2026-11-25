@@ -484,7 +484,8 @@
       "otherPlans": "Other schedules",
       "tomorrow": "On call tomorrow",
       "myNext": "Your next on-call",
-      "todayWord": "Today"
+      "todayWord": "Today",
+      "showInRota": "Show in rota"
     },
     "team": {
       "summary": "{{nobet}} take on-call duty, {{mesai}} work day shifts only.",
@@ -605,8 +606,8 @@
       "legal1": "24 hours of rest after on-call",
       "legal2": "No duty for people on leave",
       "prefs": "Preferences",
-      "gunAsiri": "At least 2 days between on-calls",
-      "gunAsiriSub": "On-call Monday → earliest Thursday",
+      "gunAsiri": "No every-other-day on-call",
+      "gunAsiriSub": "On call Monday → no on-call Wednesday",
       "maxGap": "Max consecutive free days",
       "maxGapOff": "Not needed while the setting below is on",
       "noGap": "No extra gaps at all",
@@ -659,7 +660,13 @@
       "kindRequest": "Day-off request",
       "kindLeaveSub": "Annual or sick leave: no duty is ever assigned on these days.",
       "kindRequestSub": "Days the person wants off: no duty is assigned on these days.",
-      "leaveRow": "Leave / requests"
+      "leaveRow": "Leave / requests",
+      "specialRow": "Special staffing",
+      "specialNone": "None",
+      "datesN_one": "{{count}} date",
+      "datesN_other": "{{count}} dates",
+      "dowN_one": "{{count}} weekday",
+      "dowN_other": "{{count}} weekdays"
     },
     "balance": {
       "title": "Balance · {{month}}",

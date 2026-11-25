@@ -1,7 +1,7 @@
 /** Çizelge oluşturma — 3 adım (maket S.build). Seçili ay için ihtiyaç → kurallar → oluştur. */
 import { useRouter } from 'expo-router';
 import { ChevronLeft, Lock, Plus } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, View } from 'react-native';
 import { gapConfig } from '../core/gaps';
 import type { DayDemand, DayKind, Settings } from '../core/types';
@@ -26,7 +26,6 @@ import {
   Segmented,
   Muted,
   Pill,
-  ProgressBar,
   Row,
   RowText,
   Screen,
@@ -43,6 +42,7 @@ import { useTheme } from '../ui/theme';
 import { fmtDayLong, fmtMonthYear } from '../ui/format';
 import { DowDemandList, dowCount } from '../features/build/DowDemand';
 import { LeaveStep } from '../features/build/LeaveStep';
+import { RollingNumber, SmoothBar, useSmoothProgress } from '../ui/progress';
 import { useBilling } from '../features/billing/billingStore';
 import { monthDaysIn } from '../store/planning';
 
@@ -88,7 +88,11 @@ export default function BuildScreen() {
   const readOnly = useReadOnly();
   const [sheet, setSheet] = useState<DaySheet | null>(null);
   const [specialMode, setSpecialMode] = useState<'date' | 'dow'>('date');
-  const running = generation.running;
+  // Oluşturma evreleri: running (çözücü çalışıyor), finishing (yüzde sona kadar dolar), idle
+  const [phase, setPhase] = useState<'idle' | 'running' | 'finishing'>('idle');
+  const finishRef = useRef<() => void>(() => {});
+  const smooth = useSmoothProgress(phase !== 'idle', generation.fraction, phase === 'finishing', () => finishRef.current());
+  const busyBuild = generation.running || phase !== 'idle';
   const activeCount = useMemo(() => staff.filter((s) => s.active).length, [staff]);
   const monthLabel = fmtMonthYear(year, month, locale);
   // Bu ay izin veya isteği olan kişi sayısı (özet satırı)
@@ -107,15 +111,15 @@ export default function BuildScreen() {
   );
 
   const goBack = useCallback(() => {
-    if (running) return;
+    if (busyBuild) return;
     if (step > 1) setStep(step - 1);
     else if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [running, step, router, setStep]);
+  }, [busyBuild, step, router, setStep]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (running) return true;
+      if (busyBuild) return true;
       if (step > 1) {
         setStep(step - 1);
         return true;
@@ -123,7 +127,7 @@ export default function BuildScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [running, step, setStep]);
+  }, [busyBuild, step, setStep]);
 
   const setDemand = (kinds: DayKind[], key: keyof DayDemand, v: number) => {
     const dd = { ...settings.demandDefaults };
@@ -171,14 +175,26 @@ export default function BuildScreen() {
   const runOnce = async () => {
     // Ödeme anı: ücretsiz ay dışındaki bir ayın çizelgesi (personel ve ilk ay hep ücretsiz)
     if (!(await useBilling.getState().requestAccess('generate', plan.id))) return;
+    setPhase('running');
     const r = await useApp.getState().generate();
     if (r === 'ok') {
       void useBilling.getState().markGenerated(plan.id);
-      useApp.getState().showToast(tr('v3.build.done', { month: monthLabel }));
-      router.replace('/cizelge');
-    } else if (r === 'infeasible') router.replace('/sorunlar');
+      // Yüzde sona kadar yavaşça dolar, sonra çizelgeye geçilir
+      finishRef.current = () => {
+        setPhase('idle');
+        useApp.getState().showToast(tr('v3.build.done', { month: monthLabel }));
+        router.replace('/cizelge');
+      };
+      setPhase('finishing');
+    } else if (r === 'infeasible') {
+      setPhase('idle');
+      router.replace('/sorunlar');
+    }
     // 'cancelled': ekran kalır, uyarı aşağıda gösterilir
-    else setCancelled(true);
+    else {
+      setPhase('idle');
+      setCancelled(true);
+    }
   };
   const [cancelled, setCancelled] = useState(false);
 
@@ -317,6 +333,12 @@ export default function BuildScreen() {
   } else {
     const gapText =
       gc.mode === 'max_days' ? tr('v3.build.gapMax', { count: gc.maxGap }) : gc.mode === 'no_extra_gap' ? tr('v3.build.gapNone') : tr('v3.build.gapOff');
+    // Özel ihtiyaç: belirli tarihler ve haftanın günü ayarları tek satırda
+    const specialParts = [
+      overrideDays.length ? tr('v3.build.datesN', { count: overrideDays.length }) : null,
+      dowCount(settings) ? tr('v3.build.dowN', { count: dowCount(settings) }) : null,
+    ].filter(Boolean);
+    const specialText = specialParts.length ? specialParts.join(' · ') : tr('v3.build.specialNone');
     const sum = (label: string, value: string) => (
       <Row>
         <View style={{ flex: 1 }}>
@@ -335,26 +357,28 @@ export default function BuildScreen() {
         <List>
           {sum(tr('v3.build.month'), monthLabel)}
           {sum(tr('v3.build.team'), tr('v3.common.people', { count: activeCount }))}
-          {sum(tr('v3.build.specials'), tr('v3.build.daysN', { count: overrideDays.length }))}
-          {dowCount(settings) > 0 ? sum(tr('v3.build.byDow'), tr('v3.build.daysN', { count: dowCount(settings) })) : null}
+          {sum(tr('v3.build.weekday'), `${tr('v3.build.nobetN', { count: dd.weekday.nobet })} · ${tr('v3.build.mesaiN', { count: dd.weekday.mesai })}`)}
+          {sum(tr('v3.build.weekend'), `${tr('v3.build.nobetN', { count: dd.saturday.nobet })} · ${tr('v3.build.mesaiN', { count: dd.saturday.mesai })}`)}
+          {sum(tr('v3.build.specialRow'), specialText)}
           {sum(tr('v3.build.leaveRow'), tr('v3.common.people', { count: absentCount }))}
           {sum(tr('v3.build.gapRow'), gapText)}
         </List>
-        {cancelled && !running ? (
+        {cancelled && !busyBuild ? (
           <View style={{ marginTop: 16 }}>
             <Alert tone="info">{tr('v3.build.cancelled')}</Alert>
           </View>
         ) : null}
-        {running ? (
+        {busyBuild ? (
           <View style={{ marginTop: 20, gap: 10 }}>
-            <ProgressBar value={generation.fraction} />
-            <Muted>{tr(`v3.stage.${generation.stage}`)}</Muted>
+            <RollingNumber value={smooth.pct} suffix="%" size={44} />
+            <SmoothBar bar={smooth.bar} />
+            <Muted>{tr(`v3.stage.${phase === 'finishing' ? 'check' : generation.stage}`)}</Muted>
           </View>
         ) : null}
       </>
     );
-    footer = running ? (
-      <Button title={tr('v3.build.stop')} variant="secondary" onPress={() => useApp.getState().cancelGeneration()} />
+    footer = busyBuild ? (
+      <Button title={tr('v3.build.stop')} variant="secondary" disabled={phase === 'finishing'} onPress={() => useApp.getState().cancelGeneration()} />
     ) : (
       <View style={{ gap: 8 }}>
         {activeCount === 0 ? <Muted style={{ textAlign: 'center' }}>{tr('v3.build.noStaff')}</Muted> : null}

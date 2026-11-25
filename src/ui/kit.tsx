@@ -55,12 +55,12 @@ function pressStyle(pressed: boolean, reduced: boolean): ViewStyle {
 /** Diyalog / sheet açılış eğrisi (mikro-animasyon kuralı 1) */
 export const EASE_SHEET = Easing.bezier(0.32, 0.72, 0, 1);
 /** Anlık geri bildirim (Doherty): basışta 130ms'de 0.97 */
-export const DUR_PRESS = 130;
+export const DUR_PRESS = 150;
 
-const APressable = Animated.createAnimatedComponent(Pressable);
+export const APressable = Animated.createAnimatedComponent(Pressable);
 
-/** Basma geri bildirimi: 130ms içinde 0.97'ye iner, bırakınca 170ms'de geri döner (yalnızca transform). */
-function usePressScale(to = 0.97) {
+/** Basma geri bildirimi: 150ms içinde 0.94'e iner (belirgin hissedilsin), bırakınca 170ms'de geri döner. */
+export function usePressScale(to = 0.94) {
   const reduced = useReduceMotion();
   const [s] = useState(() => new Animated.Value(1));
   const go = (v: number, d: number) => {
@@ -303,8 +303,8 @@ export function Row({
   label?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  // Tam genişlik satırda 0.97 fazla oynar; satırlar 0.98'e iner (yine 130ms, yalnızca transform)
-  const press = usePressScale(0.98);
+  // Tam genişlik satırda 0.94 fazla oynar; satırlar 0.965'e iner (150ms, yalnızca transform)
+  const press = usePressScale(0.965);
   const base: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
@@ -796,8 +796,8 @@ export function ProgressBar({ value }: { value: number }) {
 
 /**
  * Sheet içindeki metin alanları odaklandığını bildirir. Android'de uygulama kenardan kenara
- * çizildiği için pencere klavyeyle küçülmez ve Modal penceresinde klavye olayları her cihazda
- * gelmez; bu yüzden odak varken sheet ekranın üstüne taşınır (klavye altta kalan boşluğu örter).
+ * çizildiği için pencere klavyeyle küçülmez; sheet klavye olayına göre (olay gelmezse odağa göre
+ * tahminle) klavyenin üstüne yükseltilir.
  */
 const SheetInputContext = React.createContext<((focused: boolean) => void) | null>(null);
 
@@ -810,29 +810,35 @@ export function useSheetInput() {
   };
 }
 
-/** Klavye olayları gelirse klavyenin sheet'i ne kadar örttüğü (px). */
-function useKeyboardOverlap(ref: React.RefObject<React.ComponentRef<typeof View> | null>, active: boolean): number {
-  const [overlap, setOverlap] = useState(0);
+/** Klavye olayları: klavyenin ekranın altından ne kadar yükseldiği (px) ve olayların gelip gelmediği. */
+function useKeyboardOverlap(ref: React.RefObject<React.ComponentRef<typeof View> | null>, active: boolean): { overlap: number; seen: boolean } {
+  const [st, setSt] = useState({ overlap: 0, seen: false });
   useEffect(() => {
     if (!useNative || !active) return;
     const ios = Platform.OS === 'ios';
     const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
       const top = e.endCoordinates.screenY;
       const node = ref.current;
-      if (!node) return setOverlap(e.endCoordinates.height);
+      if (!node) return setSt({ overlap: e.endCoordinates.height, seen: true });
       // Pencere klavyeyle küçülüyorsa (adjustResize) örtüşme 0 çıkar; çift kaydırma olmaz
-      node.measureInWindow((_x: number, y: number, _w: number, h: number) => setOverlap(Math.max(0, Math.round(y + h - top))));
+      node.measureInWindow((_x: number, y: number, _w: number, h: number) => setSt({ overlap: Math.max(0, Math.round(y + h - top)), seen: true }));
     });
-    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setOverlap(0));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setSt((v) => ({ ...v, overlap: 0 })));
     return () => {
       show.remove();
       hide.remove();
-      setOverlap(0);
     };
   }, [ref, active]);
-  return overlap;
+  return active ? st : { overlap: 0, seen: false };
 }
 
+/** Sheet açılış süresi: kullanıcı isteğiyle 300ms'den biraz daha yavaş (kapanış 170ms). */
+export const DUR_SHEET = 400;
+
+/**
+ * Alt sayfa. Her zaman altta açılır; yazmak için bir alana dokunulunca klavyenin hemen üstüne
+ * yükselir (yalnızca transform) ve arkadaki sayfa bulanıklaşır. Üstteki tutamaktan sürüklenir.
+ */
 export function Sheet({ visible, onClose, children, closeLabel }: { visible: boolean; onClose: () => void; children: React.ReactNode; closeLabel: string }) {
   const t = useTheme();
   const reduced = useReduceMotion();
@@ -846,6 +852,9 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
   const [p] = useState(() => new Animated.Value(0));
   // Sürükleme payı (aşağı çekince kapanır; yukarı çekince lastik gibi direnir)
   const [drag] = useState(() => new Animated.Value(0));
+  // Klavye için yükselme payı ve arka plan bulanıklığı
+  const [lift] = useState(() => new Animated.Value(0));
+  const [blurP] = useState(() => new Animated.Value(0));
   const closeRef = useRef(onClose);
   const reducedRef = useRef(reduced);
   useEffect(() => {
@@ -857,7 +866,7 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
     if (visible) {
       drag.setValue(0);
       if (reduced) p.setValue(1);
-      else Animated.timing(p, { toValue: 1, duration: DUR_OPEN, easing: EASE_SHEET, useNativeDriver: useNative }).start();
+      else Animated.timing(p, { toValue: 1, duration: DUR_SHEET, easing: EASE_SHEET, useNativeDriver: useNative }).start();
       return;
     }
     if (reduced) {
@@ -902,28 +911,48 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
   );
   /* eslint-enable react-hooks/refs */
 
-  const overlap = useKeyboardOverlap(hostRef, shown);
-  // Yerel cihazda yazarken sheet üste çıkar; klavye olayı gelirse yüksekliği ona göre kısılır
-  const lifted = useNative && inputs > 0;
-  const topGap = insets.top + 12;
-  const maxH = lifted ? height - topGap - Math.max(overlap, 0) - 8 : (height - overlap) * 0.9;
-  // Kapanınca odak sayacı sıfırlanır (bir sonraki açılış alttan başlar)
+  const { overlap, seen } = useKeyboardOverlap(hostRef, shown);
+  // Klavye olayı bu cihazda hiç gelmiyorsa (bazı Android Modal pencereleri) odak varken tahmini pay kullanılır
+  const [guess, setGuess] = useState(0);
+  useEffect(() => {
+    if (!useNative || inputs === 0 || seen) return;
+    const id = setTimeout(() => setGuess(Math.round(height * 0.38)), 380);
+    return () => clearTimeout(id);
+  }, [inputs, seen, height]);
+  const liftTarget = overlap > 0 ? overlap : inputs > 0 && !seen ? guess : 0;
+  const typing = inputs > 0;
+
+  useEffect(() => {
+    if (reduced) lift.setValue(liftTarget);
+    else Animated.timing(lift, { toValue: liftTarget, duration: liftTarget ? DUR_OPEN : DUR_CLOSE, easing: liftTarget ? EASE_SHEET : EASE_CLOSE, useNativeDriver: useNative }).start();
+  }, [liftTarget, reduced, lift]);
+  useEffect(() => {
+    const to = typing ? 1 : 0;
+    if (reduced) blurP.setValue(to);
+    else Animated.timing(blurP, { toValue: to, duration: to ? DUR_OPEN : DUR_CLOSE, easing: to ? EASE_SHEET : EASE_CLOSE, useNativeDriver: useNative }).start();
+  }, [typing, reduced, blurP]);
+
+  // Web: gerçek arka plan bulanıklığı (RN stil sistemi backdrop-filter'ı bilmediği için DOM üzerinden)
+  const blurRef = React.useCallback((el: unknown) => {
+    const node = el as HTMLElement | null;
+    if (Platform.OS !== 'web' || !node?.style) return;
+    node.style.setProperty('backdrop-filter', 'blur(10px)');
+    node.style.setProperty('-webkit-backdrop-filter', 'blur(10px)');
+  }, []);
+
+  // Kapanınca odak sayacı sıfırlanır (bir sonraki açılış temiz başlar)
   if (!shown && inputs) setInputs(0);
+  const maxH = Math.min(height * 0.9, height - liftTarget - insets.top - 12);
 
   return (
     <Modal visible={shown} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <View
-        ref={hostRef}
-        style={{
-          flex: 1,
-          justifyContent: lifted ? 'flex-start' : 'flex-end',
-          alignItems: 'center',
-          paddingTop: lifted ? topGap : 0,
-          paddingBottom: lifted ? 0 : overlap,
-        }}
-      >
+      <View ref={hostRef} style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.28)', opacity: p }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={closeLabel} />
+        </Animated.View>
+        {/* Yazarken: arkadaki sayfa bulanıklaşır (yerelde ek karartma; gerçek bulanıklık webde) */}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: blurP }]}>
+          <View ref={blurRef} style={[StyleSheet.absoluteFill, useNative ? { backgroundColor: 'rgba(0,0,0,0.24)' } : null]} />
         </Animated.View>
         <Animated.View
           style={{
@@ -931,15 +960,14 @@ export function Sheet({ visible, onClose, children, closeLabel }: { visible: boo
             maxWidth: 520,
             maxHeight: maxH,
             backgroundColor: t.surface,
-            borderRadius: lifted ? 20 : 0,
             borderTopLeftRadius: 20,
             borderTopRightRadius: 20,
             paddingTop: 8,
-            paddingBottom: lifted ? 0 : insets.bottom,
-            // Açılış: opacity + scale 0.97 + kısa yükselme (scale(0) değil); sürükleme payı eklenir
+            paddingBottom: liftTarget > 0 ? 0 : insets.bottom,
+            // Açılış: opacity + scale 0.97 + kısa yükselme (scale(0) değil); sürükleme ve klavye payı eklenir
             opacity: p,
             transform: [
-              { translateY: Animated.add(p.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }), drag) },
+              { translateY: Animated.subtract(Animated.add(p.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }), drag), lift) },
               { scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
             ],
           }}
