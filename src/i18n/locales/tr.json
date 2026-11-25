@@ -655,7 +655,12 @@
       "kindLeave": "İzin / rapor",
       "kindRequest": "Boş gün isteği",
       "kindLeaveSub": "Yıllık izin veya rapor: bu günlere kesinlikle görev yazılmaz.",
-      "kindPin": "Nöbet günü ver",
+      "kindRequestShort": "Boş gün",
+      "pinTitle": "Sabit gün ekle",
+      "kindPinM": "Mesai",
+      "addPinM": "Mesai günü ver",
+      "kindPinMSub": "Kişinin mesai yapacağı günleri sen seç; nöbetleri çizelge dağıtır. İzin ve istek günleri seçilemez.",
+      "kindPin": "Nöbet",
       "addPin": "Nöbet günü ver",
       "kindPinSub": "Kişinin nöbet tutacağı günleri sen seç, kalan nöbetleri çizelge doldursun. İzin ve istek günleri seçilemez.",
       "kindRequestSub": "Kişinin boş kalmak istediği günler: bu günlere görev yazılmaz.",
@@ -790,7 +795,7 @@
         "SEARCH_FAILED": "Dinlenme ve diğer kesin kurallarla bu gün kurulamadı.",
         "LONG_GAP": "{{name}} için ardışık boş gün sınırı aşılıyor.",
         "CANCELLED": "Oluşturma durduruldu.",
-        "INTERNAL": "Beklenmeyen bir hata oluştu. Yeniden dene."
+        "INTERNAL": "Bu gün kurulamadı. Aşağıdaki çözümlerden birini dene."
       }
     },
     "share": {

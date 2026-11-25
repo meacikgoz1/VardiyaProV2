@@ -74,6 +74,7 @@ export function buildLocks(cells: Cells | null, staff: Staff[], overrides: Nobet
   }
   for (const [sid, ov] of Object.entries(overrides)) {
     if (!ids.has(sid)) continue;
+    for (const d of ov.mesaiDays ?? []) (locks[sid] ??= {})[d] = 'MESAI';
     for (const d of ov.days ?? []) (locks[sid] ??= {})[d] = 'NOBET';
   }
   return locks;

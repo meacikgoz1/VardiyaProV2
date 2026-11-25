@@ -320,7 +320,7 @@ export interface Diagnosis {
 /** Kullanıcı kilitleri: yalnızca atanabilir durumlar. */
 export type LockValue = 'NOBET' | 'MESAI' | 'BOS';
 export type Locks = Record<string, Record<number, LockValue>>;
-export type NobetOverrides = Record<string, { count?: number; days?: number[] }>;
+export type NobetOverrides = Record<string, { count?: number; days?: number[]; /** Kişiye sabit verilen mesai günleri (MESAI kilidi) */ mesaiDays?: number[] }>;
 
 export interface SolveInput {
   calendar: MonthCalendar;

@@ -97,6 +97,8 @@ export function useSmoothProgress(active: boolean, real: number, done: boolean, 
     let timer: ReturnType<typeof setTimeout> | null = null;
     let cur = 0;
     let finished = false;
+    let finishAt = 0;
+    let finishFrom = 0;
     const start = Date.now();
     let last = start;
     const publish = () => {
@@ -111,8 +113,14 @@ export function useSmoothProgress(active: boolean, real: number, done: boolean, 
       if (reduced) {
         cur = doneRef.current ? 100 : realRef.current * 100;
       } else if (doneRef.current) {
-        // Çözücü bitti: kalan yol hızlanarak ama en az ~1.4 sn'lik hızla tamamlanır
-        cur = Math.min(100, cur + Math.max(((100 - cur) * dt) / 320, (dt * 100) / 1400));
+        // Çözücü bitti: kalan yol 1,1 sn'de yumuşakça tamamlanır, %100 görünür kalır
+        if (finishAt === 0) {
+          finishAt = now;
+          finishFrom = cur;
+        }
+        const k = Math.min(1, (now - finishAt) / 1100);
+        cur = finishFrom + (100 - finishFrom) * (1 - Math.pow(1 - k, 3));
+        if (k >= 1) cur = 100;
       } else {
         const el = now - start;
         const creep = 90 * (1 - Math.exp(-el / 2200));
@@ -120,10 +128,10 @@ export function useSmoothProgress(active: boolean, real: number, done: boolean, 
         cur = Math.max(cur, cur + (target - cur) * Math.min(1, dt / 450));
       }
       publish();
-      if (cur >= 99.9 && doneRef.current && !finished) {
+      if (cur >= 99.95 && doneRef.current && !finished) {
         finished = true;
         clearInterval(tick);
-        timer = setTimeout(() => onDoneRef.current(), reduced ? 0 : 420);
+        timer = setTimeout(() => onDoneRef.current(), reduced ? 0 : 900);
       }
     };
     // ~30 kare/sn; arka plandaki sekmelerde de çalışsın diye zamanlayıcı kullanılır
@@ -265,12 +273,12 @@ export function ScheduleAssembly({ bar }: { bar: Animated.Value }) {
   const t = useTheme();
   const reduced = useReduceMotion();
   const [w, setW] = useState(0);
-  const size = Math.max(8, Math.min(28, (w - GAP * (COLS - 1)) / COLS));
+  const size = Math.max(8, Math.min(18, (w - GAP * (COLS - 1)) / COLS));
   const height = ROWS * size + (ROWS - 1) * GAP;
   return (
     <View
       onLayout={(e) => setW(e.nativeEvent.layout.width)}
-      style={{ height: height + 4, justifyContent: 'center', alignItems: 'flex-start' }}
+      style={{ height: height + 4, justifyContent: 'center', alignItems: 'center' }}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >

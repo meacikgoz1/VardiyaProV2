@@ -375,9 +375,9 @@ export default function BuildScreen() {
         ) : null}
         {busyBuild ? (
           <EnterTransition from="below">
-            <View style={{ marginTop: 8, gap: 18 }}>
+            <View style={{ marginTop: 8, gap: 14 }}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-                <RollingNumber value={smooth.pct} suffix="%" size={52} />
+                <RollingNumber value={smooth.pct} suffix="%" size={34} />
                 <View style={{ flex: 1, alignItems: 'flex-end', paddingBottom: 8, marginLeft: 12 }}>
                   <StageText label={tr(`v3.stage.s${stageIndex(smooth.pct)}`)} />
                 </View>

@@ -90,7 +90,7 @@ interface AppStore {
   saveSettings: (s: Settings) => Promise<void>;
   setDemandOverride: (day: number, d: DayDemand | null) => Promise<void>;
   /** Bu ay için kişiye sabit nöbet günleri (çözücüde NOBET kilidi); boş liste kaydı kaldırır. */
-  setPinnedDays: (staffId: string, days: number[]) => Promise<void>;
+  setPinnedDays: (staffId: string, days: number[], kind?: 'nobet' | 'mesai') => Promise<void>;
   savePlan: (p: MonthPlan) => Promise<void>;
   /**
    * Çizelgeyi arka planda (işbirlikçi, parçalı) üretir. `demandPatch` yalnızca bu çalıştırma için
@@ -228,12 +228,13 @@ export const useApp = create<AppStore>((set, get) => {
       await get().savePlan({ ...cur, demandOverrides: o });
     },
 
-    setPinnedDays: async (staffId, days) => {
+    setPinnedDays: async (staffId, days, kind = 'nobet') => {
       const cur = get().plan;
       const all = { ...(cur.nobetOverrides ?? {}) };
       const next = { ...(all[staffId] ?? {}) };
-      if (days.length) next.days = [...days].sort((a, b) => a - b);
-      else delete next.days;
+      const key = kind === 'mesai' ? 'mesaiDays' : 'days';
+      if (days.length) next[key] = [...days].sort((a, b) => a - b);
+      else delete next[key];
       if (Object.keys(next).length) all[staffId] = next;
       else delete all[staffId];
       await get().savePlan({ ...cur, nobetOverrides: all });
