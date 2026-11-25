@@ -1,5 +1,6 @@
 /**
  * Çizelge oluşturma akışı (çözücünün üstünde, saf fonksiyonlar):
+ * (Aşağıdakiler varsayılanlardır; hepsi Ayarlar › Çizelge kuralları'ndan değişir.)
  *  - Mesai sayısı kullanıcının girdiği sayıdır; eşitlik için fazladan mesai YAZILMAZ ('exact').
  *    İzin ve dinlenme yüzünden o sayıya ulaşmak imkânsızsa yalnız o gün, mümkün olan en yüksek sayıya iner.
  *  - Gün aşırı ve uzun boşluk için kullanıcı izin vermiş olsa bile ÖNCE izinsiz çözüm aranır;
@@ -144,11 +145,18 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
   }
 
   // Sıra: kuralların tümüyle → izin öncesi cuma nöbetiyle → kullanıcının onayladığı gevşetmelerle
-  const strict: Settings = { ...a.settings, mesaiDemandMode: 'exact', gunAsiriMode: 'hard', gapMode: 'hard', nobetBeforeLeaveWeekend: false };
-  const friday: Settings = { ...strict, nobetBeforeLeaveWeekend: true };
+  const fridayRule = a.settings.fridayBeforeLeave ?? 'ifNeeded';
+  const strict: Settings = {
+    ...a.settings,
+    mesaiDemandMode: a.settings.extraMesai ? 'min' : 'exact',
+    gunAsiriMode: 'hard',
+    gapMode: 'hard',
+    nobetBeforeLeaveWeekend: fridayRule === 'free',
+  };
+  const friday: Settings = { ...strict, nobetBeforeLeaveWeekend: fridayRule !== 'never' };
   const softGA = a.settings.gunAsiriMode === 'soft';
   const softGap = a.settings.gapMode === 'soft';
-  const attempts: Settings[] = [strict, friday];
+  const attempts: Settings[] = fridayRule === 'ifNeeded' ? [strict, friday] : [strict];
   if (softGap) attempts.push({ ...friday, gapMode: 'soft' });
   if (softGA) attempts.push({ ...friday, gunAsiriMode: 'soft' });
   if (softGA && softGap) attempts.push({ ...friday, gunAsiriMode: 'soft', gapMode: 'soft' });
@@ -158,7 +166,8 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
     for (let k = 0; k < 8; k++) {
       const cal = calOf();
       const manual = manualLocks(a.cells, staff, ov, cal, a.prev);
-      const locks = addAutoMesaiLocks(mergeLocks(manual, ov, staff), cal, staff, ov, a.prev);
+      const merged = mergeLocks(manual, ov, staff);
+      const locks = a.settings.autoMesai === false ? merged : addAutoMesaiLocks(merged, cal, staff, ov, a.prev);
       result = await solve({
         calendar: cal,
         staff,
@@ -172,7 +181,7 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
       });
       if (a.signal?.aborted) return result;
       if (!result.ok) {
-        const patch = clampMesai(cal, result.diagnoses);
+        const patch = a.settings.shortStaff === 'ask' ? null : clampMesai(cal, result.diagnoses);
         if (!patch) break;
         demand = { ...demand, ...patch };
         continue;

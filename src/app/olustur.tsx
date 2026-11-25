@@ -340,6 +340,7 @@ export default function BuildScreen() {
             <Switch label={tr('v3.build.eqWeekend')} value={settings.equalizeWeekend} onChange={(v) => patch({ equalizeWeekend: v })} />
           </Row>
         </List>
+        <LinkButton title={tr('v3.rules.openAll')} onPress={() => router.push('/kurallar')} />
       </>
     );
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(4)} />;

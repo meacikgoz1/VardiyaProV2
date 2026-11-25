@@ -427,6 +427,158 @@
       "TATIL": "Tatil",
       "BOS": "Boş"
     },
+    "rules": {
+      "title": "Çizelge kuralları",
+      "lead": "Her birimin düzeni farklıdır. Bir soruya dokun, sana uyanı seç; altındaki örnek seçimine göre değişir. Dokunmadığın kural bugünkü gibi çalışır.",
+      "leadStaff": "Çizelgenin hangi kurallarla hazırlandığı. Kuralları yalnızca yönetici değiştirir.",
+      "example": "ÖRNEK",
+      "when": "Değişiklikler bir sonraki oluşturmada geçerli olur; hazır çizelgendeki görevler değişmez.",
+      "reset": "Kuralları varsayılana döndür",
+      "resetDone": "Kurallar varsayılana döndü (saatler değişmedi)",
+      "hoursN": "{{n}} sa",
+      "openAll": "Bütün kurallar, örneklerle",
+      "settingsSub": "Örneklerle detaylı ayar",
+      "section": {
+        "legal": "Değiştirilemez",
+        "leave": "İzin ve hafta sonu",
+        "duty": "Nöbet düzeni",
+        "mesai": "Mesai sayısı",
+        "fair": "Eşitlik",
+        "hours": "Saatler"
+      },
+      "legend": {
+        "N": "Nöbet",
+        "M": "Mesai",
+        "D": "Dinlenme",
+        "I": "İzin",
+        "B": "Boş kalır",
+        "F": "Görev yazılabilir"
+      },
+      "verdict": {
+        "yes": "Yazılır",
+        "no": "Yazılmaz",
+        "maybe": "Yalnızca gerekirse yazılır"
+      },
+      "row": {
+        "want": "İstediğin",
+        "written": "Yazılan",
+        "can": "Mümkün olan",
+        "thisMonth": "Aralık (sa)",
+        "nextMonth": "Ocak (sa)"
+      },
+      "legal": {
+        "q": "Dinlenme ve izin",
+        "value": "Her zaman uygulanır",
+        "ex": "Nöbetin ertesi günü dinlenmedir, görev yazılmaz. İzinli güne görev yazılmaz. İzinden hemen önceki gün nöbet yazılmaz, çünkü nöbet ertesi sabah, izin gününde biter."
+      },
+      "leaveWeekend": {
+        "q": "Yıllık izne yakın hafta sonu boş kalsın mı?",
+        "o_both": "Evet, öncesi de sonrası da boş kalsın",
+        "o_before": "Yalnızca izinden önceki hafta sonu",
+        "o_after": "Yalnızca izinden sonraki hafta sonu",
+        "o_none": "Hayır, hafta sonu normal gün gibi olsun",
+        "ex_both": "Ayşe 7–11 Aralık izinli. 5–6 ve 12–13 Aralık kendiliğinden boş kalır. 14 Aralık Pazartesi normale döner.",
+        "ex_before": "Ayşe 7–11 Aralık izinli. 5–6 Aralık boş kalır, 12–13 Aralık'a görev yazılabilir.",
+        "ex_after": "Ayşe 7–11 Aralık izinli. 5–6 Aralık'a görev yazılabilir; yalnız 6'sına nöbet yazılmaz, çünkü 7'si izin. 12–13 Aralık boş kalır.",
+        "ex_none": "Ayşe 7–11 Aralık izinli. İki hafta sonuna da görev yazılabilir; yalnız 6 Aralık'a nöbet yazılmaz, çünkü 7'si izin."
+      },
+      "leaveTouch": {
+        "q": "İzin hafta ortasındaysa da hafta sonu boş kalsın mı?",
+        "o_nearest": "Evet, en yakın hafta sonu boş kalsın",
+        "o_adjacent": "Hayır, yalnızca izin hafta sonuna değiyorsa",
+        "ex_nearest": "Ayşe sadece 9 Aralık Çarşamba izinli. İzin hafta ortasında olsa da yakınındaki hafta sonu boş kalır.",
+        "ex_adjacent": "Ayşe sadece 9 Aralık Çarşamba izinli. İzin hafta sonuna değmediği için hafta sonlarına görev yazılabilir. İzin pazartesi başlasaydı ya da cuma bitseydi o taraftaki hafta sonu boş kalırdı."
+      },
+      "friday": {
+        "q": "İzinden önceki cumaya nöbet yazılsın mı?",
+        "o_ifNeeded": "Yalnızca gerekirse",
+        "o_free": "Evet, normal gün gibi",
+        "o_never": "Hayır, hiç yazılmasın",
+        "ex_ifNeeded": "Ayşe 7 Aralık'ta izne çıkıyor. Önce 4 Aralık Cuma'ya nöbet yazmadan çözüm aranır, bulunamazsa yazılır. Cumartesi dinlenmedir.",
+        "ex_free": "4 Aralık Cuma'ya nöbet yazılabilir. Nöbet cumartesi sabahı biter, cumartesi dinlenmedir.",
+        "ex_never": "4 Aralık Cuma'ya nöbet yazılmaz. Başka çözüm yoksa program durur ve sana sorar."
+      },
+      "gunAsiri": {
+        "q": "Gün aşırı nöbet yazılsın mı?",
+        "o_hard": "Hayır, olmuyorsa bana sor",
+        "o_soft": "Başka çare yoksa yaz",
+        "ex_hard": "Ayşe Pazartesi nöbetçiyse Çarşamba nöbet yazılmaz, en erken Perşembe yazılır. Böyle liste kurulamıyorsa program durur ve sana sorar.",
+        "ex_soft": "Önce gün aşırısız liste aranır. Bulunamazsa Pazartesi ve Çarşamba gibi nöbetler yazılabilir."
+      },
+      "gap": {
+        "q": "İki görev arasında en fazla kaç gün boşluk olsun?",
+        "days": "En fazla gün",
+        "o_max_days": "Bir sınır koy",
+        "o_no_extra_gap": "Olabildiğince boşluk olmasın",
+        "o_none": "Önemli değil",
+        "ex_max_days": "En fazla {{days}} gün üst üste boş kalabilir, {{over}} gün sınırı aşar. Nöbetten sonraki dinlenme günü de sayılır, izin sayılmaz.",
+        "ex_no_extra_gap": "Dinlenmeden sonraki gün görev yazılmaya çalışılır. Zorunlu kalınırsa boş gün olabilir.",
+        "ex_none": "Ayşe günlerce üst üste boş kalabilir, program buna bakmaz."
+      },
+      "gapOver": {
+        "q": "Boşluk sınırı tutturulamazsa ne olsun?",
+        "o_hard": "Dur ve bana sor",
+        "o_soft": "Sınırı aşarak yaz",
+        "ex_hard": "Sınır {{days}} gün, ama tek çözümde Ayşe {{over}} gün boş kalıyor. Program durur ve sınırı artırmak ister misin diye sorar.",
+        "ex_soft": "Sınır {{days}} gün, ama tek çözümde Ayşe {{over}} gün boş kalıyor. Liste sormadan böyle yazılır."
+      },
+      "extraMesai": {
+        "q": "Saatleri eşitlemek için fazladan mesai yazılsın mı?",
+        "o_no": "Hayır, tam girdiğim sayı kadar",
+        "o_yes": "Evet, girdiğim sayı en az olsun",
+        "ex_no": "Pazartesi 3 kişi istediysen 3 kişi yazılır, fazlası yazılmaz.",
+        "ex_yes": "Pazartesi 3 kişi istedin ama saatleri eşitlemek için 5 kişi yazılabilir."
+      },
+      "shortStaff": {
+        "q": "İzinler yüzünden yeterli kişi yoksa ne olsun?",
+        "o_reduce": "Mümkün olan kadar mesai yaz",
+        "o_ask": "Dur ve bana sor",
+        "ex_reduce": "Salı 4 mesai istedin ama o gün 3 kişi çalışabiliyor. 3 yazılır ve çizelgede not çıkar. Nöbetçi sayısı azaltılmaz.",
+        "ex_ask": "Salı 4 mesai istedin ama o gün 3 kişi çalışabiliyor. Liste kurulmaz, o günü ne yapacağını sana sorar."
+      },
+      "autoMesai": {
+        "q": "Sadece mesai yapan birine nöbet verirsem kalan günler?",
+        "o_yes": "Hepsine mesai yaz",
+        "o_no": "Diğerleri gibi dağıt",
+        "ex_yes": "Elif normalde sadece mesai yapıyor, Salı nöbetini sen verdin. Çarşamba dinlenir, diğer iş günlerine mesai yazılır. O gün istediğin kişi sayısı aşılmaz.",
+        "ex_no": "Salı nöbet, Çarşamba dinlenme. Diğer günlere mesai yazılıp yazılmayacağına çizelge karar verir."
+      },
+      "eqWeekend": {
+        "q": "Hafta sonu nöbetleri de eşit paylaşılsın mı?",
+        "o_yes": "Evet",
+        "o_no": "Hayır, toplam eşit olsun yeter",
+        "ex_yes": "Aydaki hafta sonu nöbetleri kişilere eşit dağıtılmaya çalışılır. Sayılar temsilidir.",
+        "ex_no": "Toplam nöbet eşit olur ama hafta sonları bir kişide birikebilir. Sayılar temsilidir."
+      },
+      "eqHoliday": {
+        "q": "Resmî tatil nöbetleri de eşit paylaşılsın mı?",
+        "o_yes": "Evet",
+        "o_no": "Hayır, toplam eşit olsun yeter",
+        "ex_yes": "Bayram ve resmî tatil nöbetleri kişilere eşit dağıtılmaya çalışılır. Sayılar temsilidir.",
+        "ex_no": "Toplam nöbet eşit olur ama tatiller bir kişide birikebilir. Sayılar temsilidir."
+      },
+      "attribution": {
+        "q": "Ayın son günü başlayan nöbet hangi aya yazılsın?",
+        "o_startMonth": "Tamamı başladığı aya",
+        "o_split": "Gece yarısından bölünsün",
+        "ex_startMonth": "31 Aralık'ta başlayan nöbetin {{thisMonth}} saati de Aralık'a yazılır.",
+        "ex_split": "31 Aralık'ta başlayan nöbetin {{thisMonth}} saati Aralık'a, {{nextMonth}} saati Ocak'a yazılır."
+      },
+      "h": {
+        "nobetStart": "Nöbet başlangıcı",
+        "nobetStartEx": "Başlangıç ve ertesi gün bitiş: {{t}}",
+        "credit": "Bir nöbet kaç saat sayılsın?",
+        "creditEx": "6 nöbet = {{total}} saat",
+        "mesaiStart": "Mesai başlangıcı",
+        "mesaiStartEx": "Mesai {{a}} – {{b}}",
+        "mesaiEnd": "Mesai bitişi",
+        "mesaiEndEx": "Bir mesai {{n}} saat sayılır",
+        "daily": "Günlük çalışma hedefi",
+        "dailyEx": "Aralık 2026: 23 iş günü × {{n}} = {{total}} saat. Üstü fazla mesaidir.",
+        "half": "Arife günü hedefi",
+        "halfEx": "Arifede hedefe {{n}} saat yazılır"
+      }
+    },
     "letter": {
       "NOBET": "N",
       "MESAI": "M",

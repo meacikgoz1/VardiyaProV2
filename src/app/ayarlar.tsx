@@ -74,6 +74,13 @@ export default function SettingsScreen() {
           <SectionLabel>{tr('v3.settings.unit')}</SectionLabel>
           <TextField label={tr('v3.settings.unitLabel')} placeholder={tr('v3.today.unitFallback')} value={unit} onChangeText={setUnit} onSubmitEditing={saveUnit} />
           <UnitBlur onBlurSave={saveUnit} />
+          <SectionLabel>{tr('v3.rules.title')}</SectionLabel>
+          <List>
+            <Row label={tr('v3.rules.title')} onPress={() => router.push('/kurallar')}>
+              <RowText title={tr('v3.rules.settingsSub')} titleSize={15} />
+              <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+            </Row>
+          </List>
           <SectionLabel>{tr('v3.signs.section')}</SectionLabel>
           <SignSection />
           <SectionLabel>{tr('v3.paywall.section')}</SectionLabel>

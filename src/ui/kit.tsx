@@ -27,6 +27,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { getLocale } from '../i18n';
 import { triggerHaptic } from '../lib/haptics';
 import { fontSans, useLayout, useTheme } from './theme';
 
@@ -149,8 +150,9 @@ export function Title({ children, size = 30, style }: { children: React.ReactNod
 /** Küçük büyük harf bölüm etiketi */
 export function SectionLabel({ children, first }: { children: React.ReactNode; first?: boolean }) {
   return (
-    <T size={13} weight="600" muted style={{ textTransform: 'uppercase', letterSpacing: 0.5, marginTop: first ? 0 : 24, marginBottom: 8 }}>
-      {children}
+    <T size={13} weight="600" muted style={{ letterSpacing: 0.5, marginTop: first ? 0 : 24, marginBottom: 8 }}>
+      {/* CSS büyük harfe çevirme Türkçede i → I yapar; dile göre çevrilir */}
+      {typeof children === 'string' ? children.toLocaleUpperCase(getLocale() === 'en' ? 'en-US' : 'tr-TR') : children}
     </T>
   );
 }
@@ -509,6 +511,8 @@ export function Stepper({
   max = 99,
   label,
   disabled,
+  step = 1,
+  format,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -516,11 +520,14 @@ export function Stepper({
   max?: number;
   label: string;
   disabled?: boolean;
+  step?: number;
+  /** Görünen metin (ör. saat) */
+  format?: (v: number) => string;
 }) {
   const t = useTheme();
   const reduced = useReduceMotion();
   const btn = (dir: -1 | 1) => {
-    const next = Math.max(min, Math.min(max, value + dir));
+    const next = Math.max(min, Math.min(max, value + dir * step));
     const off = disabled || next === value;
     return (
       <Pressable
@@ -552,10 +559,10 @@ export function Stepper({
     );
   };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, opacity: disabled ? 0.4 : 1 }} accessibilityLabel={`${label}: ${value}`}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, opacity: disabled ? 0.4 : 1 }} accessibilityLabel={`${label}: ${format ? format(value) : value}`}>
       {btn(-1)}
-      <T size={17} weight="600" tabular center style={{ minWidth: 28 }}>
-        {value}
+      <T size={17} weight="600" tabular center style={{ minWidth: format ? 56 : 28 }}>
+        {format ? format(value) : value}
       </T>
       {btn(1)}
     </View>

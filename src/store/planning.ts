@@ -54,7 +54,7 @@ export function prevInfoFromPlan(p: MonthPlan | null | undefined): PrevMonthInfo
  * elle düzenlemede serbesttir; otomatik oluşturma onu yalnızca gerekirse kullanır (`runBuild`).
  */
 export function effectiveSettings(settings: Settings, plan: Pick<MonthPlan, 'allowGunAsiri' | 'allowLongGap'>): Settings {
-  let s: Settings = { ...settings, nobetBeforeLeaveWeekend: true };
+  let s: Settings = { ...settings, nobetBeforeLeaveWeekend: settings.fridayBeforeLeave !== 'never' };
   if (plan.allowGunAsiri) s = { ...s, gunAsiriMode: 'soft' };
   if (plan.allowLongGap) s = { ...s, gapMode: 'soft' };
   return s;

@@ -64,6 +64,11 @@ export interface GapDiagnostics {
   reasonIfNonZero?: string;
 }
 
+export interface LeaveWeekendRule {
+  sides: 'both' | 'before' | 'after' | 'none';
+  touch: 'nearest' | 'adjacent';
+}
+
 /** Bir gün için gereken personel: nöbet sayısı KESİN, mesai sayısı ayara göre en az/kesin. */
 export interface DayDemand {
   nobet: number;
@@ -114,6 +119,21 @@ export interface Settings {
    * hemen önceki gün nöbet her durumda yasaktır. Varsayılan kapalı (gerekince akış açar).
    */
   nobetBeforeLeaveWeekend?: boolean;
+  /** Yıllık izne bitişik hafta sonu boş bırakılsın mı? Varsayılan 'both'. */
+  leaveWeekend?: LeaveWeekendRule['sides'];
+  /**
+   * 'nearest' (varsayılan): izin hafta ortasındaysa bile en yakın hafta sonları boş kalır.
+   * 'adjacent': yalnızca izin pazartesi başlıyor / cuma bitiyorsa.
+   */
+  leaveWeekendTouch?: LeaveWeekendRule['touch'];
+  /** İzinden önceki cuma nöbeti: hiç yazma / gerekirse yaz (varsayılan) / serbestçe yaz. */
+  fridayBeforeLeave?: 'never' | 'ifNeeded' | 'free';
+  /** Açıksa eşitlik için girilen mesai sayısından fazlası yazılabilir. Varsayılan kapalı: tam girilen sayı. */
+  extraMesai?: boolean;
+  /** Kişi yetmeyen günde: mesaiyi mümkün olan sayıya indir (varsayılan) / dur ve sor. */
+  shortStaff?: 'reduce' | 'ask';
+  /** Sadece mesai kişiye elle nöbet verilince kalan günler: hepsi mesai (varsayılan true) / normal dağıtım. */
+  autoMesai?: boolean;
   solverTimeMs: number;
   /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
   equalizeWeekend: boolean;
@@ -163,6 +183,8 @@ export interface MonthCalendar {
   month: number; // 1..12
   daysInMonth: number;
   days: DayInfo[]; // index = day-1
+  /** İzne bitişik hafta sonu kuralı (yoksa: iki taraf, en yakın) */
+  leaveWeekend?: LeaveWeekendRule;
 }
 
 /** Önceki ayın sonundan taşan bilgiler. */
