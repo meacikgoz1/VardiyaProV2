@@ -126,7 +126,7 @@ export interface Settings {
    * bulunamazsa yazılabilir; 'nearest' hep boş; 'adjacent' yalnızca izin hafta sonuna değiyorsa boş.
    */
   leaveWeekendTouch?: LeaveWeekendRule['touch'] | 'ifNeeded';
-  /** İzinden önceki cuma nöbeti: hiç yazma / gerekirse yaz (varsayılan) / serbestçe yaz. */
+  /** İzinden önceki cuma nöbeti: hiç yazma / gerekirse yaz / serbestçe yaz (varsayılan; resmî olarak engel yok). */
   fridayBeforeLeave?: 'never' | 'ifNeeded' | 'free';
   /** Açıksa eşitlik için girilen mesai sayısından fazlası yazılabilir. Varsayılan kapalı: tam girilen sayı. */
   extraMesai?: boolean;
@@ -401,7 +401,6 @@ export type SolveResult =
 /** Oluştururken kullanıcının girdisinden farklı yapılan işler ("bu yüzden böyle yaptım") */
 export type BuildNote =
   | { kind: 'clamp'; day: number; want: number; got: number }
-  | { kind: 'friday'; day: number; staffId: string }
   | { kind: 'midweek'; day: number; staffId: string }
   | { kind: 'gunAsiri'; day: number; staffId: string }
   | { kind: 'pinDropped'; staffId: string; days: number[] }

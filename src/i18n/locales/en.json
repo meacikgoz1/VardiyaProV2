@@ -498,7 +498,7 @@
         "o_free": "Yes, like any day",
         "o_never": "No, never",
         "ex_ifNeeded": "Ayşe's leave starts on 7 December. A schedule without on-call on Friday 4 is tried first; it is used only if there is no other way. Saturday is rest.",
-        "ex_free": "On-call can be assigned on Friday 4 December. It ends on Saturday morning; Saturday is rest.",
+        "ex_free": "Friday 4 December is a normal day, so on-call can be assigned. It ends on Saturday morning; Saturday is rest. If Ayşe wants that day off, add a day-off request.",
         "ex_never": "No on-call on Friday 4 December. If there is no other way, the app stops and asks you."
       },
       "gunAsiri": {
@@ -607,12 +607,12 @@
       "all": "See all",
       "fix": "Assign the free person",
       "ok": "Got it",
-      "n_friday": "{{name}} is on call on {{date}}, right before leave: I found no other schedule.",
       "n_gunAsiri": "{{name}} is on call on {{a}} and {{b}}: I found no schedule without it and you allowed it.",
       "n_pinDropped": "{{name}}: I skipped the day shifts you assigned on {{days}} because of leave or a day-off request.",
       "n_raised": "{{date}}: you asked for {{from}} day shifts but assigned {{to}} people, so I wrote {{to}}.",
       "n_longGap": "I found no schedule within the gap limit; some people are off longer, as you allowed.",
-      "n_midweek": "{{name}} works on {{date}}, in a weekend kept empty for mid-week leave: I found no other schedule."
+      "n_midweek": "{{name}} works on {{date}}, in a weekend kept empty for mid-week leave: I found no other schedule.",
+      "fillDuty": "Choose on-call by hand"
     },
     "letter": {
       "NOBET": "N",

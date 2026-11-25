@@ -123,8 +123,8 @@ describe('izinden önceki cuma nöbeti', () => {
   const free = { weekday: { nobet: 1, mesai: 0 }, halfHoliday: { nobet: 1, mesai: 0 }, saturday: { nobet: 1, mesai: 0 }, sunday: { nobet: 1, mesai: 0 }, holiday: { nobet: 1, mesai: 0 } };
   const easy: Partial<Settings> = { dowDemand: {}, demandDefaults: free, maxGap: 0, gapRule: { mode: 'none' }, solverTimeMs: 600 };
 
-  it('gerekmiyorsa yazılmaz', async () => {
-    const { cells } = okOf(await build([...others(), mk('samed', false)], { samed: { days: [2, 5] } }));
+  it('"yalnızca gerekirse" seçiliyse gerekmeyince yazılmaz', async () => {
+    const { cells } = okOf(await build([...others(), mk('samed', false)], { samed: { days: [2, 5] } }, { settings: { fridayBeforeLeave: 'ifNeeded' } }));
     expect(cells.mehmet[25].t).not.toBe('NOBET');
   });
 
@@ -133,17 +133,18 @@ describe('izinden önceki cuma nöbeti', () => {
     const staff = [mk('a', true, [[28, 31]]), mk('b', true, [[25, 25]]), mk('c', true, [[25, 25]]), mk('d', true, [[25, 25]]), mk('e', false)];
     const demand = { 26: { nobet: 0, mesai: 0 }, 27: { nobet: 0, mesai: 0 }, 19: { nobet: 0, mesai: 0 }, 20: { nobet: 0, mesai: 0 }, 24: { nobet: 0, mesai: 0 } };
     const { cells, notes } = okOf(await build(staff, {}, { settings: easy, demand }));
-    expect(notes).toContainEqual({ kind: 'friday', day: 25, staffId: 'a' });
+    // Resmî olarak yazılabilir: kullanıcıya istisna gibi bildirilmez
+    expect(notes).toEqual([]);
     expect(cells.a[25].t).toBe('NOBET');
     expect(cells.a[26].t).toBe('DINLENME');
     expect(cells.a[27].t).toBe('BOS');
     expect(cells.a[28].t).toBe('IZIN');
   });
 
-  it('gün aşırıya izin verilmişse bile önce cuma nöbeti denenir', async () => {
+  it('gün aşırıya izin verilmişse bile önce cuma nöbeti denenir ("yalnızca gerekirse" seçili)', async () => {
     const seen: string[] = [];
     await runBuild({
-      year: 2026, month: 12, staff: others(), settings: { ...settings, gunAsiriMode: 'soft', gapMode: 'soft' }, holidays: [], demand: {}, cells: null, overrides: {},
+      year: 2026, month: 12, staff: others(), settings: { ...settings, fridayBeforeLeave: 'ifNeeded', gunAsiriMode: 'soft', gapMode: 'soft' }, holidays: [], demand: {}, cells: null, overrides: {},
       prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
       solve: async (i) => {
         seen.push(`${i.settings.gunAsiriMode}/${i.settings.nobetBeforeLeaveWeekend ? 'cuma' : '-'}`);
@@ -153,6 +154,19 @@ describe('izinden önceki cuma nöbeti', () => {
     // Her yol üç farklı başlangıçla denenir
     expect(seen.slice(0, 6)).toEqual(['hard/-', 'hard/-', 'hard/-', 'hard/cuma', 'hard/cuma', 'hard/cuma']);
     expect(seen.slice(3).every((x) => x.endsWith('cuma'))).toBe(true);
+  });
+
+  it('varsayılan: cuma normal gündür, ayrıca denenmez', async () => {
+    const seen: boolean[] = [];
+    await runBuild({
+      year: 2026, month: 12, staff: others(), settings, holidays: [], demand: {}, cells: null, overrides: {},
+      prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
+      solve: async (i) => {
+        seen.push(!!i.settings.nobetBeforeLeaveWeekend);
+        return { ok: false, diagnoses: [{ message: '', suggestion: '', code: 'SEARCH_FAILED' }] };
+      },
+    });
+    expect(seen.every(Boolean)).toBe(true);
   });
 
   it('izin (hafta içi) gününden bir gün önce nöbet yine yasak', async () => {

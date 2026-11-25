@@ -134,6 +134,56 @@ function HlRow({ mode, style, children }: { mode: 'none' | 'hot' | 'dim'; style:
   );
 }
 
+/** Bir gün sütunu parlar, diğer günler solar (kişi seçili değilse). Yalnızca opacity. */
+function DayGlow({ day, total }: { day: number | null; total: number }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const [o] = useState(() => new Animated.Value(0));
+  const [pulse] = useState(() => new Animated.Value(0));
+  // Solarken son gün yerinde kalsın
+  const [shown, setShown] = useState<number | null>(day);
+  if (day !== null && day !== shown) setShown(day);
+  const on = day !== null;
+  useEffect(() => {
+    if (reduced) {
+      o.setValue(on ? 1 : 0);
+      return;
+    }
+    Animated.timing(o, { toValue: on ? 1 : 0, duration: 320, easing: EASE_OPEN, useNativeDriver: useNative }).start();
+    if (!on) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+        Animated.timing(pulse, { toValue: 0, duration: 550, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [on, reduced, o, pulse]);
+  if (shown === null) return null;
+  const fade = { position: 'absolute' as const, top: HEAD_H, bottom: 0, backgroundColor: t.surface, opacity: 0.78 };
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: o }]}>
+      <View style={[fade, { left: 0, width: (shown - 1) * COL }]} />
+      <View style={[fade, { left: shown * COL, width: (total - shown) * COL }]} />
+      <Animated.View
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: (shown - 1) * COL,
+          width: COL,
+          borderRadius: 10,
+          borderWidth: 2,
+          borderColor: t.primary,
+          backgroundColor: t.primarySoft,
+          opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }),
+        }}
+      />
+    </Animated.View>
+  );
+}
+
 const Cell = memo(function Cell({
   type,
   locked,
@@ -202,18 +252,23 @@ export default function ScheduleScreen() {
   const focus = useApp((s) => s.focus);
   const hlStaff = useApp((s) => s.highlightStaff);
   const hlMode = (id: string): 'none' | 'hot' | 'dim' => (!hlStaff ? 'none' : id === hlStaff ? 'hot' : 'dim');
+  const hlDay = useApp((s) => s.highlightDay);
+  const hlSeq = useApp((s) => s.highlightSeq);
+  const hlOn = !!hlStaff || hlDay !== null;
   // Vurgu 4 sn sürer, sonra yumuşakça normale döner; sayfadan çıkınca da temizlenir
   useEffect(() => {
-    if (!hlStaff) return;
+    if (!hlOn) return;
     const id = setTimeout(() => useApp.getState().setHighlight(null), 4000);
     return () => clearTimeout(id);
-  }, [hlStaff]);
+  }, [hlOn, hlSeq]);
   useEffect(() => () => useApp.getState().setHighlight(null), []);
   const running = useApp((s) => s.generation.running);
   const ctx = usePlanContext();
   const cells = plan.cells;
   const days = ctx.calendar.days;
   const hScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const vScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const gridY = useRef(0);
 
   const [sel, setSel] = useState<{ staffId: string; day: number } | null>(null);
   const [msg, setMsg] = useState<{ tone: 'bad' | 'soft'; text: string; confirm?: SheetOption } | null>(null);
@@ -233,6 +288,18 @@ export default function ScheduleScreen() {
     const id = setTimeout(() => hScroll.current?.scrollTo({ x, animated: !reduced }), 120);
     return () => clearTimeout(id);
   }, [focus, width, reduced]);
+
+  // Nota dokununca: ilgili güne ve satıra kaydır (sheet kapanırken başlamasın diye kısa gecikme)
+  const rowIds = ctx.staff.map((s) => s.id).join('|');
+  useEffect(() => {
+    if (hlDay === null) return;
+    const id = setTimeout(() => {
+      hScroll.current?.scrollTo({ x: Math.max(0, (hlDay - 1) * COL - (width - NAME_W - TOT_W - 40) / 2), animated: !reduced });
+      const row = hlStaff ? Math.max(0, rowIds.split('|').indexOf(hlStaff)) : 0;
+      vScroll.current?.scrollTo({ y: Math.max(0, gridY.current + (hlStaff ? HEAD_H + row * ROW_H - 200 : -24)), animated: !reduced });
+    }, 220);
+    return () => clearTimeout(id);
+  }, [hlDay, hlStaff, hlSeq, rowIds, width, reduced]);
 
   // Eksik kapandıysa odağı bırak
   useEffect(() => {
@@ -382,7 +449,7 @@ export default function ScheduleScreen() {
   const shortList = focus ? [] : explainShortDays(ctx, cells);
 
   return (
-    <Screen>
+    <Screen scrollRef={vScroll}>
       {header}
       {focus && missing > 0 ? (
         <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', padding: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.primarySoft, marginBottom: 12 }}>
@@ -398,7 +465,12 @@ export default function ScheduleScreen() {
         </View>
       ) : null}
 
-      <ShortDays ctx={ctx} cells={cells} list={shortList} notes={focus ? [] : (plan.buildNotes ?? [])} readOnly={readOnly} onShowDay={(day) => useApp.getState().setFocus({ day, staffId: null })} />
+      <ShortDays ctx={ctx} cells={cells} list={shortList}
+        notes={focus ? [] : (plan.buildNotes ?? [])}
+        readOnly={readOnly}
+        onShowDay={(day) => useApp.getState().setFocus({ day, staffId: null })}
+        onLocate={(staffId, day) => useApp.getState().setHighlight(staffId, day)}
+      />
 
       {conflicted ? (
         <View style={{ marginBottom: 12 }}>
@@ -416,7 +488,12 @@ export default function ScheduleScreen() {
           style={{ marginBottom: 12 }}
         />
       ) : null}
-      <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 14, backgroundColor: t.surface, overflow: 'hidden', marginHorizontal: -4 }}>
+      <View
+        onLayout={(e) => {
+          gridY.current = e.nativeEvent.layout.y;
+        }}
+        style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 14, backgroundColor: t.surface, overflow: 'hidden', marginHorizontal: -4 }}
+      >
         {/* İsim sütunu */}
         <View style={{ width: NAME_W, borderRightWidth: 1, borderRightColor: t.border }}>
           <View style={{ height: HEAD_H, justifyContent: 'center', paddingLeft: 12, borderBottomWidth: 1, borderBottomColor: t.border }}>
@@ -439,7 +516,7 @@ export default function ScheduleScreen() {
             <View style={{ flexDirection: 'row', height: HEAD_H, borderBottomWidth: 1, borderBottomColor: t.border }}>
               {days.map((d) => {
                 const off = d.dow === 0 || d.dow === 6 || d.kind === 'holiday';
-                const hot = focus?.day === d.day;
+                const hot = focus?.day === d.day || hlDay === d.day;
                 return (
                   <View key={d.day} style={{ width: COL, alignItems: 'center', justifyContent: 'center', backgroundColor: off ? t.surfaceAlt : 'transparent' }}>
                     <T size={11} color={hot ? t.primary : t.textMuted} style={{ lineHeight: 13 }}>
@@ -463,7 +540,7 @@ export default function ScheduleScreen() {
                       <Cell
                         type={type}
                         locked={!!c?.locked}
-                        glow={!!focus && focus.day === d.day && focusStaff === s.id}
+                        glow={(!!focus && focus.day === d.day && focusStaff === s.id) || (hlDay === d.day && hlStaff === s.id)}
                         selected={sel?.staffId === s.id && sel.day === d.day}
                         letter={type === 'BOS' ? '' : tr(`v3.letter.${type}`)}
                         label={`${s.name}, ${fmtDayShort(year, month, d.day, locale)}, ${tr(`v3.cell.${type}`)}`}
@@ -478,6 +555,7 @@ export default function ScheduleScreen() {
                 })}
               </HlRow>
             ))}
+            <DayGlow day={hlStaff ? null : hlDay} total={days.length} />
           </View>
         </ScrollView>
 

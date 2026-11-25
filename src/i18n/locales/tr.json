@@ -497,7 +497,7 @@
         "o_free": "Evet, normal gün gibi",
         "o_never": "Hayır, hiç yazılmasın",
         "ex_ifNeeded": "Ayşe 7 Aralık'ta izne çıkıyor. Önce 4 Aralık Cuma'ya nöbet yazmadan çözüm aranır, bulunamazsa yazılır. Cumartesi dinlenmedir.",
-        "ex_free": "4 Aralık Cuma'ya nöbet yazılabilir. Nöbet cumartesi sabahı biter, cumartesi dinlenmedir.",
+        "ex_free": "4 Aralık Cuma normal bir gündür, nöbet yazılabilir. Nöbet cumartesi sabahı biter, cumartesi dinlenmedir. Ayşe o günü boş isterse boş gün isteği girilir.",
         "ex_never": "4 Aralık Cuma'ya nöbet yazılmaz. Başka çözüm yoksa program durur ve sana sorar."
       },
       "gunAsiri": {
@@ -606,12 +606,12 @@
       "all": "Hepsini gör",
       "fix": "Boştaki kişiyi yaz",
       "ok": "Anladım",
-      "n_friday": "{{name}}, izninden önceki {{date}} nöbetçi: başka uyan liste bulamadım.",
       "n_gunAsiri": "{{name}}, {{a}} ve {{b}} gün aşırı nöbetçi: gün aşırısız liste bulamadım, iznin vardı.",
       "n_pinDropped": "{{name}}: {{days}} için verdiğin mesaiyi yazmadım, o günlerde izinli ya da boş gün istemiş.",
       "n_raised": "{{date}}: {{from}} mesai istemiştin ama {{to}} kişiye mesai günü verdiğin için {{to}} yazdım.",
       "n_longGap": "Boşluk sınırını aşmadan liste bulamadım; bazı kişiler daha uzun boş kaldı, iznin vardı.",
-      "n_midweek": "{{name}}, hafta ortası izni nedeniyle boş kalacak hafta sonuna denk gelen {{date}} görevli: başka uyan liste bulamadım."
+      "n_midweek": "{{name}}, hafta ortası izni nedeniyle boş kalacak hafta sonuna denk gelen {{date}} görevli: başka uyan liste bulamadım.",
+      "fillDuty": "Elle nöbetçi seç"
     },
     "letter": {
       "NOBET": "N",

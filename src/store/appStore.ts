@@ -77,6 +77,9 @@ interface AppStore {
   focus: FocusCell | null;
   /** Çizelgede kısa süre parlatılan kişi (Bugün ekranından gelince); diğerleri solar */
   highlightStaff: string | null;
+  /** Parlayan gün sütunu (kişi de varsa o hücre); `highlightSeq` aynı nota yeniden dokununca tazeler */
+  highlightDay: number | null;
+  highlightSeq: number;
   /** Yeni oluşturulan çizelgenin notları bir kez kendiliğinden açılır */
   showNotes: boolean;
   /** Son başarısız oluşturmada denenen yollar (sorun ekranı) */
@@ -100,7 +103,7 @@ interface AppStore {
   generate: (opts?: { acceptClamp?: boolean; demandPatch?: Record<number, DayDemand> }) => Promise<GenerateOutcome>;
   cancelGeneration: () => void;
   setFocus: (f: FocusCell | null) => void;
-  setHighlight: (staffId: string | null) => void;
+  setHighlight: (staffId: string | null, day?: number | null) => void;
   showToast: (message: string, undo?: () => void | Promise<void>) => void;
   dismissToast: () => void;
   removeSwap: (id: string) => Promise<void>;
@@ -147,6 +150,8 @@ export const useApp = create<AppStore>((set, get) => {
     generation: { running: false, fraction: 0, stage: 'prepare' },
     focus: null,
     highlightStaff: null,
+    highlightDay: null,
+    highlightSeq: 0,
     showNotes: false,
     lastTried: [],
     toast: null,
@@ -324,7 +329,7 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     setFocus: (focus) => set({ focus }),
-    setHighlight: (highlightStaff) => set({ highlightStaff }),
+    setHighlight: (highlightStaff, highlightDay = null) => set((s) => ({ highlightStaff, highlightDay, highlightSeq: s.highlightSeq + 1 })),
 
     showToast: (message, undo) => set({ toast: { id: ++toastSeq, message, undo } }),
     dismissToast: () => set({ toast: null }),

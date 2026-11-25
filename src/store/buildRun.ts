@@ -163,7 +163,7 @@ export async function runBuild(a: BuildArgs): Promise<BuildResult> {
   const asked = calOf();
 
   // Sıra: kuralların tümüyle → izin öncesi cuma nöbetiyle → kullanıcının onayladığı gevşetmelerle
-  const fridayRule = a.settings.fridayBeforeLeave ?? 'ifNeeded';
+  const fridayRule = a.settings.fridayBeforeLeave ?? 'free';
   const strict: Settings = {
     ...a.settings,
     mesaiDemandMode: a.settings.extraMesai ? 'min' : 'exact',
@@ -247,7 +247,7 @@ export async function runBuild(a: BuildArgs): Promise<BuildResult> {
           }),
         };
       notes.push(...clamps);
-      notes.push(...usedExceptions(result.cells, staff, calOf({ ...a.settings, leaveWeekendTouch: 'nearest' }), cal, a.prev, fridayRule));
+      notes.push(...usedExceptions(result.cells, staff, calOf({ ...a.settings, leaveWeekendTouch: 'nearest' }), a.prev));
       if (settings.gapMode === 'soft' && result.warnings.length) notes.push({ kind: 'longGap' });
       return { ...result, cells: keepManualLocks(result.cells, manual), notes };
     }
@@ -256,19 +256,18 @@ export async function runBuild(a: BuildArgs): Promise<BuildResult> {
   return { ...result, notes: tried.length ? [{ kind: 'tried', steps: tried }] : [] };
 }
 
-/** Çizelgede gerçekten kullanılan istisnalar: izin öncesi cuma, hafta ortası izne yakın hafta sonu, gün aşırı */
-function usedExceptions(cells: Cells, staff: Staff[], nearest: MonthCalendar, used: MonthCalendar, prev: PrevMonthInfo, fridayRule: string): BuildNote[] {
+/**
+ * Çizelgede gerçekten kullanılan istisnalar: hafta ortası izne yakın hafta sonu ve gün aşırı.
+ * İzinden önceki cuma nöbeti resmî olarak yazılabilir; istisna sayılmaz, bildirilmez.
+ */
+function usedExceptions(cells: Cells, staff: Staff[], nearest: MonthCalendar, prev: PrevMonthInfo): BuildNote[] {
   const out: BuildNote[] = [];
   for (const s of staff) {
     const near = computeBlocks(s, nearest, prev).byDay;
-    const by = computeBlocks(s, used, prev).byDay;
     for (const di of nearest.days) {
       const t = cells[s.id]?.[di.day]?.t;
       if (t !== 'NOBET' && t !== 'MESAI') continue;
-      const next = di.day + 1;
-      // Nöbetin bittiği günü de kapsar (ör. cuma nöbeti, kapalı cumartesiye taşar)
-      if (near[di.day] === 'IZIN_HS' || (t === 'NOBET' && near[next] === 'IZIN_HS' && !by[next])) out.push({ kind: 'midweek', day: di.day, staffId: s.id });
-      else if (t === 'NOBET' && fridayRule === 'ifNeeded' && by[next] === 'IZIN_HS') out.push({ kind: 'friday', day: di.day, staffId: s.id });
+      if (near[di.day] === 'IZIN_HS') out.push({ kind: 'midweek', day: di.day, staffId: s.id });
       if (t === 'NOBET' && cells[s.id]?.[di.day + 2]?.t === 'NOBET') out.push({ kind: 'gunAsiri', day: di.day, staffId: s.id });
     }
   }

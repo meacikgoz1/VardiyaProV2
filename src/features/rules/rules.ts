@@ -82,10 +82,10 @@ export const RULES: RuleDef[] = [
   {
     id: 'friday',
     section: 'leave',
-    options: ['ifNeeded', 'free', 'never'],
-    get: (s) => s.fridayBeforeLeave ?? 'ifNeeded',
+    options: ['free', 'ifNeeded', 'never'],
+    get: (s) => s.fridayBeforeLeave ?? 'free',
     set: (_s, v) => ({ fridayBeforeLeave: v as Settings['fridayBeforeLeave'] }),
-    example: (s) => strip(leaveExample(s, [7, 11], [3, 11], 4), s.fridayBeforeLeave === 'free' ? 'yes' : s.fridayBeforeLeave === 'never' ? 'no' : 'maybe'),
+    example: (s) => strip(leaveExample(s, [7, 11], [3, 11], 4), s.fridayBeforeLeave === 'ifNeeded' ? 'maybe' : s.fridayBeforeLeave === 'never' ? 'no' : 'yes'),
     visible: (s) => s.leaveWeekend !== 'none',
   },
   {
@@ -233,7 +233,7 @@ export function monthTarget(s: Settings): number {
 export function defaultRules(s: Settings): Settings {
   return {
     ...s,
-    leaveWeekend: 'both', leaveWeekendTouch: 'ifNeeded', fridayBeforeLeave: 'ifNeeded',
+    leaveWeekend: 'both', leaveWeekendTouch: 'ifNeeded', fridayBeforeLeave: 'free',
     gunAsiriMode: 'hard', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
     extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeWeekend: false, equalizeHoliday: false,
   };

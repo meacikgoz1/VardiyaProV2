@@ -2,9 +2,9 @@
  * Çizelgenin üstündeki açıklama: hangi gün neden eksik. Kimse kalmadıysa bunu söyler; boşta biri
  * varsa tek dokunuşla yazdırır (geri alınabilir).
  */
-import { Info, UserPlus } from 'lucide-react-native';
+import { ChevronRight, Info, UserPlus } from 'lucide-react-native';
 import React from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import type { BuildNote, Cells } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { commitCells, useApp } from '../../store/appStore';
@@ -17,7 +17,7 @@ import type { AbsentReason, DayExplanation } from './explainDay';
 
 const ORDER: AbsentReason[] = ['leave', 'leaveWeekend', 'request', 'duty', 'rest', 'mesai', 'lockedOff', 'rule'];
 
-export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ctx: PlanContext; cells: Cells; list: DayExplanation[]; notes: BuildNote[]; readOnly: boolean; onShowDay: (day: number) => void }) {
+export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay, onLocate }: { ctx: PlanContext; cells: Cells; list: DayExplanation[]; notes: BuildNote[]; readOnly: boolean; onShowDay: (day: number) => void; /** Çizelgede o satırı/günü parlat */ onLocate: (staffId: string | null, day: number) => void }) {
   const th = useTheme();
   const { t: tr, locale } = useI18n();
   // Yeni oluşturulan çizelgede bir kez kendiliğinden açılır
@@ -27,24 +27,54 @@ export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ct
   const nameOf = (id: string) => shortName(ctx.staff.find((s) => s.id === id)?.name ?? '');
   const dayText = (d: number) => fmtDayShort(year, month, d, locale);
   // 'clamp' günleri aşağıda kişi kişi açıklanır; burada tekrar edilmez
-  const lines = notes.flatMap((n): string[] => {
+  const lines = notes.flatMap((n): { text: string; staffId: string | null; day: number | null }[] => {
     switch (n.kind) {
-      case 'friday':
-        return [tr('v3.short.n_friday', { name: nameOf(n.staffId), date: dayText(n.day) })];
       case 'midweek':
-        return [tr('v3.short.n_midweek', { name: nameOf(n.staffId), date: dayText(n.day) })];
+        return [{ text: tr('v3.short.n_midweek', { name: nameOf(n.staffId), date: dayText(n.day) }), staffId: n.staffId, day: n.day }];
       case 'gunAsiri':
-        return [tr('v3.short.n_gunAsiri', { name: nameOf(n.staffId), a: dayText(n.day), b: dayText(n.day + 2) })];
+        return [{ text: tr('v3.short.n_gunAsiri', { name: nameOf(n.staffId), a: dayText(n.day), b: dayText(n.day + 2) }), staffId: n.staffId, day: n.day }];
       case 'pinDropped':
-        return [tr('v3.short.n_pinDropped', { name: nameOf(n.staffId), days: compactDays(n.days) })];
+        return [{ text: tr('v3.short.n_pinDropped', { name: nameOf(n.staffId), days: compactDays(n.days) }), staffId: n.staffId, day: n.days[0] }];
       case 'raised':
-        return [tr('v3.short.n_raised', { date: dayText(n.day), from: n.from, to: n.to })];
+        return [{ text: tr('v3.short.n_raised', { date: dayText(n.day), from: n.from, to: n.to }), staffId: null, day: n.day }];
       case 'longGap':
-        return [tr('v3.short.n_longGap')];
+        return [{ text: tr('v3.short.n_longGap'), staffId: null, day: null }];
       default:
         return [];
     }
   });
+  const locate = (staffId: string | null, day: number) => {
+    setOpen(false);
+    onLocate(staffId, day);
+  };
+  /** Dokununca çizelgede ilgili yere gider */
+  const tappable = (key: string, label: string, staffId: string | null, day: number | null, children: React.ReactNode) =>
+    day === null ? (
+      <View key={key} style={{ marginTop: 8 }}>
+        {children}
+      </View>
+    ) : (
+      <Pressable
+        key={key}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. ${tr('v3.short.showDay')}`}
+        onPress={() => locate(staffId, day)}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}
+      >
+        <View style={{ flex: 1 }}>{children}</View>
+        <ChevronRight size={18} strokeWidth={ICON} color={th.textMuted} />
+      </Pressable>
+    );
+  const line = (x: (typeof lines)[number]) =>
+    tappable(
+      x.text,
+      x.text,
+      x.staffId,
+      x.day,
+      <T size={14} tabular style={{ lineHeight: 20 }}>
+        {x.text}
+      </T>,
+    );
   if (!list.length && !lines.length) return null;
   const title = list.length ? tr('v3.short.title', { count: list.length }) : tr('v3.short.didTitle');
   const anyDuty = list.some((x) => x.missing === 'NOBET');
@@ -74,14 +104,22 @@ export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ct
   };
 
   const block = (x: DayExplanation, full: boolean) => (
-    <View key={x.day} style={{ marginTop: 10 }}>
-      <T size={14} weight="600" tabular>
-        {fmtDayLong(year, month, x.day, locale)}
-      </T>
-      <T size={13} tabular style={{ lineHeight: 19 }}>
-        {headline(x)} {verdict(x)}
-      </T>
-      <Muted>{why(x)}</Muted>
+    <View key={x.day} style={{ marginTop: 4 }}>
+      {tappable(
+        `d${x.day}`,
+        fmtDayLong(year, month, x.day, locale),
+        null,
+        x.day,
+        <>
+          <T size={14} weight="600" tabular>
+            {fmtDayLong(year, month, x.day, locale)}
+          </T>
+          <T size={13} tabular style={{ lineHeight: 19 }}>
+            {headline(x)} {verdict(x)}
+          </T>
+          <Muted>{why(x)}</Muted>
+        </>,
+      )}
       {full && !readOnly
         ? (x.byReason.free ?? []).map((id) => (
             <Button
@@ -96,7 +134,7 @@ export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ct
         : null}
       {full && x.missing === 'NOBET' && !readOnly ? (
         <LinkButton
-          title={tr('v3.short.showDay')}
+          title={tr('v3.short.fillDuty')}
           onPress={() => {
             setOpen(false);
             onShowDay(x.day);
@@ -116,7 +154,7 @@ export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ct
           </T>
         </View>
         {list.slice(0, 2).map((x) => block(x, false))}
-        {list.length ? null : lines.slice(0, 2).map((x) => <T key={x} size={13} style={{ marginTop: 8, lineHeight: 19 }}>{x}</T>)}
+        {list.length ? null : lines.slice(0, 2).map(line)}
         {list.length > 2 || lines.length > 0 ? <LinkButton title={tr('v3.short.all')} onPress={() => setOpen(true)} /> : list.some((x) => x.byReason.free?.length) ? <LinkButton title={tr('v3.short.fix')} onPress={() => setOpen(true)} /> : null}
       </View>
       <Sheet visible={open} onClose={() => setOpen(false)} closeLabel={tr('v3.common.close')}>
@@ -128,11 +166,7 @@ export function ShortDays({ ctx, cells, list, notes, readOnly, onShowDay }: { ct
             <T size={15} weight="600" style={{ marginTop: 12 }}>
               {tr('v3.short.didTitle')}
             </T>
-            {lines.map((x) => (
-              <T key={x} size={14} tabular style={{ marginTop: 6, lineHeight: 20 }}>
-                {x}
-              </T>
-            ))}
+            {lines.map(line)}
           </>
         ) : null}
         {list.length ? <Muted style={{ marginTop: 12 }}>{tr('v3.short.lead')}</Muted> : null}
