@@ -437,6 +437,12 @@
       "BOS": ""
     },
     "stage": {
+      "s0": "Kurallar hazırlanıyor…",
+      "s1": "İzin ve istekler okunuyor…",
+      "s2": "Nöbetler dağıtılıyor…",
+      "s3": "Dinlenme süreleri kontrol ediliyor…",
+      "s4": "Mesai dengesi eşitleniyor…",
+      "s5": "Son kontrol yapılıyor…",
       "prepare": "Kurallar hazırlanıyor…",
       "distribute": "Nöbetler dağıtılıyor…",
       "check": "Kurallar kontrol ediliyor…"
@@ -649,6 +655,9 @@
       "kindLeave": "İzin / rapor",
       "kindRequest": "Boş gün isteği",
       "kindLeaveSub": "Yıllık izin veya rapor: bu günlere kesinlikle görev yazılmaz.",
+      "kindPin": "Nöbet günü ver",
+      "addPin": "Nöbet günü ver",
+      "kindPinSub": "Kişinin nöbet tutacağı günleri sen seç, kalan nöbetleri çizelge doldursun. İzin ve istek günleri seçilemez.",
       "kindRequestSub": "Kişinin boş kalmak istediği günler: bu günlere görev yazılmaz.",
       "leaveRow": "İzin / istek",
       "specialRow": "Özel ihtiyaç",

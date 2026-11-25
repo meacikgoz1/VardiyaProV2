@@ -438,6 +438,12 @@
       "BOS": ""
     },
     "stage": {
+      "s0": "Preparing the rules…",
+      "s1": "Reading leave and requests…",
+      "s2": "Distributing on-call duty…",
+      "s3": "Checking rest periods…",
+      "s4": "Balancing overtime…",
+      "s5": "Final check…",
       "prepare": "Preparing rules…",
       "distribute": "Assigning duties…",
       "check": "Checking rules…"
@@ -659,6 +665,9 @@
       "kindLeave": "Leave / sick",
       "kindRequest": "Day-off request",
       "kindLeaveSub": "Annual or sick leave: no duty is ever assigned on these days.",
+      "kindPin": "Assign on-call days",
+      "addPin": "Assign on-call days",
+      "kindPinSub": "Pick the days this person is on call; the schedule fills in the rest. Leave and request days cannot be picked.",
       "kindRequestSub": "Days the person wants off: no duty is assigned on these days.",
       "leaveRow": "Leave / requests",
       "specialRow": "Special staffing",

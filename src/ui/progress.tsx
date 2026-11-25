@@ -155,3 +155,147 @@ export function SmoothBar({ bar }: { bar: Animated.Value }) {
     </View>
   );
 }
+
+/* ---------- Parçaların birleşip çizelge olması ---------- */
+
+const ROWS = 5;
+const COLS = 11;
+const GAP = 5;
+const frac = (n: number) => n - Math.floor(n);
+const hash = (i: number, k: number) => frac(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453);
+
+type Kind = 'NOBET' | 'MESAI' | 'DINLENME';
+type Piece = { r: number; c: number; kind: Kind; start: number; dx: number; dy: number; rot: number };
+
+/** Gerçek bir çizelge gibi görünen sabit desen: nöbet (kırmızı), ertesi gün dinlenme (yeşil), kalanı mesai (sarı). */
+const PIECES: Piece[] = (() => {
+  const out: Piece[] = [];
+  const redRow = (c: number) => (c * 2 + (c > 5 ? 1 : 0)) % ROWS;
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      const i = r * COLS + c;
+      let kind: Kind | null = null;
+      if (redRow(c) === r) kind = 'NOBET';
+      else if (c > 0 && redRow(c - 1) === r) kind = 'DINLENME';
+      else if (hash(i, 3) > 0.28) kind = 'MESAI';
+      if (!kind) continue;
+      out.push({
+        r,
+        c,
+        kind,
+        start: (c / COLS) * 0.66 + hash(i, 1) * 0.14,
+        dx: (hash(i, 5) - 0.5) * 200,
+        dy: (hash(i, 7) - 0.5) * 90,
+        rot: (hash(i, 9) - 0.5) * 200,
+      });
+    }
+  }
+  return out;
+})();
+
+const WINDOW = 0.2;
+
+function Chip({ p, bar, size, reduced }: { p: Piece; bar: Animated.Value; size: number; reduced: boolean }) {
+  const t = useTheme();
+  const a = p.start;
+  const b = Math.min(1, p.start + WINDOW);
+  const ip = (out: number[]) => bar.interpolate({ inputRange: [a, b], outputRange: out, extrapolate: 'clamp' });
+  const color = p.kind === 'NOBET' ? t.cell.NOBET.fg : p.kind === 'MESAI' ? t.cell.MESAI.fg : t.cell.DINLENME.fg;
+  const opacity = bar.interpolate({ inputRange: [a, a + (b - a) * 0.5], outputRange: [0, p.kind === 'MESAI' ? 0.8 : 0.95], extrapolate: 'clamp' });
+  const transform = reduced
+    ? []
+    : [
+        { translateX: ip([p.dx, 0]) },
+        { translateY: ip([p.dy, 0]) },
+        { rotate: ip([p.rot, 0]).interpolate({ inputRange: [-200, 200], outputRange: ['-200deg', '200deg'] }) },
+        { scale: ip([0.45, 1]) },
+      ];
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: p.c * (size + GAP),
+        top: p.r * (size + GAP),
+        width: size,
+        height: size,
+        borderRadius: 6,
+        backgroundColor: color,
+        opacity,
+        transform,
+      }}
+    />
+  );
+}
+
+/** Aşama metni: değişince yukarıdan aşağı yumuşakça yer değiştirir */
+export function StageText({ label }: { label: string }) {
+  const reduced = useReduceMotion();
+  const [p] = useState(() => new Animated.Value(1));
+  const [shown, setShown] = useState(label);
+  const [prev, setPrev] = useState<string | null>(null);
+  if (shown !== label) {
+    setPrev(shown);
+    setShown(label);
+  }
+  useLayoutEffect(() => {
+    if (prev === null || reduced) {
+      p.setValue(1);
+      return;
+    }
+    p.setValue(0);
+    const an = Animated.timing(p, { toValue: 1, duration: 260, easing: EASE_SHEET, useNativeDriver: useNative });
+    an.start();
+    return () => an.stop();
+  }, [shown, prev, reduced, p]);
+  return (
+    <Animated.View style={{ opacity: p, transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+      <T size={15} muted>
+        {shown}
+      </T>
+    </Animated.View>
+  );
+}
+
+/**
+ * Oluşturma animasyonu: dağınık renkli parçalar (nöbet kırmızı, dinlenme yeşil, mesai sarı) ilerleme
+ * arttıkça yerlerine uçup küçük bir çizelge olarak birleşir. Yalnızca transform ve opacity.
+ */
+export function ScheduleAssembly({ bar }: { bar: Animated.Value }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const [w, setW] = useState(0);
+  const size = Math.max(8, Math.min(28, (w - GAP * (COLS - 1)) / COLS));
+  const height = ROWS * size + (ROWS - 1) * GAP;
+  return (
+    <View
+      onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{ height: height + 4, justifyContent: 'center', alignItems: 'flex-start' }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      {w > 0 ? (
+        <View style={{ width: COLS * size + (COLS - 1) * GAP, height }}>
+          {/* Boş yuvalar: parçaların oturacağı yerler */}
+          {Array.from({ length: ROWS * COLS }, (_, i) => (
+            <View
+              key={i}
+              style={{
+                position: 'absolute',
+                left: (i % COLS) * (size + GAP),
+                top: Math.floor(i / COLS) * (size + GAP),
+                width: size,
+                height: size,
+                borderRadius: 6,
+                backgroundColor: t.surfaceAlt,
+              }}
+            />
+          ))}
+          {PIECES.map((p) => (
+            <Chip key={`${p.r}-${p.c}`} p={p} bar={bar} size={size} reduced={reduced} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}

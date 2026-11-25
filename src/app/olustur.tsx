@@ -42,7 +42,7 @@ import { useTheme } from '../ui/theme';
 import { fmtDayLong, fmtMonthYear } from '../ui/format';
 import { DowDemandList, dowCount } from '../features/build/DowDemand';
 import { LeaveStep } from '../features/build/LeaveStep';
-import { RollingNumber, SmoothBar, useSmoothProgress } from '../ui/progress';
+import { RollingNumber, ScheduleAssembly, SmoothBar, StageText, useSmoothProgress } from '../ui/progress';
 import { useBilling } from '../features/billing/billingStore';
 import { monthDaysIn } from '../store/planning';
 
@@ -63,6 +63,9 @@ function StepBar({ on }: { on: boolean }) {
 
 /** add: takvimden bir veya birden çok gün seçilir; edit: tek tarihin sayıları değişir / kaldırılır. */
 type DaySheet = { mode: 'add' | 'edit'; days: number[]; nobet: number; mesai: number; touched: boolean };
+
+const STAGE_AT = [0, 14, 30, 58, 78, 92];
+const stageIndex = (pct: number) => STAGE_AT.reduce((n, at, i) => (pct >= at ? i : n), 0);
 
 export default function BuildScreen() {
   const t = useTheme();
@@ -354,7 +357,8 @@ export default function BuildScreen() {
     body = (
       <>
         <Title size={26}>{tr('v3.build.t3')}</Title>
-        <List>
+        {busyBuild ? null : (
+          <List>
           {sum(tr('v3.build.month'), monthLabel)}
           {sum(tr('v3.build.team'), tr('v3.common.people', { count: activeCount }))}
           {sum(tr('v3.build.weekday'), `${tr('v3.build.nobetN', { count: dd.weekday.nobet })} · ${tr('v3.build.mesaiN', { count: dd.weekday.mesai })}`)}
@@ -362,18 +366,26 @@ export default function BuildScreen() {
           {sum(tr('v3.build.specialRow'), specialText)}
           {sum(tr('v3.build.leaveRow'), tr('v3.common.people', { count: absentCount }))}
           {sum(tr('v3.build.gapRow'), gapText)}
-        </List>
+          </List>
+        )}
         {cancelled && !busyBuild ? (
           <View style={{ marginTop: 16 }}>
             <Alert tone="info">{tr('v3.build.cancelled')}</Alert>
           </View>
         ) : null}
         {busyBuild ? (
-          <View style={{ marginTop: 20, gap: 10 }}>
-            <RollingNumber value={smooth.pct} suffix="%" size={44} />
-            <SmoothBar bar={smooth.bar} />
-            <Muted>{tr(`v3.stage.${phase === 'finishing' ? 'check' : generation.stage}`)}</Muted>
-          </View>
+          <EnterTransition from="below">
+            <View style={{ marginTop: 8, gap: 18 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+                <RollingNumber value={smooth.pct} suffix="%" size={52} />
+                <View style={{ flex: 1, alignItems: 'flex-end', paddingBottom: 8, marginLeft: 12 }}>
+                  <StageText label={tr(`v3.stage.s${stageIndex(smooth.pct)}`)} />
+                </View>
+              </View>
+              <ScheduleAssembly bar={smooth.bar} />
+              <SmoothBar bar={smooth.bar} />
+            </View>
+          </EnterTransition>
         ) : null}
       </>
     );

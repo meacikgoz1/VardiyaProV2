@@ -6,6 +6,7 @@
 import { Check, Plus } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
+import { computeBlocks } from '../../core/calendar';
 import type { Staff } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
@@ -15,7 +16,7 @@ import { Button, Gap, ICON, LinkButton, List, MonthGrid, Muted, Pill, Row, RowTe
 import { fmtDayLong, fmtMonth } from '../../ui/format';
 import { useTheme } from '../../ui/theme';
 
-export type AbsenceKind = 'leave' | 'request';
+export type AbsenceKind = 'leave' | 'request' | 'pin';
 
 /** İstek anahtarı kapalıysa kayıtlı istekler motor tarafından yok sayılır (Ekip ekranıyla aynı kural). */
 const requestsOf = (s: Staff) => (s.requestsEnabled ? s.requests : []);
@@ -41,21 +42,26 @@ export function LeaveStep() {
   const year = useApp((s) => s.year);
   const month = useApp((s) => s.month);
   const staff = useApp((s) => s.staff);
-  const { calendar } = usePlanContext();
+  const { calendar, prev } = usePlanContext();
+  const overrides = useApp((s) => s.plan.nobetOverrides);
   const [draft, setDraft] = useState<Draft | null>(null);
   const active = useMemo(() => staff.filter((s) => s.active), [staff]);
 
   const existing = (s: Staff | undefined, kind: AbsenceKind): number[] =>
-    s ? monthDaysIn(kind === 'leave' ? s.leaves : requestsOf(s), year, month) : [];
+    s ? (kind === 'pin' ? (overrides?.[s.id]?.days ?? []) : monthDaysIn(kind === 'leave' ? s.leaves : requestsOf(s), year, month)) : [];
 
   const entries = useMemo(
     () =>
       active.flatMap((s) =>
-        (['leave', 'request'] as const)
-          .map((kind) => ({ s, kind, days: monthDaysIn(kind === 'leave' ? s.leaves : requestsOf(s), year, month) }))
+        (['leave', 'request', 'pin'] as const)
+          .map((kind) => ({
+            s,
+            kind,
+            days: kind === 'pin' ? (overrides?.[s.id]?.days ?? []) : monthDaysIn(kind === 'leave' ? s.leaves : requestsOf(s), year, month),
+          }))
           .filter((e) => e.days.length > 0),
       ),
-    [active, year, month],
+    [active, year, month, overrides],
   );
 
   const pick = (staffId: string | null, kind: AbsenceKind, fixed = false) =>
@@ -65,7 +71,9 @@ export function LeaveStep() {
     if (!draft?.staffId) return;
     const s = useApp.getState().staff.find((x) => x.id === draft.staffId);
     if (!s) return;
-    if (draft.kind === 'leave') {
+    if (draft.kind === 'pin') {
+      await useApp.getState().setPinnedDays(s.id, draft.days);
+    } else if (draft.kind === 'leave') {
       await useApp.getState().saveStaff({ ...s, leaves: replaceMonthDays(s.leaves, year, month, draft.days) });
     } else {
       const requests = replaceMonthDays(requestsOf(s), year, month, draft.days);
@@ -75,7 +83,19 @@ export function LeaveStep() {
   };
 
   const person = draft?.staffId ? active.find((s) => s.id === draft.staffId) : undefined;
-  const kindLabel = (k: AbsenceKind) => tr(k === 'leave' ? 'v3.build.kindLeave' : 'v3.build.kindRequest');
+  const kindLabel = (k: AbsenceKind) => tr(k === 'leave' ? 'v3.build.kindLeave' : k === 'pin' ? 'v3.build.kindPin' : 'v3.build.kindRequest');
+  // Sabit nöbet günü seçilemeyen günler: kişinin izin/isteği veya ertesi gün izin/istek
+  const blockedPin = useMemo(() => {
+    const st = person;
+    if (!st) return new Set<number>();
+    const by = computeBlocks(st, calendar, prev).byDay;
+    const out = new Set<number>();
+    for (let d = 1; d <= calendar.daysInMonth; d++) {
+      const n = by[d + 1];
+      if (by[d] || n === 'IZIN' || n === 'IZIN_HS' || n === 'ISTEK') out.add(d);
+    }
+    return out;
+  }, [person, calendar, prev]);
 
   return (
     <>
@@ -85,13 +105,20 @@ export function LeaveStep() {
         {entries.map(({ s, kind, days }) => (
           <Row key={`${s.id}-${kind}`} label={`${s.name}, ${kindLabel(kind)}`} onPress={() => pick(s.id, kind, true)}>
             <RowText title={s.name} sub={`${fmtMonth(year, month, locale)}: ${compactDays(days)}`} titleSize={15} />
-            <Pill tone={kind === 'leave' ? 'rest' : 'neutral'}>{kindLabel(kind)}</Pill>
+            <Pill tone={kind === 'leave' ? 'rest' : kind === 'pin' ? 'accent' : 'neutral'}>{kindLabel(kind)}</Pill>
           </Row>
         ))}
         <Row>
           <LinkButton
             title={tr('v3.build.addLeave')}
             onPress={() => pick(active.length === 1 ? active[0].id : null, 'leave')}
+            icon={<Plus size={18} strokeWidth={ICON} color={th.primary} />}
+          />
+        </Row>
+        <Row>
+          <LinkButton
+            title={tr('v3.build.addPin')}
+            onPress={() => pick(active.length === 1 ? active[0].id : null, 'pin')}
             icon={<Plus size={18} strokeWidth={ICON} color={th.primary} />}
           />
         </Row>
@@ -130,12 +157,13 @@ export function LeaveStep() {
                 options={[
                   { value: 'leave', label: kindLabel('leave') },
                   { value: 'request', label: kindLabel('request') },
+                  { value: 'pin', label: kindLabel('pin') },
                 ]}
                 value={draft.kind}
                 onChange={(k) => pick(draft.staffId, k)}
               />
             )}
-            <Muted style={{ marginTop: -6, marginBottom: 12 }}>{tr(draft.kind === 'leave' ? 'v3.build.kindLeaveSub' : 'v3.build.kindRequestSub')}</Muted>
+            <Muted style={{ marginTop: -6, marginBottom: 12 }}>{tr(draft.kind === 'leave' ? 'v3.build.kindLeaveSub' : draft.kind === 'pin' ? 'v3.build.kindPinSub' : 'v3.build.kindRequestSub')}</Muted>
             <T size={15} muted tabular style={{ marginBottom: 8 }}>
               {draft.days.length === 0
                 ? tr('v3.build.pickHint')
@@ -147,9 +175,10 @@ export function LeaveStep() {
               firstDow={calendar.days[0].dow}
               daysInMonth={calendar.daysInMonth}
               selected={draft.days}
-              onToggle={(d) =>
-                setDraft((x) => (x ? { ...x, days: x.days.includes(d) ? x.days.filter((y) => y !== d) : [...x.days, d].sort((a, b) => a - b) } : x))
-              }
+              onToggle={(d) => {
+                if (draft.kind === 'pin' && blockedPin.has(d)) return;
+                setDraft((x) => (x ? { ...x, days: x.days.includes(d) ? x.days.filter((y) => y !== d) : [...x.days, d].sort((a, b) => a - b) } : x));
+              }}
               dayLabel={(d) => fmtDayLong(year, month, d, locale)}
               weekdayLabels={tr('v3.build.weekdaysShort').split(' ')}
             />
