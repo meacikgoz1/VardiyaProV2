@@ -295,7 +295,8 @@ function buildCellsCore(
         const b = byDay[d];
         if (b === 'IZIN') cell = { t: 'IZIN' };
         else if (b === 'ISTEK') cell = { t: 'ISTEK' };
-        else if (b === 'IZIN_HS') cell = { t: 'BOS', leaveWeekend: true };
+        // Cuma nöbeti cumartesi sabahı biter: izne bitişik hafta sonu da olsa o gün dinlenmedir
+        else if (b === 'IZIN_HS') cell = { t: as[d - 1] === 'NOBET' ? 'DINLENME' : 'BOS', leaveWeekend: true };
         else if (b === 'DINLENME_PREV' || as[d - 1] === 'NOBET') cell = { t: 'DINLENME' };
         else if (di.kind === 'holiday') cell = { t: 'TATIL' };
         else cell = { t: 'BOS' };

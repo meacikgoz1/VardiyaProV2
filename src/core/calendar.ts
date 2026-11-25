@@ -94,7 +94,8 @@ export function computeBlocks(staff: Staff, cal: MonthCalendar, prev: PrevMonthI
   }
   if (!byDay[1] && prev.nobetOnLastDay.includes(staff.id)) byDay[1] = 'DINLENME_PREV';
   const nextFirst = addDays(cal.days[cal.daysInMonth - 1].date, 1);
-  return { byDay, nextMonthFirstDayBlocked: !!blockReasonForDate(staff, nextFirst) };
+  const nextReason = blockReasonForDate(staff, nextFirst);
+  return { byDay, nextMonthFirstDayBlocked: !!nextReason, ...(nextReason === 'IZIN_HS' ? { nextMonthFirstDayLeaveWeekend: true } : {}) };
 }
 
 /** Hedeften düşen yıllık izin günleri: izin aralığındaki, hedefe katkısı > 0 olan günler. */

@@ -108,6 +108,12 @@ export interface Settings {
   nobetCreditHours: number;
   /** 'startMonth': nöbet saatleri başladığı aya yazılır. 'split': takvim gününe göre bölünür. */
   nobetAttribution: 'startMonth' | 'split';
+  /**
+   * Açıksa izne bitişik hafta sonundan önceki gün (cuma) nöbet yazılabilir: nöbet cumartesi sabahı biter,
+   * cumartesi dinlenmedir, hafta sonunun kendisi yine boş kalır. Yıllık izin ve boş gün isteğinden
+   * hemen önceki gün nöbet her durumda yasaktır. Varsayılan kapalı (gerekince akış açar).
+   */
+  nobetBeforeLeaveWeekend?: boolean;
   solverTimeMs: number;
   /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
   equalizeWeekend: boolean;
@@ -174,6 +180,8 @@ export interface StaffBlocks {
   byDay: Record<number, BlockReason>;
   /** Sonraki ayın 1'i izin/istek/izin hafta sonu ise ayın son gününde nöbet başlatılamaz. */
   nextMonthFirstDayBlocked: boolean;
+  /** Sonraki ayın 1'i yalnızca izne bitişik hafta sonu olduğu için engelli */
+  nextMonthFirstDayLeaveWeekend?: boolean;
 }
 
 export interface PersonStats {

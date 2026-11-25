@@ -143,13 +143,15 @@ export async function runBuild(a: BuildArgs): Promise<SolveResult> {
     if (pinned > di.demand.mesai) demand[di.day] = { ...di.demand, mesai: pinned };
   }
 
-  const strict: Settings = { ...a.settings, mesaiDemandMode: 'exact', gunAsiriMode: 'hard', gapMode: 'hard' };
+  // Sıra: kuralların tümüyle → izin öncesi cuma nöbetiyle → kullanıcının onayladığı gevşetmelerle
+  const strict: Settings = { ...a.settings, mesaiDemandMode: 'exact', gunAsiriMode: 'hard', gapMode: 'hard', nobetBeforeLeaveWeekend: false };
+  const friday: Settings = { ...strict, nobetBeforeLeaveWeekend: true };
   const softGA = a.settings.gunAsiriMode === 'soft';
   const softGap = a.settings.gapMode === 'soft';
-  const attempts: Settings[] = [strict];
-  if (softGap) attempts.push({ ...strict, gapMode: 'soft' });
-  if (softGA) attempts.push({ ...strict, gunAsiriMode: 'soft' });
-  if (softGA && softGap) attempts.push({ ...strict, gunAsiriMode: 'soft', gapMode: 'soft' });
+  const attempts: Settings[] = [strict, friday];
+  if (softGap) attempts.push({ ...friday, gapMode: 'soft' });
+  if (softGA) attempts.push({ ...friday, gunAsiriMode: 'soft' });
+  if (softGA && softGap) attempts.push({ ...friday, gunAsiriMode: 'soft', gapMode: 'soft' });
 
   let result: SolveResult = { ok: false, diagnoses: [] };
   for (const settings of attempts) {

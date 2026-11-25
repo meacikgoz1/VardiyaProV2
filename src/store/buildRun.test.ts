@@ -1,8 +1,12 @@
 /** Gerçek vaka: Anestezi birimi, Aralık 2026 (7 kişi). Kullanıcının elle kurduğu liste referanstır. */
 import { describe, expect, it } from 'vitest';
+import { buildMonthCalendar } from '../core/calendar';
 import { getHolidays } from '../core/holidays';
+import { recomputeDerivedCells } from '../core/hours';
 import { DEFAULT_SETTINGS, type Cells, type DayDemand, type NobetOverrides, type Settings, type SolveResult, type Staff } from '../core/types';
+import { hasHardViolations, validateSchedule } from '../core/validate';
 import { runBuild, solveOverrides, withPinnedWeekends } from './buildRun';
+import { effectiveSettings } from './planning';
 
 const range = (a: number, b: number) => ({ start: `2026-12-${String(a).padStart(2, '0')}`, end: `2026-12-${String(b).padStart(2, '0')}` });
 const mk = (id: string, canNobet = true, leaves: [number, number][] = []): Staff => ({
@@ -96,4 +100,66 @@ describe('yardımcılar', () => {
     expect(solveOverrides({ a: { days: [3] } }, [mk('a')], 2026, 12).a.count).toBeUndefined();
     expect(solveOverrides({ a: { days: [3, 9] } }, [mk('a', false)], 2026, 12).a.count).toBe(2);
   });
+});
+
+describe('izinden önceki cuma nöbeti', () => {
+  const free = { weekday: { nobet: 1, mesai: 0 }, halfHoliday: { nobet: 1, mesai: 0 }, saturday: { nobet: 1, mesai: 0 }, sunday: { nobet: 1, mesai: 0 }, holiday: { nobet: 1, mesai: 0 } };
+  const easy: Partial<Settings> = { dowDemand: {}, demandDefaults: free, maxGap: 0, gapRule: { mode: 'none' }, solverTimeMs: 600 };
+
+  it('gerekmiyorsa yazılmaz', async () => {
+    const { cells } = okOf(await build([...others(), mk('samed', false)], { samed: { days: [2, 5] } }));
+    expect(cells.mehmet[25].t).not.toBe('NOBET');
+  });
+
+  it('başka çözüm yoksa yazılır; cumartesi dinlenme, pazar boş, izin öncesi hafta sonuna görev yok', async () => {
+    // 25 Aralık Cuma: izne çıkacak a dışında herkes o gün izinli
+    const staff = [mk('a', true, [[28, 31]]), mk('b', true, [[25, 25]]), mk('c', true, [[25, 25]]), mk('d', true, [[25, 25]]), mk('e', false)];
+    const demand = { 26: { nobet: 0, mesai: 0 }, 27: { nobet: 0, mesai: 0 }, 19: { nobet: 0, mesai: 0 }, 20: { nobet: 0, mesai: 0 }, 24: { nobet: 0, mesai: 0 } };
+    const { cells } = okOf(await build(staff, {}, { settings: easy, demand }));
+    expect(cells.a[25].t).toBe('NOBET');
+    expect(cells.a[26].t).toBe('DINLENME');
+    expect(cells.a[27].t).toBe('BOS');
+    expect(cells.a[28].t).toBe('IZIN');
+  });
+
+  it('gün aşırıya izin verilmişse bile önce cuma nöbeti denenir', async () => {
+    const seen: string[] = [];
+    await runBuild({
+      year: 2026, month: 12, staff: others(), settings: { ...settings, gunAsiriMode: 'soft', gapMode: 'soft' }, holidays: [], demand: {}, cells: null, overrides: {},
+      prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
+      solve: async (i) => {
+        seen.push(`${i.settings.gunAsiriMode}/${i.settings.nobetBeforeLeaveWeekend ? 'cuma' : '-'}`);
+        return { ok: false, diagnoses: [{ message: '', suggestion: '', code: 'SEARCH_FAILED' }] };
+      },
+    });
+    expect(seen[0]).toBe('hard/-');
+    expect(seen[1]).toBe('hard/cuma');
+    expect(seen.slice(1).every((x) => x.endsWith('cuma'))).toBe(true);
+  });
+
+  it('izin (hafta içi) gününden bir gün önce nöbet yine yasak', async () => {
+    const staff = [mk('a', true, [[16, 16]]), mk('b', true, [[15, 15]]), mk('c', true, [[15, 15]]), mk('d', true, [[15, 15]])];
+    const r = await build(staff, {}, { settings: easy });
+    expect(r.ok).toBe(false);
+  });
+});
+
+it('kullanıcının elle kurduğu Aralık listesi kurallara uygun sayılır (25 Aralık Mehmet dahil)', () => {
+  const N: Record<string, number[]> = { sabri: [11, 15, 20, 23, 28, 31], mehmet: [1, 8, 14, 18, 21, 25], abdullah: [4, 12, 19, 22, 26, 29], fatma: [3, 7, 10, 13, 17], gizem: [6, 9, 16, 24, 27, 30], sadiye: [], samed: [2, 5] };
+  const M: Record<string, number[]> = {
+    sabri: [8, 10, 18, 22, 25, 30], mehmet: [3, 11, 16, 17, 23, 24], abdullah: [1, 2, 3, 7, 9, 10, 17, 24, 28, 31], fatma: [2, 9, 15, 16],
+    gizem: [2, 3, 4, 8, 14, 15, 21, 22, 23, 29], sadiye: WEEKDAYS.filter((d) => d > 4), samed: WEEKDAYS,
+  };
+  const staff = [...others(), mk('samed', false)];
+  const prev = { nobetOnLastDay: [], nobetOnSecondLastDay: [] };
+  const eff = effectiveSettings(settings, {});
+  const cal = buildMonthCalendar(2026, 12, getHolidays(2026), eff, userDemand);
+  const raw: Cells = {};
+  for (const st of staff) {
+    raw[st.id] = {};
+    for (let d = 1; d <= 31; d++) raw[st.id][d] = { t: N[st.id].includes(d) ? 'NOBET' : M[st.id].includes(d) ? 'MESAI' : 'BOS' };
+  }
+  const v = validateSchedule(cal, staff, recomputeDerivedCells(cal, staff, raw, prev), eff, prev, { samed: { days: [2, 5] } });
+  expect(v.filter((x) => x.severity === 'hard').map((x) => x.message)).toEqual([]);
+  expect(hasHardViolations(v)).toBe(false);
 });

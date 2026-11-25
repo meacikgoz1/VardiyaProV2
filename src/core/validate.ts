@@ -116,7 +116,7 @@ export function validateSchedule(
         // Ertesi gün (veya sonraki ayın 1'i) izin/istek ise nöbet başlatılamaz
         if (d < N) {
           const nb = blocks.byDay[d + 1];
-          if (nb === 'IZIN' || nb === 'IZIN_HS' || nb === 'ISTEK') {
+          if (nb === 'IZIN' || (nb === 'IZIN_HS' && !settings.nobetBeforeLeaveWeekend) || nb === 'ISTEK') {
             out.push({
               code: 'NOBET_INTO_BLOCKED',
               severity: 'hard',
@@ -125,7 +125,7 @@ export function validateSchedule(
               message: `${s.name}, ${dateStr(d)} tarihinde nöbet tutuyor ancak nöbetin bittiği gün (${dateStr(d + 1)}) izin/istek nedeniyle müsait değil.`,
             });
           }
-        } else if (blocks.nextMonthFirstDayBlocked) {
+        } else if (blocks.nextMonthFirstDayBlocked && !(settings.nobetBeforeLeaveWeekend && blocks.nextMonthFirstDayLeaveWeekend)) {
           out.push({
             code: 'NOBET_INTO_BLOCKED',
             severity: 'hard',

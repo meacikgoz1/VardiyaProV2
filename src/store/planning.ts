@@ -49,9 +49,12 @@ export function prevInfoFromPlan(p: MonthPlan | null | undefined): PrevMonthInfo
   return info;
 }
 
-/** Bu ay için onaylanan gevşetmeler (gün aşırı / uzun boşluk) uygulanmış ayarlar. */
+/**
+ * Bu ay için onaylanan gevşetmeler (gün aşırı / uzun boşluk) uygulanmış ayarlar. İzin öncesi cuma nöbeti
+ * elle düzenlemede serbesttir; otomatik oluşturma onu yalnızca gerekirse kullanır (`runBuild`).
+ */
 export function effectiveSettings(settings: Settings, plan: Pick<MonthPlan, 'allowGunAsiri' | 'allowLongGap'>): Settings {
-  let s = settings;
+  let s: Settings = { ...settings, nobetBeforeLeaveWeekend: true };
   if (plan.allowGunAsiri) s = { ...s, gunAsiriMode: 'soft' };
   if (plan.allowLongGap) s = { ...s, gapMode: 'soft' };
   return s;

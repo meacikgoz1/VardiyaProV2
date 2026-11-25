@@ -171,8 +171,8 @@ function buildModel(input: SolveInput, staff: Staff[]): Model {
       if (ok) {
         if (d < D) {
           const rn = b.byDay[d + 1];
-          if (rn === 'IZIN' || rn === 'IZIN_HS' || rn === 'ISTEK') ok = false;
-        } else if (b.nextMonthFirstDayBlocked) ok = false;
+          if (rn === 'IZIN' || (rn === 'IZIN_HS' && !s.nobetBeforeLeaveWeekend) || rn === 'ISTEK') ok = false;
+        } else if (b.nextMonthFirstDayBlocked && !(s.nobetBeforeLeaveWeekend && b.nextMonthFirstDayLeaveWeekend)) ok = false;
       }
       nAllowed[i] = ok ? 1 : 0;
       const lv: LockValue | undefined = lk[d];
