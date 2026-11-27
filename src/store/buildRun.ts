@@ -126,7 +126,8 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       result = await solve({
         calendar: cal,
         staff,
-        settings,
+        // Elde bir liste varken yapılan ek deneme daha kısa tutulur
+        settings: kept ? { ...settings, solverTimeMs: Math.round(settings.solverTimeMs * 0.6) } : settings,
         prev: a.prev,
         locks,
         nobetOverrides: ov,

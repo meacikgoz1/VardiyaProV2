@@ -63,6 +63,8 @@ export class SolverUnavailable extends Error {
 
 /** Ağ gecikmesi ve uyuyan sunucunun uyanması için tanınan ek süre */
 const GRACE_MS = 8000;
+/** Çözümden önceki "orada mısın?" denetimi: sunucu kapalıysa uzun süre beklenmeden telefon motoruna geçilir */
+const PROBE_MS = 3000;
 
 /** Yalnız https; geliştirme için yerel adreste http de olur. Boş ya da geçersizse '' */
 export function normalizeSolverUrl(raw: string | undefined): string {
@@ -72,12 +74,13 @@ export function normalizeSolverUrl(raw: string | undefined): string {
 
 export function createSolverService(
   url: string,
-  opts: { getToken?: () => Promise<string | null>; fetchImpl?: typeof fetch; graceMs?: number } = {},
+  opts: { getToken?: () => Promise<string | null>; fetchImpl?: typeof fetch; graceMs?: number; probeMs?: number } = {},
 ): SolverService {
   const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const grace = opts.graceMs ?? GRACE_MS;
 
-  async function post<T>(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+  /** Süre dolarsa ya da çağıran vazgeçerse isteği keser; yanıt kullanılamıyorsa SolverUnavailable atar. */
+  async function request<T>(path: string, init: () => Promise<RequestInit>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
     const ctl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -88,13 +91,7 @@ export function createSolverService(
     signal?.addEventListener('abort', stop);
     if (signal?.aborted) ctl.abort();
     try {
-      const token = await opts.getToken?.().catch(() => null);
-      const res = await doFetch(`${url}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify(body),
-        signal: ctl.signal,
-      });
+      const res = await doFetch(`${url}${path}`, { ...(await init()), signal: ctl.signal });
       if (!res.ok) throw new SolverUnavailable('error');
       return (await res.json()) as T;
     } catch (e) {
@@ -106,8 +103,28 @@ export function createSolverService(
     }
   }
 
+  const post = <T,>(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal) =>
+    request<T>(
+      path,
+      async () => {
+        const token = await opts.getToken?.().catch(() => null);
+        return { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) };
+      },
+      timeoutMs,
+      signal,
+    );
+  /** Kısa denetim yalnız sunucunun yanıt verdiğine bakar; asıl çözümün süresini kısaltmaz. */
+  const probe = async (signal?: AbortSignal) => {
+    try {
+      await request('/health', async () => ({ method: 'GET' }), opts.probeMs ?? PROBE_MS, signal);
+    } catch (e) {
+      throw e instanceof SolverUnavailable && e.reason === 'error' ? e : new SolverUnavailable('unreachable');
+    }
+  };
+
   return {
     async solve(req, signal) {
+      await probe(signal);
       const r = await post<SolveResponse>('/v3/solve', req, req.timeMs + grace, signal);
       const { D, persons } = req.model;
       const valid =

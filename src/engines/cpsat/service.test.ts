@@ -35,31 +35,51 @@ describe('servis istemcisi', () => {
     for (const bad of ['', undefined, 'http://x.run.app', 'x.run.app', 'ftp://x', 'http://localhost.kotu.site']) expect(normalizeSolverUrl(bad)).toBe('');
   });
 
-  it('gövdede ad ve kimlik yoktur; belirteç yalnız başlıkta gider', async () => {
+  it('gövdede ad ve kimlik yoktur; belirteç yalnız çözüm isteğinin başlığında gider', async () => {
     const team: Staff[] = decemberTeam().map((s, i) => ({ ...s, id: `kimlik-${i}`, name: `Gizli Soyad ${i}`, note: 'özel not' }));
     const seen: { body: string; headers: Record<string, string>; url: string }[] = [];
     const service = createSolverService('https://solver.test', {
       getToken: async () => 'kullanici-belirteci',
       fetchImpl: (async (url: string, init: RequestInit) => {
-        seen.push({ url, body: String(init.body), headers: init.headers as Record<string, string> });
-        return { ok: false } as Response;
+        seen.push({ url, body: String(init.body ?? ''), headers: (init.headers ?? {}) as Record<string, string> });
+        return { ok: url.endsWith('/health'), json: async () => ({}) } as Response;
       }) as unknown as typeof fetch,
     });
     await runBuild(args({}, { unitName: 'GIZLI BIRIM', solverTimeMs: 300 }, { staff: team, overrides: {}, service }));
-    expect(seen).toHaveLength(1);
-    expect(seen[0].url).toBe('https://solver.test/v3/solve');
-    expect(seen[0].body).not.toMatch(/Gizli|kimlik-|GIZLI|özel not|belirteci/);
-    expect(seen[0].headers.Authorization).toBe('Bearer kullanici-belirteci');
+    expect(seen.map((x) => x.url)).toEqual(['https://solver.test/health', 'https://solver.test/v3/solve']);
+    expect(seen[0].headers.Authorization).toBeUndefined();
+    expect(seen[1].body).not.toMatch(/Gizli|kimlik-|GIZLI|özel not|belirteci/);
+    expect(seen[1].headers.Authorization).toBe('Bearer kullanici-belirteci');
   });
 
+  const model = { v: 3, D: 31, persons: [{}] } as never;
+  const hang = (init: RequestInit) => new Promise<never>((_r, reject) => init.signal!.addEventListener('abort', () => reject(new Error('abort'))));
+  /** /health yanıt verir, çözüm isteği verilen davranışı gösterir */
+  const healthy = (solve: (init: RequestInit) => Promise<unknown>) => async (url: string, init: RequestInit) => (url.endsWith('/health') ? { ok: true, json: async () => ({}) } : solve(init));
+  const run = (fetchImpl: unknown, o: { graceMs?: number; probeMs?: number } = {}) =>
+    createSolverService('https://s', { fetchImpl: fetchImpl as typeof fetch, graceMs: 0, probeMs: 40, ...o }).solve({ model, timeMs: 30 });
+
   it('zaman aşımı, sunucu hatası ve bozuk yanıt "kullanılamıyor" sayılır', async () => {
-    const model = { v: 3, D: 31, persons: [{}] } as never;
-    const run = (fetchImpl: unknown) => createSolverService('https://s', { fetchImpl: fetchImpl as typeof fetch, graceMs: 0 }).solve({ model, timeMs: 30 });
-    const hang = (_u: string, init: RequestInit) => new Promise((_r, reject) => init.signal!.addEventListener('abort', () => reject(new Error('abort'))));
-    await expect(run(hang)).rejects.toMatchObject({ reason: 'timeout' });
+    await expect(run(healthy(hang))).rejects.toMatchObject({ reason: 'timeout' });
+    await expect(run(healthy(async () => ({ ok: false })))).rejects.toMatchObject({ reason: 'error' });
+    await expect(run(healthy(async () => ({ ok: true, json: async () => ({ ok: true, rows: ['x'] }) })))).rejects.toMatchObject({ reason: 'error' });
+    await expect(run(healthy(async () => Promise.reject(new TypeError('network'))))).rejects.toMatchObject({ reason: 'unreachable' });
+  });
+
+  it('kapalı sunucu kısa denetimde anlaşılır: çözüm isteği hiç gönderilmez', async () => {
+    const seen: string[] = [];
+    const started = Date.now();
+    await expect(
+      createSolverService('https://s', { probeMs: 60, fetchImpl: (async (url: string, init: RequestInit) => (seen.push(url), hang(init))) as unknown as typeof fetch }).solve({ model, timeMs: 5000 }),
+    ).rejects.toMatchObject({ reason: 'unreachable' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(seen).toEqual(['https://s/health']);
     await expect(run(async () => ({ ok: false }))).rejects.toMatchObject({ reason: 'error' });
-    await expect(run(async () => ({ ok: true, json: async () => ({ ok: true, rows: ['x'] }) }))).rejects.toMatchObject({ reason: 'error' });
-    await expect(run(async () => Promise.reject(new TypeError('network')))).rejects.toMatchObject({ reason: 'unreachable' });
+  });
+
+  it('uyanık sunucuda uzun süren çözüm kısa denetim süresiyle kesilmez', async () => {
+    const slow = healthy(() => new Promise((done) => setTimeout(() => done({ ok: true, json: async () => ({ ok: false, reason: 'timeout', ms: 1 }) }), 150)));
+    await expect(run(slow, { probeMs: 40, graceMs: 2000 })).resolves.toMatchObject({ ok: false, reason: 'timeout' });
   });
 });
 
@@ -144,7 +164,8 @@ function runPython(body: unknown): Promise<unknown> {
 const real = () =>
   createSolverService('https://yerel.test', {
     graceMs: 20000,
-    fetchImpl: (async (_url: string, init: RequestInit) => {
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      if (url.endsWith('/health')) return { ok: true, json: async () => ({}) } as Response;
       const json = await runPython(JSON.parse(String(init.body)));
       return { ok: true, json: async () => json } as Response;
     }) as unknown as typeof fetch,
