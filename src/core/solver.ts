@@ -33,9 +33,9 @@ import type {
 
 const NB = 1; // nöbet
 const MS = 2; // mesai
-const L_N = 1;
-const L_M = 2;
-const L_B = 3;
+export const L_N = 1;
+export const L_M = 2;
+export const L_B = 3;
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const DOWS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -67,7 +67,7 @@ function mulberry32(seed: number) {
 // Model
 // ---------------------------------------------------------------------------
 
-interface Model {
+export interface Model {
   cal: MonthCalendar;
   staff: Staff[];
   P: number;
@@ -107,7 +107,7 @@ interface Model {
   gCarry: Int32Array;
 }
 
-function buildModel(input: SolveInput, staff: Staff[]): Model {
+export function buildModel(input: SolveInput, staff: Staff[]): Model {
   const cal = input.calendar;
   const s = input.settings;
   const P = staff.length;
@@ -303,7 +303,7 @@ function unavailableOn(m: Model, d: number, forNobet: boolean): UnavailableStaff
   return out;
 }
 
-function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
+export function precheck(m: Model, mode: 'min' | 'exact', hardGA: boolean): PreResult {
   const { P, D, S, cal, staff } = m;
   const fatal: Diagnosis[] = [];
   const lockAt = (p: number, d: number) => (d >= 1 && d <= D ? m.lock[p * S + d + 1] : 0);

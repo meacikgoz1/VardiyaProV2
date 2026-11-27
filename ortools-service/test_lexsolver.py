@@ -1,0 +1,224 @@
+"""Sözlüksel CP-SAT çözücü testleri (yalnız ortools gerekir):  python -m unittest test_lexsolver -v"""
+import copy
+import json
+import os
+import time
+import unittest
+
+from ortools.sat.python import cp_model
+
+import lexsolver as L
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "fixtures", "aralik2026.json"), encoding="utf-8") as f:
+    CASES = {c["name"]: c["model"] for c in json.load(f)}
+# Bağımsız modelle kanıtlanmış en az gün aşırı (testCases.ts FORCED ile aynı)
+PROVEN_MIN = {"kullanici": 0, "istek-A": 2, "istek-B": 3}
+
+
+def legal_errors(model, rows):
+    """Çözücüden bağımsız kesin kural denetimi."""
+    D, out = model["D"], []
+    for p, ps in enumerate(model["persons"]):
+        row = rows[p]
+        for d in range(D):
+            c, lk = row[d], ps["lock"][d]
+            if c == "N" and ps["nOK"][d] != "1":
+                out.append(f"p{p} d{d+1} nöbet yazılamaz")
+            if c == "M" and ps["mOK"][d] != "1":
+                out.append(f"p{p} d{d+1} mesai yazılamaz")
+            if c == "N" and d + 1 < D and row[d + 1] != ".":
+                out.append(f"p{p} d{d+2} dinlenme ihlali")
+            if (lk == "N" and c != "N") or (lk == "M" and c != "M") or (lk == "B" and c != "."):
+                out.append(f"p{p} d{d+1} kilit ihlali")
+        if ps["prevLast"] and row[0] != ".":
+            out.append(f"p{p} ay başı dinlenme ihlali")
+        if ps["fixed"] >= 0 and row.count("N") != ps["fixed"]:
+            out.append(f"p{p} sabit nöbet sayısı")
+    for d in range(D):
+        if sum(r[d] == "N" for r in rows) != model["nDem"][d]:
+            out.append(f"d{d+1} nöbetçi sayısı")
+        m = sum(r[d] == "M" for r in rows)
+        if m > model["mDem"][d] and not model["extraOK"][d]:
+            out.append(f"d{d+1} mesai sayısı aşıldı")
+    return out
+
+
+def independent_min_ga(model, short_total):
+    """Çözücü modülünden bağımsız, yalnız kesin kurallarla en az gün aşırı (kanıtlı)."""
+    D, P = model["D"], len(model["persons"])
+    m = cp_model.CpModel()
+    N = [[m.NewBoolVar("") for _ in range(D)] for _ in range(P)]
+    M = [[m.NewBoolVar("") for _ in range(D)] for _ in range(P)]
+    for p, ps in enumerate(model["persons"]):
+        for d in range(D):
+            m.AddAtMostOne([N[p][d], M[p][d]])
+            if ps["nOK"][d] == "0":
+                m.Add(N[p][d] == 0)
+            if ps["mOK"][d] == "0":
+                m.Add(M[p][d] == 0)
+            if ps["lock"][d] == "N":
+                m.Add(N[p][d] == 1)
+            if ps["lock"][d] == "M":
+                m.Add(M[p][d] == 1)
+            if ps["lock"][d] == "B":
+                m.Add(N[p][d] + M[p][d] == 0)
+            if d + 1 < D:
+                m.Add(N[p][d] + N[p][d + 1] <= 1)
+                m.Add(N[p][d] + M[p][d + 1] <= 1)
+        if ps["prevLast"]:
+            m.Add(N[p][0] + M[p][0] == 0)
+        if ps["fixed"] >= 0:
+            m.Add(sum(N[p]) == ps["fixed"])
+    total = 0
+    for d in range(D):
+        m.Add(sum(N[p][d] for p in range(P)) == model["nDem"][d])
+        count = sum(M[p][d] for p in range(P))
+        if model["extraOK"][d]:
+            got = m.NewIntVar(0, model["mDem"][d], "")
+            m.Add(got <= count)
+            total += got
+        else:
+            m.Add(count <= model["mDem"][d])
+            total += count
+    m.Add(total == sum(model["mDem"]) - short_total)
+    # uzun boşluk kuralı (sert): boşluk sınıfı 'S' günler atlanır, 'B' keser
+    k = model["rules"]["maxGap"]
+    if k and model["rules"]["gapHard"]:
+        for p, ps in enumerate(model["persons"]):
+            run, carry = [], ps["gapCarry"]
+            for d in range(D + 1):
+                c = ps["gap"][d] if d < D else "B"
+                if c == "S":
+                    continue
+                if c == "B":
+                    items = [None] * carry + run
+                    for i in range(len(items) - k):
+                        window = [x for x in items[i:i + k + 1] if x is not None]
+                        m.Add(sum(N[p][x] + M[p][x] for x in window) >= 1)
+                    run, carry = [], 0
+                    continue
+                run.append(d)
+    ga = []
+    for p, ps in enumerate(model["persons"]):
+        for d in range(D - 2):
+            g = m.NewBoolVar("")
+            m.Add(g >= N[p][d] + N[p][d + 2] - 1)
+            ga.append(g)
+        if ps["prevSecond"]:
+            ga.append(N[p][0])
+        if ps["prevLast"]:
+            ga.append(N[p][1])
+    m.Minimize(sum(ga))
+    s = cp_model.CpSolver()
+    s.parameters.max_time_in_seconds = 30
+    s.parameters.num_workers = 8
+    assert s.Solve(m) == cp_model.OPTIMAL
+    return int(s.ObjectiveValue())
+
+
+def stage(res, key):
+    return next(s for s in res["stages"] if s["key"] == key)
+
+
+class TestAralik(unittest.TestCase):
+    def check(self, name):
+        model = CASES[name]
+        t = time.monotonic()
+        res = L.solve({"model": model, "timeMs": 4000})
+        elapsed = time.monotonic() - t
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(legal_errors(model, res["rows"]), [])
+        self.assertLess(elapsed, 6.0)
+        m = res["metrics"]
+        self.assertTrue(stage(res, "gunAsiri")["proven"])
+        self.assertEqual(m["gunAsiri"], independent_min_ga(model, m["shortTotal"]))
+        self.assertEqual(m["gunAsiri"], PROVEN_MIN[name])
+        self.assertLessEqual(m["nobetRange"], 1)
+        self.assertEqual(m["gapExcess"], 0)
+        return res
+
+    def test_user_month_has_no_every_other_day_and_equal_overtime(self):
+        res = self.check("kullanici")
+        self.assertEqual(res["metrics"]["shortTotal"], 0)
+        self.assertEqual(res["metrics"]["overtimeGroupRangeMin"], 0)
+
+    def test_forced_two(self):
+        res = self.check("istek-A")
+        self.assertLessEqual(res["metrics"]["gunAsiriPeak"], 1)
+
+    def test_forced_three(self):
+        self.check("istek-B")
+
+    def test_stage_values_match_final_schedule(self):
+        res = L.solve({"model": CASES["kullanici"], "timeMs": 4000})
+        m = res["metrics"]
+        for key, field in (("gunAsiri", "gunAsiri"), ("nobetRange", "nobetRange"), ("overtimeGroup", "overtimeGroupRangeMin")):
+            self.assertLessEqual(m[field], stage(res, key)["value"], key)
+
+
+class TestOptions(unittest.TestCase):
+    def test_free_mode_skips_every_other_day_stages(self):
+        model = copy.deepcopy(CASES["kullanici-yalin"])
+        model["rules"]["gunAsiri"] = "free"
+        res = L.solve({"model": model, "timeMs": 3000})
+        self.assertTrue(res["ok"])
+        self.assertNotIn("gunAsiri", res["order"])
+
+    def test_disabled_equalizers_are_not_stages(self):
+        model = copy.deepcopy(CASES["kullanici-yalin"])
+        model["rules"].update(equalizeNobet=False, equalizeOvertime=False)
+        res = L.solve({"model": model, "timeMs": 3000})
+        for key in ("nobetRange", "overtime", "overtimeGroup", "gapBalance", "mesaiRuns"):
+            self.assertNotIn(key, res["order"])
+
+    def test_user_chosen_priority_goes_first(self):
+        res = L.solve({"model": CASES["istek-A"], "timeMs": 4000, "order": ["nobetRange", "gunAsiri"]})
+        self.assertEqual(res["order"][:2], ["nobetRange", "gunAsiri"])
+        self.assertEqual(legal_errors(CASES["istek-A"], res["rows"]), [])
+
+    def test_soft_gap_comes_after_every_other_day(self):
+        rules = {"gunAsiri": "minimize", "maxGap": 4, "gapHard": False}
+        order = L.default_order(rules)
+        self.assertLess(order.index("gunAsiri"), order.index("gap"))
+        rules["gapHard"] = True
+        order = L.default_order(rules)
+        self.assertLess(order.index("gap"), order.index("gunAsiri"))
+
+    def test_unproven_when_time_is_cut_is_flagged_consistently(self):
+        res = L.solve({"model": CASES["istek-B"], "timeMs": 200})
+        if res["ok"]:
+            proven = [s["proven"] for s in res["stages"]]
+            self.assertEqual(proven, sorted(proven, reverse=True))  # bir kez kanıt koptu mu geri gelmez
+        else:
+            self.assertEqual(res["reason"], "timeout")
+
+
+class TestBatchAndErrors(unittest.TestCase):
+    def test_what_if_removing_requests_reduces_every_other_day(self):
+        model = CASES["istek-A"]
+        free = CASES["kullanici"]
+        changes = [{"index": i, "person": free["persons"][i]} for i in range(len(model["persons"]))]
+        res = L.batch({"model": model, "timeMs": 2000, "variants": [{"id": "hepsi", "persons": changes, "stopAfter": "gunAsiri"}]})
+        r = res["results"][0]
+        self.assertEqual(r["id"], "hepsi")
+        self.assertEqual(r["metrics"]["gunAsiri"], 0)
+        self.assertTrue(r["stages"][-1]["proven"])
+
+    def test_not_enough_duty_staff_names_the_days(self):
+        model = copy.deepcopy(CASES["kullanici-yalin"])
+        for p in model["persons"]:
+            p["nOK"] = p["nOK"][:9] + "0" + p["nOK"][10:]
+        res = L.solve({"model": model, "timeMs": 2000})
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["reason"], "infeasible")
+        self.assertEqual(res["nobetShortDays"], [{"day": 10, "need": 1, "available": 0}])
+
+    def test_bad_input_is_rejected(self):
+        for change in ({"v": 2}, {"D": 40}, {"persons": []}, {"nDem": [1]}):
+            with self.assertRaises(L.BadRequest):
+                L.solve({"model": {**CASES["kullanici"], **change}})
+
+
+if __name__ == "__main__":
+    unittest.main()

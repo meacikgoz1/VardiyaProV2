@@ -144,6 +144,21 @@ export interface Settings {
   /** Sadece mesai kişiye elle nöbet verilince kalan günler: hepsi mesai (varsayılan true) / normal dağıtım. */
   autoMesai?: boolean;
   solverTimeMs: number;
+  /**
+   * Gün aşırı kuralı: 'forbid' olmasın (gerekirse sorulur) · 'minimize' en aza indir · 'free' serbest
+   * (tamamen gün aşırı düzen). Tanımsızsa motor eski `gunAsiriMode` davranışını kullanır.
+   */
+  gunAsiriRule?: 'forbid' | 'minimize' | 'free';
+  /** Nöbet sayıları eşitlensin (varsayılan evet) */
+  equalizeNobet?: boolean;
+  /** Fazla mesai eşitlensin (varsayılan evet) */
+  equalizeOvertime?: boolean;
+  /** Peş peşe boş gün blokları kişiler arasında eşit dağıtılsın */
+  equalizeGaps?: boolean;
+  /** Ardışık 4+ gün mesai olmasın, mesai haftalara yayılsın */
+  spreadMesai?: boolean;
+  /** Bu ay için seçilen öncelik sırası (çatışan kurallarda kullanıcı seçimi) */
+  priority?: StageKey[];
   /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
   equalizeWeekend: boolean;
   /** Özel günlerde (resmî tatil) nöbet sayıları da eşitlenir. */
@@ -154,6 +169,11 @@ export interface Settings {
   /** Excel listesinin altındaki imza blokları (en çok 3): unvan + ad soyad */
   signatures: { title: string; name: string }[];
 }
+
+/** Sözlüksel öncelik adımları (ortools-service/lexsolver.py ile aynı adlar) */
+export type StageKey =
+  | 'short' | 'shortAsk' | 'gap' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
+  | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
 
 export type CellType =
   | 'NOBET' // 24 saat nöbet başlangıcı
