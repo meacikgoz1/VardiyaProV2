@@ -2,9 +2,9 @@
  * CP-SAT ile oluşturma: tek çağrı (deneme–yanılma yok). Telefon motoruyla aynı hazırlık, aynı "sana
  * sorayım" kuralları ve aynı bağımsız doğrulayıcı kullanılır.
  */
-import { findLongGaps } from '../core/gaps';
-import { computeStats } from '../core/hours';
-import type { BuildNote, Cells, DayDemand, Diagnosis, EngineReport, SolveInput } from '../core/types';
+import { findLongGaps, gapConfig } from '../core/gaps';
+import { computeStats, overtimeCapMinutes } from '../core/hours';
+import type { BuildNote, Cells, DayDemand, Diagnosis, EngineReport, Settings, SolveInput, StageKey } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { buildWireModel, capacityDiagnoses, resultFromRows, wirePrecheck } from '../core/wire';
 import { gunAsiriProven, SolverUnavailable, type SolverService } from '../engines/cpsat/client';
@@ -22,6 +22,18 @@ export function serviceInput(a: PrepArgs) {
   const { manual, locks } = prep.locksFor(calendar);
   const input: SolveInput = { calendar, staff: prep.staff, settings, prev: a.prev, locks, nobetOverrides: prep.ov };
   return { input, manual, prep, full };
+}
+
+/** Kullanıcı "önce gün aşırı az olsun" sırasını seçmediyse mesai farkı sınırı gün aşırıdan önce gelir. */
+export function capApplies(priority: StageKey[] | undefined): boolean {
+  const ga = priority?.indexOf('gunAsiri') ?? -1;
+  const cap = priority?.indexOf('overtimeCap') ?? -1;
+  return ga < 0 || (cap >= 0 && cap < ga);
+}
+
+/** "Önce gün aşırı az olsun": gün aşırı, mesai farkı sınırının önüne alınır (ihtiyaç yine en önde). */
+export function fewerGunAsiriOrder(s: Settings): StageKey[] {
+  return ['short', 'shortAsk', ...(gapConfig(s).hard ? (['gap'] as const) : []), 'gunAsiri', 'gunAsiriPeak'];
 }
 
 /** Girdiler ve çizelge aynı mı? Değiştiyse "kaçınılmaz" gibi kanıtlar artık gösterilmez. */
@@ -67,7 +79,7 @@ export async function runServiceBuild(a: BuildArgs, service: SolverService): Pro
 
   const stages = res.stages.map(({ key, value, proven }) => ({ key, value, proven }));
   let result = resultFromRows(input, res.rows);
-  const engine = report({ stages });
+  const engine = report({ stages, ...(res.gunAsiriBase ? { gunAsiriBase: res.gunAsiriBase } : {}) });
 
   if (settings.gapMode === 'hard' && res.metrics.gapExcess > 0) {
     const gaps = findLongGaps(calendar, staff, result.cells, settings, prev, ov);
@@ -81,11 +93,25 @@ export async function runServiceBuild(a: BuildArgs, service: SolverService): Pro
   }
   // "Gün aşırı olmasın": gerekiyorsa yazmadan önce sorulur
   if (settings.gunAsiriMode === 'hard' && settings.gunAsiriRule !== 'free' && res.metrics.gunAsiri > 0) {
+    const base = res.gunAsiriBase?.proven ? res.gunAsiriBase.value : undefined;
+    // Gün aşırının tek nedeni mesai farkı sınırıysa, gün aşırısız listenin bedeli de ölçülür ve seçenek sunulur
+    let looseHours: number | undefined;
+    if (base === 0 && overtimeCapMinutes(settings) > 0) {
+      const loose = await service.solve({ model: buildWireModel(input).model, timeMs, order: fewerGunAsiriOrder(settings) }, a.signal).catch(() => null);
+      if (loose?.ok && loose.metrics.gunAsiri === 0) looseHours = loose.metrics.overtimeGroupRangeMin / 60;
+    }
     return {
       ok: false,
       notes: [],
       engine,
-      diagnoses: [{ message: '', suggestion: '', code: 'GUN_ASIRI_INFEASIBLE', relax: ['gunAsiriSoft'], min: res.metrics.gunAsiri, proven: gunAsiriProven(stages) }],
+      diagnoses: [
+        {
+          message: '', suggestion: '', code: 'GUN_ASIRI_INFEASIBLE', min: res.metrics.gunAsiri, proven: gunAsiriProven(stages),
+          relax: looseHours === undefined ? ['gunAsiriSoft'] : ['gunAsiriSoft', 'overtimeLoose'],
+          ...(base === undefined ? {} : { base }),
+          ...(looseHours === undefined ? {} : { looseHours }),
+        },
+      ],
     };
   }
 

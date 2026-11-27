@@ -33,7 +33,7 @@ MAX_TIME_MS = 15000
 # Adımlara ayrılan zamanın göreli ağırlığı (erken biten adımın süresi sonrakilere kalır)
 WEIGHT = {
     "short": 3.0, "shortAsk": 1.0, "gap": 2.0, "gunAsiri": 6.0, "gunAsiriPeak": 1.0, "nobetRange": 2.0,
-    "overtime": 3.0, "overtimeGroup": 2.0, "weekend": 1.0, "holiday": 1.0, "gapBalance": 1.5,
+    "overtimeCap": 3.0, "overtime": 3.0, "overtimeGroup": 2.0, "weekend": 1.0, "holiday": 1.0, "gapBalance": 1.5,
     "mesaiRuns": 1.5, "tidy": 1.0,
 }
 
@@ -43,10 +43,16 @@ class BadRequest(ValueError):
 
 
 def default_order(rules: Dict[str, Any]) -> List[str]:
-    """Varsayılan öncelik sırası. Esnetilmiş boşluk kuralı gün aşırıdan sonra gelir."""
+    """Varsayılan öncelik sırası. Esnetilmiş boşluk kuralı gün aşırıdan sonra gelir.
+
+    Fazla mesai eşitleme açıksa "nöbet tutanlar arasındaki fark bir birimi (otCap) aşmasın" adımı gün
+    aşırıdan ÖNCE gelir: farkı tutmak için gerekiyorsa fazladan gün aşırı yazılır.
+    """
     head = ["short", "shortAsk"]
     ga = [] if rules.get("gunAsiri") == "free" else ["gunAsiri", "gunAsiriPeak"]
     has_gap = int(rules.get("maxGap") or 0) > 0
+    if rules.get("equalizeOvertime", True) and int(rules.get("otCap") or 0) > 0:
+        ga = ["overtimeCap"] + ga
     mid = (["gap"] + ga if rules.get("gapHard") else ga + ["gap"]) if has_gap else ga
     tail = []
     if rules.get("equalizeNobet", True):
@@ -255,6 +261,11 @@ class Build:
         e["overtime"] = self._range(self.nets, bound, "all")
         if len(eq) > 1:
             e["overtimeGroup"] = self._range([self.nets[p] for p in eq], bound, "grp")
+            cap = int(rules.get("otCap") or 0)
+            if cap > 0 and rules.get("equalizeOvertime", True):
+                over_cap = m.NewIntVar(0, 2 * bound, "overCap")
+                m.AddMaxEquality(over_cap, [e["overtimeGroup"] - cap, 0])
+                e["overtimeCap"] = over_cap
 
         # Uzun boş blok (blockLen gün) sayısı kişiler arasında eşit olsun
         block = int(rules.get("blockLen") or 4)
@@ -361,12 +372,15 @@ def metrics_of(model: Dict[str, Any], rows: List[str]) -> Dict[str, Any]:
             else:
                 run += 1
                 real += 1
+    cap = int((model.get("rules") or {}).get("otCap") or 0)
+    group_range = spread([nets[p] for p in eq])
     return {
+        "overtimeCapExcessMin": max(0, group_range - cap) if cap else 0,
         "gunAsiri": sum(ga_per),
         "gunAsiriPeak": max(ga_per) if ga_per else 0,
         "nobetRange": spread([rows[p].count("N") for p in eq]),
         "overtimeRangeMin": spread(nets),
-        "overtimeGroupRangeMin": spread([nets[p] for p in eq]),
+        "overtimeGroupRangeMin": group_range,
         "shortTotal": sum(x["want"] - x["got"] for x in short_days),
         "shortDays": short_days,
         "longestGap": longest,
@@ -397,8 +411,19 @@ def solve(request: Dict[str, Any]) -> Dict[str, Any]:
     solution: Optional[Dict[str, Any]] = None
     all_proven = True
     every = [v for grid in (b.N, b.M) for row in grid for v in row]
+    ga_base: Optional[Dict[str, Any]] = None
 
     for i, key in enumerate(order):
+        if key == "overtimeCap" and solution is not None and "gunAsiri" in order[i + 1:]:
+            # Bedeli söyleyebilmek için: fark sınırı olmasaydı en az kaç gün aşırı yeterdi? (kilitlenmez)
+            b.m.Minimize(b.expr["gunAsiri"])
+            probe = _solver(min(0.6, max(0.08, (deadline - time.monotonic()) * 0.25)), workers, seed)
+            status = probe.Solve(b.m)
+            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                ga_base = {
+                    "value": int(round(probe.ObjectiveValue())),
+                    "proven": all_proven and status == cp_model.OPTIMAL,
+                }
         remaining = max(0.0, deadline - time.monotonic())
         share = remaining * WEIGHT[key] / sum(WEIGHT[k] for k in order[i:])
         # İlk çözüm bulunana kadar kalan sürenin tamamı kullanılabilir
@@ -430,6 +455,7 @@ def solve(request: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "reason": "timeout", "ms": _ms(t0)}
     return {
         "ok": True,
+        **({"gunAsiriBase": ga_base} if ga_base else {}),
         "rows": solution["rows"],
         "stages": stages,
         "order": order,
@@ -506,6 +532,8 @@ def batch(request: Dict[str, Any]) -> Dict[str, Any]:
         if res["ok"]:
             out["metrics"] = {k: x for k, x in res["metrics"].items() if k not in ("netsMin",)}
             out["stages"] = res["stages"]
+            if "gunAsiriBase" in res:
+                out["gunAsiriBase"] = res["gunAsiriBase"]
         return out
 
     with ThreadPoolExecutor(max_workers=threads) as pool:

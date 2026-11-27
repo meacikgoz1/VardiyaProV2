@@ -7,6 +7,7 @@
  *    gevşetme yalnızca gerçekten gerekirse kullanılır.
  *  - Elle verilen günler (nobetOverrides) yalnızca o oluşturmaya kilittir; çizelgede kalıcı kilit bırakmaz.
  */
+import { computeStats, overtimeCapMinutes } from '../core/hours';
 import { solve as coreSolve } from '../core/solver';
 import type {
   BuildNote,
@@ -14,14 +15,17 @@ import type {
   Diagnosis,
   EngineReport,
   MonthCalendar,
+  NobetOverrides,
+  ScheduleStats,
   Settings,
   SolveInput,
   SolveResult,
+  Staff,
 } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { SolverUnavailable, type SolverService } from '../engines/cpsat/client';
 import { fillWorkdays, keepManualLocks, prepare, usedGunAsiri, type PrepArgs } from './buildPrep';
-import { runServiceBuild } from './serviceBuild';
+import { capApplies, runServiceBuild } from './serviceBuild';
 
 export { manualLocks, solveOverrides, withPinnedWeekends } from './buildPrep';
 
@@ -83,6 +87,7 @@ export async function runBuild(a: BuildArgs): Promise<BuildResult> {
 async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
   const solve = a.solve ?? coreSolve;
   const { ov, staff, calOf: calWith, notes, locksFor } = prepare(a);
+  const prepNotes = notes.length;
   let demand: Record<number, DayDemand> = {};
   const calOf = () => calWith(demand);
   const asked = calOf();
@@ -102,6 +107,11 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
   if (softGap) attempts.push({ settings: { ...strict, gapMode: 'soft' }, step: 'gap' });
   if (softGA) attempts.push({ settings: { ...strict, gunAsiriMode: 'soft' }, step: 'gunAsiri' });
   if (softGA && softGap) attempts.push({ settings: { ...strict, gunAsiriMode: 'soft', gapMode: 'soft' }, step: 'gunAsiri' });
+
+  // Mesai farkı sınırı ("bir birim") gün aşırıdan önce gelir: gün aşırısız liste sınırı aşıyorsa gün aşırılı
+  // deneme de yapılır ve ikisinin iyisi alınır
+  const capHours = capApplies(a.settings.priority) ? overtimeCapMinutes(a.settings) / 60 : 0;
+  let kept: { result: BuildResult; over: number; ga: number } | null = null;
 
   const clampMode = a.acceptClamp ? 'reduce' : (a.settings.shortStaff ?? 'small');
   /** Kişi yetmeyen günün son tanısı (izin ekranında nedeni göstermek için) */
@@ -167,9 +177,25 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       notes.push(...clamps);
       notes.push(...usedGunAsiri(result.cells, staff));
       if (settings.gapMode === 'soft' && result.warnings.length) notes.push({ kind: 'longGap' });
-      return { ...result, cells: keepManualLocks(result.cells, manual), notes };
+      const done: BuildResult = { ...result, cells: keepManualLocks(result.cells, manual), notes: [...notes] };
+      notes.length = prepNotes;
+      if (!capHours) return done;
+      const over = Math.max(0, groupRange(computeStats(cal, staff, done.ok ? done.cells : {}, settings, a.prev, ov), staff, ov) - capHours);
+      const ga = usedGunAsiri(done.ok ? done.cells : {}, staff).length;
+      if (!kept || over < kept.over || (over === kept.over && ga < kept.ga)) kept = { result: done, over, ga };
+      // Sınır tutuyorsa ya da gün aşırıyla denenecek bir şey kalmadıysa biter
+      if (kept.over === 0 || !softGA || step === 'gunAsiri') return kept.result;
+      break;
     }
     if (searched) tried.push(step);
   }
+  if (kept) return kept.result;
   return { ...result, notes: tried.length ? [{ kind: 'tried', steps: tried }] : [] };
+}
+
+/** Nöbet tutanlar (özel nöbet sayısı verilmemiş) arasındaki fazla mesai farkı, saat */
+function groupRange(stats: ScheduleStats, staff: Staff[], ov: NobetOverrides): number {
+  const group = new Set(staff.filter((s) => s.canNobet && typeof ov[s.id]?.count !== 'number').map((s) => s.id));
+  const nets = stats.persons.filter((p) => group.has(p.staffId)).map((p) => p.net);
+  return nets.length > 1 ? Math.max(...nets) - Math.min(...nets) : 0;
 }

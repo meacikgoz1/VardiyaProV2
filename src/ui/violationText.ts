@@ -55,6 +55,7 @@ export const REASON_KEY: Record<UnavailableReason, string> = {
 /** Gevşetme seçenekleri: 'run' = ayarı değiştirip yeniden oluşturur; 'team' = Ekip ekranına gider. */
 export const RELAX_KIND: Record<RelaxOption, 'run' | 'team'> = {
   gunAsiriSoft: 'run',
+  overtimeLoose: 'run',
   gapSoft: 'run',
   gapIncrease: 'run',
   reduceDemand: 'run',

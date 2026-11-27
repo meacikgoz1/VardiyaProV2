@@ -6,7 +6,8 @@ import type { Cells, NobetOverrides, StageKey, Staff } from '../../core/types';
 import { buildWireModel } from '../../core/wire';
 import { gunAsiriProven, type SolverService, type WireMetrics } from '../../engines/cpsat/client';
 import type { PrepArgs } from '../../store/buildPrep';
-import { serviceInput } from '../../store/serviceBuild';
+import { overtimeCapMinutes } from '../../core/hours';
+import { fewerGunAsiriOrder, serviceInput } from '../../store/serviceBuild';
 import { monthDaysIn, replaceMonthDays } from '../../store/planning';
 
 export const MAX_CANDIDATES = 12;
@@ -79,29 +80,44 @@ export function applyChange(a: PrepArgs, c: Change): PrepArgs {
 
 export interface Suggestion {
   change: Change;
-  gunAsiri: number;
+  /** yeni gün aşırı sayısı ya da yeni mesai farkı (dakika) */
+  value: number;
 }
 
-/** Her adayı ayrı ayrı çözdürür; gün aşırıyı kanıtlı biçimde düşürenleri en iyiden başlayarak verir. */
-export async function suggestChanges(service: SolverService, a: PrepArgs, current: { gunAsiri: number; shortTotal: number }, near: number[], signal?: AbortSignal): Promise<Suggestion[]> {
+/** Neyi düşürmeye çalışıyoruz: gün aşırı sayısı ya da sınırı aşan mesai farkı */
+export type Goal = 'gunAsiri' | 'overtimeCap';
+
+/** Her adayı ayrı ayrı çözdürür; hedefi kanıtlı biçimde düşürenleri en iyiden başlayarak verir. */
+export async function suggestChanges(
+  service: SolverService,
+  a: PrepArgs,
+  current: { value: number; shortTotal: number },
+  near: number[],
+  signal?: AbortSignal,
+  goal: Goal = 'gunAsiri',
+): Promise<Suggestion[]> {
   const list = candidates(a, near);
   if (!list.length) return [];
   const model = buildWireModel(serviceInput(a).input).model;
-  const variants = list.map((c) => ({ id: changeId(c), model: buildWireModel(serviceInput(applyChange(a, c)).input).model, stopAfter: 'gunAsiri' as StageKey }));
+  const variants = list.map((c) => ({ id: changeId(c), model: buildWireModel(serviceInput(applyChange(a, c)).input).model, stopAfter: goal as StageKey }));
   const results = await service.batch({ model, variants, timeMs: 1200 }, signal);
   return list
     .flatMap((change) => {
       const r = results.find((x) => x.id === changeId(change));
-      if (!r?.ok || !r.metrics || !gunAsiriProven(r.stages)) return [];
+      const proven = goal === 'gunAsiri' ? gunAsiriProven(r?.stages) : !!r?.stages?.find((x) => x.key === 'overtimeCap')?.proven;
+      if (!r?.ok || !r.metrics || !proven) return [];
+      const value = goal === 'gunAsiri' ? r.metrics.gunAsiri : r.metrics.overtimeGroupRangeMin;
       // İhtiyacı daha az karşılayan bir "iyileşme" öneri değildir
-      if (r.metrics.gunAsiri >= current.gunAsiri || r.metrics.shortTotal > current.shortTotal) return [];
-      return [{ change, gunAsiri: r.metrics.gunAsiri }];
+      if (value >= current.value || r.metrics.shortTotal > current.shortTotal) return [];
+      return [{ change, value }];
     })
-    .sort((x, y) => x.gunAsiri - y.gunAsiri)
+    .sort((x, y) => x.value - y.value)
     .slice(0, 3);
 }
 
-export type PriorityId = 'default' | 'noGunAsiri' | 'nobet' | 'overtime';
+export { capApplies } from '../../store/serviceBuild';
+
+export type PriorityId = 'default' | 'fewerGA' | 'noGunAsiri' | 'nobet' | 'overtime';
 
 /** Seçilebilir öncelikler: ilk sıraya alınan kural, gerekirse alttakilerden ödün vererek sağlanır. */
 export function priorityOrders(a: PrepArgs): { id: PriorityId; order?: StageKey[] }[] {
@@ -110,6 +126,7 @@ export function priorityOrders(a: PrepArgs): { id: PriorityId; order?: StageKey[
   const need: StageKey[] = ['short', 'shortAsk', ...gap];
   const out: { id: PriorityId; order?: StageKey[] }[] = [{ id: 'default' }];
   const countsGA = s.gunAsiriRule !== 'free';
+  if (countsGA && overtimeCapMinutes(s) > 0) out.push({ id: 'fewerGA', order: fewerGunAsiriOrder(s) });
   if (countsGA) out.push({ id: 'noGunAsiri', order: [...gap, 'gunAsiri', 'gunAsiriPeak', 'short', 'shortAsk'] });
   if (s.equalizeNobet !== false) out.push({ id: 'nobet', order: [...need, 'nobetRange'] });
   if (s.equalizeOvertime !== false) out.push({ id: 'overtime', order: [...need, 'overtime', 'overtimeGroup'] });

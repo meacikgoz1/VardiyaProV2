@@ -49,6 +49,14 @@ export function mesaiMinutes(di: DayInfo, s: Settings): number {
   return di.kind === 'halfHoliday' ? Math.min(full, toMin(s.halfDayHours)) : full;
 }
 
+/**
+ * Fazla mesai eşitlenirken nöbet tutanlar arasında aşılmaması istenen fark: bir mesai birimi (varsayılan
+ * 8 saat). Eşitleme kapalıysa ya da eski öncelik sırasında (gunAsiriRule tanımsız) 0 = sınır yok.
+ */
+export function overtimeCapMinutes(s: Settings): number {
+  return s.gunAsiriRule && s.equalizeOvertime !== false ? toMin(durationHours(s.mesaiStart, s.mesaiEnd)) : 0;
+}
+
 export function mesaiHours(di: DayInfo, s: Settings): number {
   return minToHours(mesaiMinutes(di, s));
 }

@@ -172,7 +172,7 @@ export interface Settings {
 
 /** Sözlüksel öncelik adımları (ortools-service/lexsolver.py ile aynı adlar) */
 export type StageKey =
-  | 'short' | 'shortAsk' | 'gap' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
+  | 'short' | 'shortAsk' | 'gap' | 'overtimeCap' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
   | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
 
 export type CellType =
@@ -342,6 +342,7 @@ export type DiagnosisCode =
  */
 export type RelaxOption =
   | 'gunAsiriSoft' // gün aşırı nöbet yasağını "yalnızca azalt" yap
+  | 'overtimeLoose' // bu ay gün aşırı yerine daha büyük mesai farkını kabul et
   | 'gapSoft' // en uzun boşluk kuralını "yalnızca azalt" yap
   | 'gapIncrease' // en uzun boşluk sınırını artır
   | 'reduceDemand' // o günün ihtiyacını azalt
@@ -383,6 +384,10 @@ export interface Diagnosis {
   /** Gün aşırı izni sorulurken: en az kaç tane gerektiği ve bunun kanıtlanıp kanıtlanmadığı */
   min?: number;
   proven?: boolean;
+  /** Mesai farkı sınırı olmasaydı gereken gün aşırı (kanıtlıysa) */
+  base?: number;
+  /** Gün aşırısız listede nöbet tutanlar arasındaki mesai farkı (saat) */
+  looseHours?: number;
   /** O gün kullanılamayan personel ve nedenleri (Sorunlar ekranı için). */
   unavailable?: UnavailableStaff[];
 }
@@ -446,6 +451,8 @@ export interface EngineReport {
   offlineReason?: 'notConfigured' | 'unreachable' | 'timeout' | 'error';
   ms: number;
   stages?: { key: StageKey; value: number | null; proven: boolean }[];
+  /** Mesai farkı sınırı olmasaydı yetecek en az gün aşırı (bedeli hesaplamak için) */
+  gunAsiriBase?: { value: number; proven: boolean };
   /** Çizelge kurulduğu andaki girdilerin özeti; girdiler değiştiyse kanıtlar geçersizdir */
   signature?: string;
 }

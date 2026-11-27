@@ -5,6 +5,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import type { Cells, EngineReport } from '../../core/types';
+import { computeBlocks } from '../../core/calendar';
+import { overtimeCapMinutes } from '../../core/hours';
 import { gunAsiriProven, type SolverService } from '../../engines/cpsat/client';
 import { useI18n } from '../../i18n';
 import { buildArgs, useApp } from '../../store/appStore';
@@ -15,9 +17,10 @@ import { fmtMonth } from '../../ui/format';
 import { Button, LinkButton, List, Muted, Pill, Row, SectionLabel, T, type Tone } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
 import { compactDays } from '../build/LeaveStep';
+import { fairState } from './explainDay';
 import { scheduleQuality, type Quality } from './quality';
 import { applyAndRegenerate, choosePriority } from './retry';
-import { compareAlternatives, suggestChanges, type Alternative, type PriorityId, type Suggestion } from './suggest';
+import { capApplies, compareAlternatives, suggestChanges, type Alternative, type Goal, type PriorityId, type Suggestion } from './suggest';
 
 const hours = (n: number) => String(Math.round(n * 100) / 100);
 
@@ -46,18 +49,19 @@ export function OfflineBanner({ engine }: { engine: EngineReport | undefined }) 
   );
 }
 
-function Line({ label, value, tone }: { label: string; value: string; tone: Tone }) {
+function Line({ label, value, tone, note }: { label: string; value: string; tone: Tone; note?: string | null }) {
   return (
     <Row>
       <View style={{ flex: 1 }}>
         <T size={15}>{label}</T>
+        {note ? <Muted style={{ marginTop: 2 }}>{note}</Muted> : null}
       </View>
       <Pill tone={tone}>{value}</Pill>
     </Row>
   );
 }
 
-function Scorecard({ ctx, quality: q }: { ctx: PlanContext; quality: Quality }) {
+function Scorecard({ ctx, quality: q, overtimeNote }: { ctx: PlanContext; quality: Quality; overtimeNote: string | null }) {
   const { t: tr, locale } = useI18n();
   const nameOf = (id: string) => shortName(ctx.staff.find((s) => s.id === id)?.name ?? '');
   const month = fmtMonth(ctx.calendar.year, ctx.calendar.month, locale);
@@ -67,7 +71,7 @@ function Scorecard({ ctx, quality: q }: { ctx: PlanContext; quality: Quality }) 
       <SectionLabel>{tr('v3.quality.title')}</SectionLabel>
       <List>
         <Line label={tr('v3.quality.gunAsiri')} value={String(q.gunAsiri)} tone={q.gunAsiri ? 'nobet' : 'rest'} />
-        <Line label={tr('v3.quality.overtime')} value={q.overtimeRange === null ? dash : tr('v3.rules.hoursN', { n: hours(q.overtimeRange) })} tone={q.overtimeRange ? 'mesai' : 'rest'} />
+        <Line label={tr('v3.quality.overtime')} note={overtimeNote} value={q.overtimeRange === null ? dash : tr('v3.rules.hoursN', { n: hours(q.overtimeRange) })} tone={q.overtimeRange ? 'mesai' : 'rest'} />
         <Line label={tr('v3.quality.nobet')} value={q.nobetRange === null ? dash : String(q.nobetRange)} tone={(q.nobetRange ?? 0) > 1 ? 'mesai' : 'rest'} />
         <Line label={tr('v3.quality.longest')} value={tr('v3.quality.days', { count: q.longestGap })} tone="neutral" />
         <Row>
@@ -111,6 +115,14 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   // 'tidy' kullanıcı kuralı değil, eşitlik bozucu küçük tercihtir
   const allProven = fresh && !!engine!.stages?.every((s) => s.proven || s.key === 'tidy');
   const countsGA = ctx.settings.gunAsiriRule !== 'free';
+  const shortTotal = quality.shortDays.reduce((n, x) => n + x.want - x.got, 0);
+
+  // Mesai farkı sınırı (bir mesai) ve bunun için eklenen gün aşırı
+  const cap = overtimeCapMinutes(ctx.settings) / 60;
+  const over = cap > 0 && (quality.overtimeRange ?? 0) > cap;
+  const base = fresh && engine!.gunAsiriBase?.proven ? engine!.gunAsiriBase.value : undefined;
+  const added = proven && base !== undefined ? Math.max(0, quality.gunAsiri - base) : 0;
+  const capNote = added > 0 && cap > 0 ? tr(over ? 'v3.engine.capCostPartial' : 'v3.engine.capCost', { count: added, cap }) : null;
 
   const engineLine = !engine
     ? null
@@ -120,10 +132,13 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
 
   return (
     <View style={{ marginTop: 8 }}>
-      <Scorecard ctx={ctx} quality={quality} />
+      <Scorecard ctx={ctx} quality={quality} overtimeNote={capNote} />
       {engineLine ? <Muted style={{ marginTop: 8 }}>{engineLine}</Muted> : null}
+      {!readOnly && over ? (
+        <CapCard key={`o${engine?.signature ?? ''}`} ctx={ctx} cells={cells} cap={cap} range={quality.overtimeRange!} shortTotal={shortTotal} fresh={fresh} offline={engine?.source === 'offline'} service={solverService} />
+      ) : null}
       {!readOnly && countsGA && fresh && quality.gunAsiri > 0 ? (
-        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={quality.shortDays.reduce((n, x) => n + x.want - x.got, 0)} proven={proven} service={solverService} />
+        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={shortTotal} proven={proven} base={base} added={added} cap={cap} service={solverService} />
       ) : null}
       {!readOnly && fresh && solverService && (quality.gunAsiri > 0 || (quality.nobetRange ?? 0) > 1 || (quality.overtimeRange ?? 0) > 0 || priority) ? (
         <Compare key={`c${engine!.signature}`} service={solverService} disabled={running} />
@@ -133,53 +148,110 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   );
 }
 
-/** Gün aşırı neden var: kanıt varsa hangi istek/kilit kalkarsa azaldığı ölçülür. */
-function WhyCard({ ctx, count, shortTotal, proven, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; service: SolverService | undefined }) {
+function Card({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
+  const th = useTheme();
+  return (
+    <View style={{ marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: th.border, backgroundColor: th.surface }}>
+      <T size={15} weight="700">
+        {title}
+      </T>
+      <Muted style={{ marginTop: 4 }}>{text}</Muted>
+      {children}
+    </View>
+  );
+}
+
+/** Hangi istek, kilit ya da sabit gün kalkarsa hedef düşer: her aday sunucuda ölçülür, "Dene" uygular. */
+function Suggestions({ ctx, goal, current, shortTotal, service }: { ctx: PlanContext; goal: Goal; current: number; shortTotal: number; service: SolverService }) {
   const th = useTheme();
   const { t: tr, locale } = useI18n();
   const running = useApp((s) => s.generation.running);
-  const chosen = useApp((s) => !!s.plan.priority);
   const [list, setList] = useState<Suggestion[] | 'failed' | null>(null);
   const nameOf = (id: string) => shortName(ctx.staff.find((s) => s.id === id)?.name ?? '');
   const month = fmtMonth(ctx.calendar.year, ctx.calendar.month, locale);
 
   useEffect(() => {
-    if (!proven || !service) return;
     const ctl = new AbortController();
     const near = (useApp.getState().plan.buildNotes ?? []).flatMap((n) => (n.kind === 'gunAsiri' ? [n.day] : []));
-    suggestChanges(service, buildArgs(), { gunAsiri: count, shortTotal }, near, ctl.signal).then(
+    suggestChanges(service, buildArgs(), { value: current, shortTotal }, near, ctl.signal, goal).then(
       (r) => !ctl.signal.aborted && setList(r),
       () => !ctl.signal.aborted && setList('failed'),
     );
     return () => ctl.abort();
-  }, [proven, service, count, shortTotal]);
+  }, [service, goal, current, shortTotal]);
+
+  if (list === null)
+    return (
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10 }}>
+        <ActivityIndicator color={th.textMuted} />
+        <Muted>{tr('v3.engine.searching')}</Muted>
+      </View>
+    );
+  if (list === 'failed') return <Muted style={{ marginTop: 10 }}>{tr('v3.engine.searchFailed')}</Muted>;
+  if (!list.length) return <Muted style={{ marginTop: 10 }}>{tr(goal === 'gunAsiri' ? 'v3.engine.noSingle' : 'v3.engine.noSingleCap')}</Muted>;
+  return (
+    <>
+      {list.map((s) => (
+        <View key={`${s.change.kind}${s.change.staffId}${s.change.days.join('.')}`} style={{ marginTop: 10 }}>
+          <T size={14} tabular style={{ lineHeight: 20 }}>
+            {tr(`v3.engine.${goal === 'gunAsiri' ? 'change' : 'capChange'}_${s.change.kind}`, {
+              name: nameOf(s.change.staffId),
+              days: `${compactDays(s.change.days)} ${month}`,
+              from: goal === 'gunAsiri' ? current : hours(current / 60),
+              to: goal === 'gunAsiri' ? s.value : hours(s.value / 60),
+            })}
+          </T>
+          <Button title={tr('v3.engine.try')} variant="secondary" disabled={running} style={{ marginTop: 6 }} onPress={() => void applyAndRegenerate(s.change, tr)} />
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** Mesai farkı sınırı tutmadıysa: kanıtlıysa neden ve hangi değişikliğin düşüreceği. */
+function CapCard({ ctx, cells, cap, range, shortTotal, fresh, offline, service }: { ctx: PlanContext; cells: Cells; cap: number; range: number; shortTotal: number; fresh: boolean; offline: boolean; service: SolverService | undefined }) {
+  const { t: tr } = useI18n();
+  const engine = useApp((s) => s.plan.engine);
+  const priority = useApp((s) => s.plan.priority);
+  const chosen = !!priority && !capApplies(priority);
+  const proven = fresh && !chosen && !!engine?.stages?.find((s) => s.key === 'overtimeCap')?.proven;
+  if (!offline && !fresh) return null;
+
+  const people = fairState(ctx, cells).people;
+  const hi = people[0];
+  const lo = people[people.length - 1];
+  const person = (id: string) => ctx.staff.find((s) => s.id === id);
+  const blocked = Object.keys(computeBlocks(person(lo.id)!, ctx.calendar, ctx.prev).byDay).length;
+  const reason = tr('v3.engine.capReason', {
+    hi: shortName(person(hi.id)?.name ?? ''),
+    hiHours: hours(hi.net),
+    lo: shortName(person(lo.id)?.name ?? ''),
+    loHours: hours(lo.net),
+    count: blocked,
+  });
+  const why = proven ? 'v3.engine.capProvenWhy' : chosen ? 'v3.engine.capPriority' : offline ? 'v3.engine.capOffline' : 'v3.engine.capUnproven';
 
   return (
-    <View style={{ marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: th.border, backgroundColor: th.surface }}>
-      <T size={15} weight="700">
-        {tr(proven ? 'v3.engine.unavoidable' : 'v3.engine.notProven', { count })}
-      </T>
-      <Muted style={{ marginTop: 4 }}>{tr(proven ? 'v3.engine.unavoidableWhy' : chosen ? 'v3.engine.priorityWhy' : 'v3.engine.notProvenWhy')}</Muted>
-      {!proven ? null : list === null ? (
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10 }}>
-          <ActivityIndicator color={th.textMuted} />
-          <Muted>{tr('v3.engine.searching')}</Muted>
-        </View>
-      ) : list === 'failed' ? (
-        <Muted style={{ marginTop: 10 }}>{tr('v3.engine.searchFailed')}</Muted>
-      ) : list.length === 0 ? (
-        <Muted style={{ marginTop: 10 }}>{tr('v3.engine.noSingle')}</Muted>
-      ) : (
-        list.map((s) => (
-          <View key={`${s.change.kind}${s.change.staffId}${s.change.days.join('.')}`} style={{ marginTop: 10 }}>
-            <T size={14} tabular style={{ lineHeight: 20 }}>
-              {tr(`v3.engine.change_${s.change.kind}`, { name: nameOf(s.change.staffId), days: `${compactDays(s.change.days)} ${month}`, from: count, to: s.gunAsiri })}
-            </T>
-            <Button title={tr('v3.engine.try')} variant="secondary" disabled={running} style={{ marginTop: 6 }} onPress={() => void applyAndRegenerate(s.change, tr)} />
-          </View>
-        ))
-      )}
-    </View>
+    <Card title={tr(proven ? 'v3.engine.capImpossible' : 'v3.engine.capOver', { cap, hours: hours(range) })} text={`${tr(why, { cap })} ${reason}`}>
+      {proven && service ? <Suggestions ctx={ctx} goal="overtimeCap" current={Math.round(range * 60)} shortTotal={shortTotal} service={service} /> : null}
+    </Card>
+  );
+}
+
+/** Gün aşırı neden var: kaçı sınır yüzünden, kaçı kaçınılmaz; hangi istek/kilit kalkarsa azalır. */
+function WhyCard({ ctx, count, shortTotal, proven, base, added, cap, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; base: number | undefined; added: number; cap: number; service: SolverService | undefined }) {
+  const { t: tr } = useI18n();
+  const chosen = useApp((s) => !!s.plan.priority);
+  const title = !proven || added > 0 ? 'v3.engine.notProven' : 'v3.engine.unavoidable';
+  const text = !proven
+    ? tr(chosen ? 'v3.engine.priorityWhy' : 'v3.engine.notProvenWhy')
+    : added > 0
+      ? tr(base ? 'v3.engine.capWhyBase' : 'v3.engine.capWhy', { count: added, base, cap })
+      : tr('v3.engine.unavoidableWhy');
+  return (
+    <Card title={tr(title, { count })} text={text}>
+      {proven && service ? <Suggestions ctx={ctx} goal="gunAsiri" current={count} shortTotal={shortTotal} service={service} /> : null}
+    </Card>
   );
 }
 

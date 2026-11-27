@@ -620,7 +620,7 @@
         "q": "Equalize overtime?",
         "o_yes": "Yes",
         "o_no": "No",
-        "ex_yes": "The difference in overtime hours is minimized.",
+        "ex_yes": "The overtime gap between on-call staff is kept within one shift (8 hours), adding an every-other-day duty if needed. If every-other-day is set to never, you are asked first.",
         "ex_no": "Hours are not equalized; differences may remain."
       },
       "eqGaps": {
@@ -946,7 +946,7 @@
       "eqNobet": "Equal number of duties",
       "eqNobetSub": "Keeps the difference minimal (6 and 6 instead of 5 and 7)",
       "eqOvertime": "Equal overtime",
-      "eqOvertimeSub": "Keeps the hour difference minimal",
+      "eqOvertimeSub": "Keep the gap within 8 hours, even with every-other-day duties",
       "eqGaps": "Share long breaks equally",
       "eqGapsSub": "If someone gets 4 free days in a row, others get one too where possible",
       "spreadMesai": "Spread day shifts across weeks",
@@ -1057,7 +1057,8 @@
         "setDemand": "Set {{date}} to {{nobet}} duty, {{mesai}} day shift",
         "removeLock": "Remove lock: {{name}} · {{date}}",
         "team": "Edit in Team",
-        "addStaff": "Add staff"
+        "addStaff": "Add staff",
+        "overtimeLoose": "Build without them; accept a {{hours}} hour gap (this month)"
       },
       "reason": {
         "IZIN": "On annual leave",
@@ -1348,7 +1349,31 @@
       "askProven_other": "No schedule without every-other-day duty: keeping the requested numbers, at least {{count}} are needed (proven).",
       "askUnproven_one": "No schedule without every-other-day duty was found (one with {{count}} exists). Not proven unavoidable.",
       "askUnproven_other": "No schedule without every-other-day duty was found (one with {{count}} exists). Not proven unavoidable.",
-      "priorityWhy": "Built with the priority order you chose; the default order may give a different number."
+      "priorityWhy": "Built with the priority order you chose; the default order may give a different number.",
+      "capCost_one": "{{count}} every-other-day duty added to keep the overtime gap at {{cap}} hours.",
+      "capCost_other": "{{count}} every-other-day duties added to keep the overtime gap at {{cap}} hours.",
+      "capCostPartial_one": "{{count}} every-other-day duty added to narrow the overtime gap.",
+      "capCostPartial_other": "{{count}} every-other-day duties added to narrow the overtime gap.",
+      "capImpossible": "The overtime gap cannot go down to {{cap}} hours: at least {{hours}}",
+      "capOver": "Overtime gap is {{hours}} hours (above the {{cap}} hour target)",
+      "capProvenWhy": "With the requested numbers, leave, requests and locks it cannot be smaller (proven by the solver).",
+      "capUnproven": "It could not be proven whether a smaller gap is possible.",
+      "capPriority": "In the order you chose, every-other-day duties come before the overtime gap.",
+      "capOffline": "The phone engine could not bring the gap to {{cap}} hours; it is not proven impossible.",
+      "capReason_one": "Highest {{hi}} ({{hiHours}} h), lowest {{lo}} ({{loHours}} h; {{count}} day of leave or requests).",
+      "capReason_other": "Highest {{hi}} ({{hiHours}} h), lowest {{lo}} ({{loHours}} h; {{count}} days of leave or requests).",
+      "capChange_request": "Without the day-off request of {{name}} on {{days}}: gap {{from}} → {{to}} h.",
+      "capChange_lock": "Without the lock of {{name}} on {{days}}: gap {{from}} → {{to}} h.",
+      "capChange_pin": "Without the fixed day of {{name}} on {{days}}: gap {{from}} → {{to}} h.",
+      "noSingleCap": "Removing any single request, lock or fixed day does not narrow the gap.",
+      "capWhy_one": "{{count}} was added to keep the overtime gap at {{cap}} hours.",
+      "capWhy_other": "{{count}} were added to keep the overtime gap at {{cap}} hours.",
+      "capWhyBase": "{{base}} unavoidable; {{count}} added to keep the overtime gap at {{cap}} hours.",
+      "askCap_one": "Keeping the overtime gap at {{cap}} hours needs {{count}} every-other-day duty (proven).",
+      "askCap_other": "Keeping the overtime gap at {{cap}} hours needs {{count}} every-other-day duties (proven).",
+      "askCapBase": "At least {{base}} every-other-day duties are unavoidable; keeping the gap at {{cap}} hours needs {{count}} (proven).",
+      "askCapLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap.",
+      "p_fewerGA": "First: fewer every-other-day duties"
     },
     "quality": {
       "title": "Quality report",

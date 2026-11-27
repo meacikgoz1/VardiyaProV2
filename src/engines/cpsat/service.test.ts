@@ -10,9 +10,9 @@ import { validateSchedule } from '../../core/validate';
 import { scheduleQuality } from '../../features/schedule/quality';
 import { applyChange, candidates, compareAlternatives, suggestChanges } from '../../features/schedule/suggest';
 import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
-import { serviceInput } from '../../store/serviceBuild';
+import { fewerGunAsiriOrder, serviceInput } from '../../store/serviceBuild';
 import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
-import { CONFLICT, decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
+import { CAP_IMPOSSIBLE, CAP_NEEDS_ONE, CONFLICT, decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
 
 const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({ ...decemberArgs(requests, extra), ...over });
 function okOf(r: BuildResult) {
@@ -60,6 +60,32 @@ describe('servis istemcisi', () => {
     await expect(run(async () => ({ ok: false }))).rejects.toMatchObject({ reason: 'error' });
     await expect(run(async () => ({ ok: true, json: async () => ({ ok: true, rows: ['x'] }) }))).rejects.toMatchObject({ reason: 'error' });
     await expect(run(async () => Promise.reject(new TypeError('network')))).rejects.toMatchObject({ reason: 'unreachable' });
+  });
+});
+
+describe('yedek motorda 8 saat sınırı', () => {
+  for (const [name, requests, ga] of [['çatışma', CONFLICT, 3], ['bir gün aşırı gerek', CAP_NEEDS_ONE, 1]] as const)
+    it(`${name}: farkı 8 saatte tutar`, async () => {
+      const a = args(requests, {}, { acceptClamp: true });
+      const r = okOf(await runBuild(a));
+      const q = scheduleQuality(ctxOf(a), r.cells);
+      expect(q.overtimeRange).toBeLessThanOrEqual(8);
+      expect(q.gunAsiri).toBeGreaterThanOrEqual(ga);
+      expect(q.gunAsiri).toBeLessThanOrEqual(ga + 1);
+      expect(hardViolations(a, r.cells)).toEqual([]);
+      expect(r.notes.filter((n) => n.kind === 'gunAsiri')).toHaveLength(q.gunAsiri);
+    });
+
+  it('"olmasın" iken gün aşırı yazmaz', async () => {
+    const a = args(CAP_NEEDS_ONE, { gunAsiriRule: 'forbid' }, { acceptClamp: true });
+    const r = okOf(await runBuild(a));
+    expect(scheduleQuality(ctxOf(a), r.cells).gunAsiri).toBe(0);
+  });
+
+  it('"önce gün aşırı az olsun" seçiliyse sınır için gün aşırı eklemez', async () => {
+    const base = args(CAP_NEEDS_ONE, {}, { acceptClamp: true });
+    const a = { ...base, settings: { ...base.settings, priority: fewerGunAsiriOrder(base.settings) } };
+    expect(scheduleQuality(ctxOf(a), okOf(await runBuild(a)).cells).gunAsiri).toBe(0);
   });
 });
 
@@ -192,31 +218,65 @@ describe.skipIf(!python)('gerçek CP-SAT ile uçtan uca', () => {
     const near = first.notes.flatMap((n) => (n.kind === 'gunAsiri' ? [n.day] : []));
     expect(candidates(a, near).length).toBeGreaterThan(2);
     const short = first.notes.reduce((n, x) => n + (x.kind === 'clamp' ? x.want - x.got : 0), 0);
-    const list = await suggestChanges(a.service!, a, { gunAsiri: min, shortTotal: short }, near);
+    const list = await suggestChanges(a.service!, a, { value: min, shortTotal: short }, near);
     expect(list.length).toBeGreaterThan(0);
-    expect(list[0].gunAsiri).toBeLessThan(min);
+    expect(list[0].value).toBeLessThan(min);
     const next = { ...a, ...applyChange(a, list[0].change) };
     const r = okOf(await runBuild(next));
-    expect(scheduleQuality(ctxOf(next), r.cells).gunAsiri).toBe(list[0].gunAsiri);
+    expect(scheduleQuality(ctxOf(next), r.cells).gunAsiri).toBe(list[0].value);
   });
 
-  it('çatışan iki kural ayrı satır olur; seçilen satırın öncelik sırası listeyi o bedelle kurar', async () => {
+  it('fark 8 saatte kalsın diye bir gün aşırı fazla yazar ve bedeli ölçer (2 gün aşırı + 16 sa → 3 + 8)', async () => {
+    const a = args(CONFLICT, {}, { service: real(), acceptClamp: true });
+    const r = okOf(await runBuild(a));
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect([q.gunAsiri, q.overtimeRange]).toEqual([3, 8]);
+    expect(r.engine!.gunAsiriBase).toEqual({ value: 2, proven: true });
+    expect(gunAsiriProven(r.engine!.stages)).toBe(true);
+    expect(hardViolations(a, r.cells)).toEqual([]);
+  });
+
+  it('eşitleme kapalıysa sınır uygulanmaz', async () => {
+    const a = args(CONFLICT, { equalizeOvertime: false }, { service: real(), acceptClamp: true });
+    const r = okOf(await runBuild(a));
+    expect(scheduleQuality(ctxOf(a), r.cells).gunAsiri).toBe(2);
+    expect(r.engine!.stages!.map((s) => s.key)).not.toContain('overtimeCap');
+    expect(r.engine!.gunAsiriBase).toBeUndefined();
+  });
+
+  it('karşılaştırma: "önce gün aşırı az olsun" satırı bedeli gösterir; seçilince liste o bedelle kurulur', async () => {
     const a = args(CONFLICT, {}, { service: real(), acceptClamp: true });
     const rows = await compareAlternatives(a.service!, a);
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    const base = rows[0];
-    const other = rows.find((r) => r.id === 'overtime')!;
-    expect(base.id).toBe('default');
-    expect(other.metrics.overtimeGroupRangeMin).toBeLessThan(base.metrics.overtimeGroupRangeMin);
-    expect(other.metrics.gunAsiri).toBeGreaterThan(base.metrics.gunAsiri);
-    for (const row of [base, other]) {
-      const b = { ...a, settings: { ...a.settings, priority: row.order } };
-      const r = okOf(await runBuild(b));
-      const q = scheduleQuality(ctxOf(b), r.cells);
-      expect([q.gunAsiri, q.overtimeRange! * 60]).toEqual([row.metrics.gunAsiri, row.metrics.overtimeGroupRangeMin]);
-      // Öncelik değiştiyse "kaçınılmaz" denmez
-      expect(gunAsiriProven(r.engine!.stages)).toBe(row.id === 'default');
-    }
+    expect(rows[0]).toMatchObject({ id: 'default', metrics: { gunAsiri: 3, overtimeGroupRangeMin: 480 } });
+    const fewer = rows.find((r) => r.id === 'fewerGA')!;
+    expect(fewer.metrics).toMatchObject({ gunAsiri: 2, overtimeGroupRangeMin: 960 });
+    const b = { ...a, settings: { ...a.settings, priority: fewer.order } };
+    const r = okOf(await runBuild(b));
+    const q = scheduleQuality(ctxOf(b), r.cells);
+    expect([q.gunAsiri, q.overtimeRange]).toEqual([2, 16]);
+    // Öncelik değiştiyse "kaçınılmaz" yalnız gün aşırı sınırdan önce geldiyse söylenir
+    expect(gunAsiriProven(r.engine!.stages)).toBe(true);
+  });
+
+  it('"olmasın" iken sınır için gereken gün aşırıyı yazmaz; bedeliyle sorar, istenirse gün aşırısız kurar', async () => {
+    const a = args(CAP_NEEDS_ONE, { gunAsiriRule: 'forbid' }, { service: real(), acceptClamp: true });
+    const r = await runBuild(a);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.diagnoses).toEqual([expect.objectContaining({ code: 'GUN_ASIRI_INFEASIBLE', min: 1, base: 0, proven: true, relax: ['gunAsiriSoft', 'overtimeLoose'] })]);
+    const loose = r.diagnoses[0].looseHours!;
+    expect(loose).toBeGreaterThan(8);
+    const b = { ...a, settings: { ...a.settings, priority: fewerGunAsiriOrder(a.settings) } };
+    const ok = okOf(await runBuild(b));
+    const q = scheduleQuality(ctxOf(b), ok.cells);
+    expect([q.gunAsiri, q.overtimeRange]).toEqual([0, loose]);
+  });
+
+  it('fark 8 saate inemiyorsa ulaşılabilen en az fark kanıtlı yazılır', async () => {
+    const a = args(CAP_IMPOSSIBLE, {}, { service: real(), acceptClamp: true });
+    const r = okOf(await runBuild(a));
+    expect(r.engine!.stages!.find((s) => s.key === 'overtimeCap')).toMatchObject({ value: 480, proven: true });
+    expect(scheduleQuality(ctxOf(a), r.cells).overtimeRange).toBe(16);
   });
 
   it('karşılaştırma: aynı sonucu veren öncelikler tek satırda kalır', async () => {

@@ -39,6 +39,10 @@ export const FORCED: [string, number, Requests][] = [
 
 /** İki kuralın çatıştığı örnek: gün aşırı 2'de kalırsa fazla mesai farkı 16 saat, 3 olursa 8 saat */
 export const CONFLICT: Requests = { p1: [[27, 29], [24, 26], [23, 25], [5, 7]], p2: [[16, 18]], p5: [[26, 26]] };
+/** Gün aşırısız liste var (fark 8 saati aşar); fark 8 saatte kalsın diye 1 gün aşırı gerekir */
+export const CAP_NEEDS_ONE: Requests = { p2: [[18, 18]], p5: [[17, 17], [25, 25]], p4: [[15, 16], [18, 20]] };
+/** Fark 8 saate inemez (kanıtlı en az 16) */
+export const CAP_IMPOSSIBLE: Requests = { p4: [[18, 19], [14, 15], [15, 15], [7, 8]], p2: [[24, 24], [8, 9]] };
 
 export function decemberCases(): { name: string; input: SolveInput; args: BuildArgs }[] {
   const on: Partial<Settings> = { equalizeGaps: true, spreadMesai: true, gunAsiriMode: 'soft', gunAsiriRule: 'minimize' };
@@ -47,6 +51,9 @@ export function decemberCases(): { name: string; input: SolveInput; args: BuildA
     one('kullanici', {}, on),
     one('kullanici-yalin', {}, { gunAsiriMode: 'soft', gunAsiriRule: 'minimize', equalizeGaps: false, spreadMesai: false }),
     ...FORCED.map(([name, , req]) => one(name, req, on)),
+    one('catisma', CONFLICT, on),
+    one('sinir-bir', CAP_NEEDS_ONE, on),
+    one('sinir-inemez', CAP_IMPOSSIBLE, on),
   ];
 }
 

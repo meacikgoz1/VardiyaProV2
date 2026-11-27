@@ -157,6 +157,53 @@ class TestAralik(unittest.TestCase):
             self.assertLessEqual(m[field], stage(res, key)["value"], key)
 
 
+class TestOvertimeCap(unittest.TestCase):
+    """Nöbet tutanlar arasındaki fazla mesai farkı bir mesaiyi (8 saat) aşmasın; gerekiyorsa gün aşırı eklenir."""
+
+    def solve(self, name, **rules):
+        model = copy.deepcopy(CASES[name])
+        model["rules"].update(rules)
+        res = L.solve({"model": model, "timeMs": 4000})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(legal_errors(model, res["rows"]), [])
+        return res
+
+    def test_cap_comes_before_every_other_day(self):
+        order = L.default_order(CASES["catisma"]["rules"])
+        self.assertLess(order.index("overtimeCap"), order.index("gunAsiri"))
+        self.assertLess(order.index("short"), order.index("overtimeCap"))
+
+    def test_one_more_every_other_day_keeps_the_gap_at_8_hours(self):
+        res = self.solve("catisma")
+        self.assertEqual((res["metrics"]["gunAsiri"], res["metrics"]["overtimeGroupRangeMin"]), (3, 480))
+        self.assertEqual(res["gunAsiriBase"], {"value": 2, "proven": True})
+        self.assertTrue(stage(res, "overtimeCap")["proven"])
+
+    def test_without_equalizing_nothing_changes(self):
+        res = self.solve("catisma", equalizeOvertime=False, otCap=0)
+        self.assertEqual(res["metrics"]["gunAsiri"], 2)
+        self.assertNotIn("overtimeCap", res["order"])
+        self.assertNotIn("gunAsiriBase", res)
+
+    def test_needed_only_for_the_gap(self):
+        res = self.solve("sinir-bir")
+        self.assertEqual(res["gunAsiriBase"]["value"], 0)
+        self.assertEqual(res["metrics"]["gunAsiri"], 1)
+        self.assertEqual(res["metrics"]["overtimeCapExcessMin"], 0)
+
+    def test_fewer_every_other_day_first_gives_up_the_cap(self):
+        res = L.solve({"model": CASES["sinir-bir"], "timeMs": 4000, "order": ["short", "shortAsk", "gap", "gunAsiri", "gunAsiriPeak"]})
+        self.assertEqual(res["metrics"]["gunAsiri"], 0)
+        self.assertGreater(res["metrics"]["overtimeGroupRangeMin"], 480)
+        self.assertNotIn("gunAsiriBase", res)
+
+    def test_impossible_cap_reports_the_proven_smallest_gap(self):
+        res = self.solve("sinir-inemez")
+        s = stage(res, "overtimeCap")
+        self.assertEqual((s["value"], s["proven"]), (480, True))
+        self.assertEqual(res["metrics"]["overtimeGroupRangeMin"], 960)
+
+
 class TestOptions(unittest.TestCase):
     def test_free_mode_skips_every_other_day_stages(self):
         model = copy.deepcopy(CASES["kullanici-yalin"])

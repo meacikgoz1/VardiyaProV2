@@ -6,7 +6,7 @@
  * ya da personel kimliği YOKTUR: kişiler yalnızca sıra numarasıyla gider.
  */
 import { computeGapDiagnostics, findLongGaps, G_BREAK, G_SKIP, gapConfig } from './gaps';
-import { buildCells, computeStats, type Assignment } from './hours';
+import { buildCells, computeStats, overtimeCapMinutes, type Assignment } from './hours';
 import { buildModel, L_B, L_M, L_N, precheck } from './solver';
 import type { Diagnosis, DiagnosisCode, SolveInput, SolveResult, Staff } from './types';
 
@@ -42,6 +42,8 @@ export interface WireRules {
   spreadMesai: boolean;
   /** "uzun boş blok" kaç gün */
   blockLen: number;
+  /** nöbet tutanlar arasında aşılmaması istenen fazla mesai farkı (dakika; 0 = sınır yok) */
+  otCap: number;
 }
 
 export interface WireModel {
@@ -75,6 +77,7 @@ export function wireRules(input: SolveInput): WireRules {
     equalizeGaps: !!s.equalizeGaps,
     spreadMesai: !!s.spreadMesai,
     blockLen: gc.maxGap > 0 ? gc.maxGap : 4,
+    otCap: overtimeCapMinutes(s),
   };
 }
 

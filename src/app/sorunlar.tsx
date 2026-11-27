@@ -11,7 +11,10 @@ import type { DayDemand, Diagnosis, MonthPlan, RelaxOption, Settings } from '../
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { usePlanContext } from '../store/hooks';
-import { increasedDemand, initials, problemDayCount, reducedDemand, visibleDiagnoses } from '../store/planning';
+import { effectiveSettings, increasedDemand, initials, problemDayCount, reducedDemand, visibleDiagnoses } from '../store/planning';
+import { fewerGunAsiriOrder } from '../store/serviceBuild';
+import { overtimeCapMinutes } from '../core/hours';
+import { gunAsiriQuestion } from '../features/schedule/gunAsiriQuestion';
 import { fmtDayLong, fmtMonth } from '../ui/format';
 import {
   Alert,
@@ -36,7 +39,7 @@ import { DIAGNOSIS_KEY, REASON_KEY, RELAX_KIND } from '../ui/violationText';
 
 /** Gevşetmenin dokunduğu plan alanları (iptalde geri yüklenir; çizelge hücreleri dahil). */
 function pickRelaxFields(p: MonthPlan): Partial<MonthPlan> {
-  return { allowGunAsiri: p.allowGunAsiri, allowLongGap: p.allowLongGap, demandOverrides: p.demandOverrides, cells: p.cells };
+  return { allowGunAsiri: p.allowGunAsiri, allowLongGap: p.allowLongGap, demandOverrides: p.demandOverrides, cells: p.cells, priority: p.priority };
 }
 
 interface Action {
@@ -125,6 +128,18 @@ export default function IssuesScreen() {
             label: tr('v3.issues.relax.gunAsiriSoft'),
             run: async () => {
               await useApp.getState().savePlan({ ...useApp.getState().plan, allowGunAsiri: true });
+              await rerun();
+            },
+          });
+          break;
+        case 'overtimeLoose':
+          if (d.looseHours === undefined) break;
+          out.push({
+            key: r,
+            label: tr('v3.issues.relax.overtimeLoose', { hours: d.looseHours }),
+            run: async () => {
+              const s = useApp.getState();
+              await s.savePlan({ ...s.plan, priority: fewerGunAsiriOrder(effectiveSettings(s.settings, s.plan)) });
               await rerun();
             },
           });
@@ -274,7 +289,7 @@ export default function IssuesScreen() {
             ) : null}
             <T size={13} muted style={{ marginTop: 10, lineHeight: 19 }}>
               {d.code === 'GUN_ASIRI_INFEASIBLE' && d.min !== undefined
-                ? tr(d.proven ? 'v3.engine.askProven' : 'v3.engine.askUnproven', { count: d.min })
+                ? gunAsiriQuestion(d, overtimeCapMinutes(ctx.settings) / 60, tr)
                 : d.code && d.code !== 'INTERNAL' && DIAGNOSIS_KEY[d.code] ? tr(DIAGNOSIS_KEY[d.code], { name: nameOf(d.staffId) }) : d.message || tr('v3.issues.code.INTERNAL')}
             </T>
             {d.unavailable?.length ? (

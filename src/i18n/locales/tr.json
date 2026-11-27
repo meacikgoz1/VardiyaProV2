@@ -619,7 +619,7 @@
         "q": "Fazla mesai eşitlensin mi?",
         "o_yes": "Evet",
         "o_no": "Hayır",
-        "ex_yes": "Fazla mesai saatleri arasındaki fark en aza indirilir.",
+        "ex_yes": "Nöbet tutanlar arasındaki fazla mesai farkı en çok bir mesai (8 saat) olacak şekilde dağıtılır; bunun için gerekiyorsa bir gün aşırı fazla yazılır. “Gün aşırı olmasın” seçiliyse önce sana sorulur.",
         "ex_no": "Saatler eşitlenmez; kişiler arasında fark kalabilir."
       },
       "eqGaps": {
@@ -934,7 +934,7 @@
       "eqNobet": "Nöbet sayıları eşit olsun",
       "eqNobetSub": "Aradaki fark en aza indirilir (5 ile 7 yerine 6 ile 6)",
       "eqOvertime": "Fazla mesai eşit olsun",
-      "eqOvertimeSub": "Saat farkı en aza indirilir",
+      "eqOvertimeSub": "Fark 8 saati geçmesin; gerekirse gün aşırı yazılır",
       "eqGaps": "Uzun boşluklar eşit dağılsın",
       "eqGapsSub": "Birine 4 gün üst üste boşluk düşerse diğerlerine de verilmeye çalışılır",
       "spreadMesai": "Mesai haftalara yayılsın",
@@ -1046,7 +1046,8 @@
         "setDemand": "{{date}} ihtiyacını {{nobet}} nöbet, {{mesai}} mesai yap",
         "removeLock": "{{name}} · {{date}} kilidini kaldır",
         "team": "Ekipte düzenle",
-        "addStaff": "Personel ekle"
+        "addStaff": "Personel ekle",
+        "overtimeLoose": "Gün aşırısız kur; mesai farkı {{hours}} saat olsun (bu ay)"
       },
       "reason": {
         "IZIN": "Yıllık izinde",
@@ -1333,7 +1334,31 @@
       "askProven_other": "Gün aşırısız liste kurulamıyor: istenen sayılar korunarak en az {{count}} gün aşırı gerekiyor (kanıtlandı).",
       "askUnproven_one": "Gün aşırısız liste bulunamadı ({{count}} gün aşırılı bir liste var). Kaçınılmaz olduğu kanıtlanmadı.",
       "askUnproven_other": "Gün aşırısız liste bulunamadı ({{count}} gün aşırılı bir liste var). Kaçınılmaz olduğu kanıtlanmadı.",
-      "priorityWhy": "Seçtiğin öncelik sırasıyla kuruldu; varsayılan sırada sayı farklı olabilir."
+      "priorityWhy": "Seçtiğin öncelik sırasıyla kuruldu; varsayılan sırada sayı farklı olabilir.",
+      "capCost_one": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı eklendi.",
+      "capCost_other": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı eklendi.",
+      "capCostPartial_one": "Mesai farkını azaltmak için {{count}} gün aşırı eklendi.",
+      "capCostPartial_other": "Mesai farkını azaltmak için {{count}} gün aşırı eklendi.",
+      "capImpossible": "Mesai farkı {{cap}} saatin altına inemiyor: en az {{hours}} saat",
+      "capOver": "Mesai farkı {{hours}} saat ({{cap}} saat hedefinin üstünde)",
+      "capProvenWhy": "İstenen sayılar, izin, istek ve kilitlerle daha azı olamıyor (çözücü kanıtladı).",
+      "capUnproven": "Daha azının mümkün olup olmadığı kanıtlanamadı.",
+      "capPriority": "Seçtiğin öncelikte gün aşırı, mesai farkından önce geliyor.",
+      "capOffline": "Telefondaki motor farkı {{cap}} saate indiremedi; bunun imkânsız olduğu kanıtlanmadı.",
+      "capReason_one": "En yüksek {{hi}} ({{hiHours}} sa), en düşük {{lo}} ({{loHours}} sa; {{count}} gün izin ya da istek).",
+      "capReason_other": "En yüksek {{hi}} ({{hiHours}} sa), en düşük {{lo}} ({{loHours}} sa; {{count}} gün izin ya da istek).",
+      "capChange_request": "{{name}} için {{days}} boş gün isteği kalkarsa mesai farkı {{from}} → {{to}} saat.",
+      "capChange_lock": "{{name}} için {{days}} kilidi kalkarsa mesai farkı {{from}} → {{to}} saat.",
+      "capChange_pin": "{{name}} için {{days}} sabit günü kalkarsa mesai farkı {{from}} → {{to}} saat.",
+      "noSingleCap": "Tek bir isteği, kilidi ya da sabit günü kaldırmak farkı düşürmüyor.",
+      "capWhy_one": "{{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
+      "capWhy_other": "{{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
+      "capWhyBase": "{{base}} tanesi kaçınılmaz; {{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
+      "askCap_one": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı gerekiyor (kanıtlandı).",
+      "askCap_other": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı gerekiyor (kanıtlandı).",
+      "askCapBase": "En az {{base}} gün aşırı kaçınılmaz; mesai farkı {{cap}} saatte kalsın diye toplam {{count}} gerekiyor (kanıtlandı).",
+      "askCapLoose": "İzin vermezsen gün aşırısız listede fark {{hours}} saat olur.",
+      "p_fewerGA": "Önce gün aşırı az olsun"
     },
     "quality": {
       "title": "Kalite karnesi",

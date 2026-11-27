@@ -17,10 +17,11 @@
  */
 import { computeBlocks } from './calendar';
 import { computeGapDiagnostics, findLongGaps, gapCarry, gapConfig, G_BREAK, G_SKIP, staticGapClass } from './gaps';
-import { buildCells, computeStats, hourModel, targetInfo, type Assignment } from './hours';
+import { buildCells, computeStats, hourModel, overtimeCapMinutes, targetInfo, type Assignment } from './hours';
 import type {
   Diagnosis,
   RelaxOption,
+  Settings,
   UnavailableReason,
   UnavailableStaff,
   LockValue,
@@ -121,6 +122,17 @@ interface LexRules {
   spreadMesai: boolean;
   /** "uzun boş blok" kaç gün */
   block: number;
+  /** nöbet tutanlar arasında aşılmaması istenen fazla mesai farkı (dakika; 0 = sınır yok) */
+  otCap: number;
+  /** Sınırı aşan fark gün aşırıdan önce azaltılır (kullanıcı "önce gün aşırı az olsun" demediyse) */
+  capFirst: boolean;
+}
+
+/** Seçilen öncelik sırasında gün aşırı, mesai farkı sınırının önüne alınmamışsa sınır önce gelir. */
+function capComesFirst(priority: Settings['priority']): boolean {
+  const ga = priority?.indexOf('gunAsiri') ?? -1;
+  const cap = priority?.indexOf('overtimeCap') ?? -1;
+  return ga < 0 || (cap >= 0 && cap < ga);
 }
 
 export function buildModel(input: SolveInput, staff: Staff[]): Model {
@@ -210,6 +222,8 @@ export function buildModel(input: SolveInput, staff: Staff[]): Model {
         eqGaps: !!s.equalizeGaps,
         spreadMesai: !!s.spreadMesai,
         block: gc.maxGap > 0 ? gc.maxGap : 4,
+        otCap: overtimeCapMinutes(s),
+        capFirst: capComesFirst(s.priority),
       }
     : null;
   const week = new Uint8Array(D + 3);
@@ -1003,7 +1017,7 @@ function fillMesai(m: Model, a: Int8Array, rng: () => number): boolean {
 // Amaç ve yerel arama
 // ---------------------------------------------------------------------------
 
-const TL = 25;
+const TL = 26;
 /**
  * `settings.gunAsiriRule` tanımlıysa demet computeTuple'daki `lex` dalında kurulur (uygulamanın
  * kullandığı sıra; sunucuyla aynı: [sert boşluk] → gün aşırı → [esnek boşluk] → nöbet sayısı →
@@ -1367,7 +1381,7 @@ class Engine {
         if (this.blk[p] < kMin) kMin = this.blk[p];
         if (this.blk[p] > kMax) kMax = this.blk[p];
       }
-      const { countGA, gapFirst, eqNobet, eqOvertime, eqGaps } = m.lex;
+      const { countGA, gapFirst, eqNobet, eqOvertime, eqGaps, otCap, capFirst } = m.lex;
       const ga = countGA ? gaT : 0;
       const peak = countGA ? gaPeak : 0;
       const on = (v: boolean, x: number) => (v ? x : 0);
@@ -1385,8 +1399,11 @@ class Engine {
       const rM = P ? mMax - mMin : 0;
       const vM = P * mS2 - mS * mS;
       const rtm = this.useRtm ? rtmT : 0;
+      // Nöbet tutanlar arasındaki farkın sınırı (bir mesai) aşan dakikaları
+      const over = otCap > 0 && NP > 1 ? Math.max(0, rGrp - otCap) : 0;
+      const duty = capFirst ? [over, ga, peak] : [ga, peak, over];
       const order = [
-        gapFirst ? gEx : ga, gapFirst ? ga : peak, gapFirst ? peak : gEx,
+        ...(gapFirst ? [gEx, ...duty] : [...duty, gEx]),
         on(eqNobet, rN), on(eqNobet, vN),
         on(eqOvertime, rAll), on(eqOvertime, rGrp), on(eqOvertime, vGrp), on(eqOvertime, vAll),
         wk, wkV, hn, hnV, blkR, runT, wkT,
@@ -1398,7 +1415,8 @@ class Engine {
       const NP2 = this.NP2;
       // Üst kademe tek birim değişimi alt kademelerin tipik toplamından büyük olmalı
       this.energy =
-        (gapFirst ? 200000 : 4000) * gEx +
+        (gapFirst ? 400000 : 4000) * gEx +
+        (capFirst ? 25000 : 2000) * (over / 60) +
         40000 * ga +
         8000 * peak +
         on(eqNobet, 15000 * rN + 60 * (vN / NP2)) +
