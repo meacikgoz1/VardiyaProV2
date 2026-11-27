@@ -637,18 +637,12 @@
         "ex_yes": "For people on call, 4 day shifts in a row are avoided. Days you assigned by hand and day-shift-only staff are not affected.",
         "ex_no": "Day shifts may be consecutive."
       },
-      "maxMesai": {
-        "q": "How many day shifts at most between two duties?",
-        "o_2": "At most 2",
-        "o_3": "At most 3",
-        "o_4": "At most 4",
-        "o_5": "At most 5",
-        "o_0": "No limit",
-        "ex_2": "More than 2 day shifts between two duties are avoided. Fewer is fine. Day-shift-only staff are not affected.",
-        "ex_3": "For example 3 day shifts then a duty, or 2 then a duty. 3 is the maximum; fewer is fine. Day-shift-only staff are not affected.",
-        "ex_4": "More than 4 day shifts between two duties are avoided. Day-shift-only staff are not affected.",
-        "ex_5": "More than 5 day shifts between two duties are avoided. Day-shift-only staff are not affected.",
-        "ex_0": "The number of day shifts between duties is not limited."
+      "weekPattern": {
+        "q": "Apply a weekly pattern?",
+        "o_yes": "Yes",
+        "o_no": "No",
+        "ex_yes": "At most {{shifts}} day shifts and {{duties}} duty per week are targeted. Where impossible the excess is kept small and shared; a weekend duty is avoided in a week with many day shifts. Day-shift-only staff are not affected.",
+        "ex_no": "No weekly limit is applied."
       }
     },
     "short": {
@@ -968,10 +962,11 @@
       "eqGaps": "Share long breaks equally",
       "eqGapsSub": "If someone gets 4 free days in a row, others get one too where possible",
       "spreadMesai": "Spread day shifts across weeks",
-      "spreadMesaiSub": "Tries to avoid 4 day shifts in a row",
-      "maxMesai": "Max day shifts between duties",
-      "maxMesaiSub": "More than this is avoided; fewer is fine",
-      "maxMesaiOff": "No limit"
+      "spreadMesaiSub": "Day shifts are spread evenly across weeks; 4 in a row are avoided",
+      "weekPattern": "Weekly pattern",
+      "weekPatternSub": "Avoid many day shifts and duties in the same week",
+      "weekMesai": "Day shifts per week (max)",
+      "weekNobet": "Duties per week (max)"
     },
     "balance": {
       "title": "Balance · {{month}}",
@@ -1400,7 +1395,7 @@
       "weekendCost_other": "{{count}} every-other-day duties added to even out weekends.",
       "baseWhy_one": "{{count}} is unavoidable.",
       "baseWhy_other": "{{count}} are unavoidable.",
-      "askBalance": "The equality rules need {{count}} every-other-day duties; without them {{base}} would do (proven).",
+      "askBalance": "The equality rules need {{count}} every-other-day duties; without the overtime and weekend rules {{base}} would do (proven).",
       "askBalanceLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap and weekends may be uneven."
     },
     "quality": {
@@ -1417,7 +1412,8 @@
       "shortN_other": "{{count}} people short",
       "none": "None",
       "weekend": "Weekend duties",
-      "maxMesai": "Day shifts over {{n}} between duties"
+      "week_heavy": "Heavy weeks (over {{shifts}} day shifts + weekend duty)",
+      "week_over": "Weeks over {{shifts}} day shifts + {{duties}} duty"
     },
     "solver": {
       "section": "Solver server",

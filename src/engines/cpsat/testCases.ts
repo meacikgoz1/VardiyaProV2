@@ -62,8 +62,8 @@ export function referenceArgs(extra: Partial<Settings> = {}): BuildArgs {
   const locked = (day: number) => ({ [day]: { t: 'NOBET' as const, locked: true } });
   return {
     year: 2026, month: 12, staff, holidays: getHolidays(2026), demand: {}, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
-    // Referans modelde iki nöbet arası mesai sınırı yoktur
-    settings: normalizeRules({ ...decemberSettings, dowDemand: needs, fridayNobet: false, maxMesaiBetween: 0, ...extra }),
+    // Referans modelde haftalık düzen kuralı yoktur
+    settings: normalizeRules({ ...decemberSettings, dowDemand: needs, fridayNobet: false, weekPattern: false, ...extra }),
     cells: { p1: locked(7), p3: locked(30), p4: locked(17), p5: locked(31) },
     overrides: { p7: { days: [2, 5], mesaiDays: [1, 4] } },
   };
@@ -74,7 +74,7 @@ export function referenceArgs(extra: Partial<Settings> = {}): BuildArgs {
  * serbest, hafta sonu eşitleme açık. p4'ün alabileceği tek hafta sonu nöbeti vardır.
  */
 export function phoneArgs(extra: Partial<Settings> = {}): BuildArgs {
-  const a = referenceArgs({ fridayNobet: true, equalizeWeekend: true, maxMesaiBetween: 3, ...extra });
+  const a = referenceArgs({ fridayNobet: true, equalizeWeekend: true, weekPattern: true, ...extra });
   return { ...a, staff: a.staff.map(({ weeklyOff: _weekly, ...s }) => s) };
 }
 

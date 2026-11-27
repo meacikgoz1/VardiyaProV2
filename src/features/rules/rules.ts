@@ -27,7 +27,7 @@ export interface Example {
 
 export type RuleId =
   | 'leaveWeekend' | 'leaveSide' | 'leaveDuty' | 'fridayNobet' | 'fridayMesai' | 'gunAsiri' | 'gap' | 'gapOver'
-  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqNobet' | 'eqOvertime' | 'eqGaps' | 'spreadMesai' | 'maxMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
+  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqNobet' | 'eqOvertime' | 'eqGaps' | 'spreadMesai' | 'weekPattern' | 'eqWeekend' | 'eqHoliday' | 'attribution';
 
 export interface RuleDef {
   id: RuleId;
@@ -257,17 +257,24 @@ export const RULES: RuleDef[] = [
     }),
   },
   {
-    id: 'maxMesai',
+    id: 'weekPattern',
     section: 'advanced',
-    options: ['2', '3', '4', '5', '0'],
-    get: (s) => String(s.maxMesaiBetween ?? 3),
-    set: (_s, v) => ({ maxMesaiBetween: Number(v) }),
+    options: ['yes', 'no'],
+    get: (s) => bool(s.weekPattern !== false),
+    set: (_s, v) => ({ weekPattern: v === 'yes' }),
     example: (s) => {
-      const n = s.maxMesaiBetween ?? 3;
-      const row = (k: number): ExCell[] => ['NOBET', 'DINLENME', ...range(1, k).map((): ExCell => 'MESAI'), 'NOBET'];
-      return n
-        ? { rows: [{ label: 'Ayşe', cells: row(n), verdict: 'yes' }, { label: 'Ayşe', cells: row(n + 1), verdict: 'maybe' }] }
-        : { rows: [{ label: 'Ayşe', cells: row(5), verdict: 'yes' }] };
+      const shifts = s.weekMesai ?? 2;
+      const duties = s.weekNobet ?? 1;
+      // Bir hafta: mesailer, ardından nöbetler (her nöbetin ertesi günü dinlenme)
+      const week = (m: number): ExCell[] =>
+        [...range(1, m).map((): ExCell => 'MESAI'), ...range(1, duties).flatMap((): ExCell[] => ['NOBET', 'DINLENME']), ...range(1, 7).map((): ExCell => 'BOS')].slice(0, 7);
+      return {
+        head: [0, 1, 2, 3, 4, 5, 6],
+        rows: [
+          { label: 'Ayşe', cells: week(shifts), verdict: 'yes' },
+          { label: 'Ayşe', cells: ['MESAI', 'MESAI', 'MESAI', 'MESAI', 'MESAI', 'NOBET', 'DINLENME'], verdict: s.weekPattern === false ? 'yes' : 'maybe' },
+        ],
+      };
     },
   },
   {
@@ -324,6 +331,6 @@ export function defaultRules(s: Settings): Settings {
     leaveWeekend: 'both', leaveWeekendDuty: 'both', fridayNobet: true, fridayMesai: true,
     gunAsiriRule: 'minimize', gunAsiriMode: 'soft', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
     extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeNobet: true, equalizeOvertime: true,
-    equalizeGaps: true, spreadMesai: true, maxMesaiBetween: 3, equalizeWeekend: false, equalizeHoliday: false,
+    equalizeGaps: true, spreadMesai: true, weekPattern: true, weekMesai: 2, weekNobet: 1, equalizeWeekend: false, equalizeHoliday: false,
   };
 }

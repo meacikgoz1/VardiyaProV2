@@ -102,13 +102,16 @@ describe('referans modelin Aralık verisi (uygulama girdisi olarak)', () => {
 describe('telefonda denenen veri: hafta sonu eşitleme ve mesai sınırı', () => {
   const counts = (q: ReturnType<typeof scheduleQuality>) => q.weekend.map((w) => w.count).sort();
 
-  it('telefon motoru: kimse hafta sonusuz kalmaz, iki nöbet arasında en fazla 3 mesai', async () => {
+  const total = (list: { count: number }[]) => list.reduce((n, x) => n + x.count, 0);
+
+  it('telefon motoru: kimse hafta sonusuz kalmaz, yoğun haftalardan kaçınır', async () => {
     const a = { ...phoneArgs(), acceptClamp: true };
     const r = okOf(await runBuild(a));
     const q = scheduleQuality(ctxOf(a), r.cells);
     expect(hardViolations(a, r.cells)).toEqual([]);
     expect(counts(q)).toEqual([1, 1, 1, 1, 2, 2]);
-    expect(q.overMax).toEqual([]);
+    expect(q.week).toMatchObject({ shifts: 2, duties: 1 });
+    expect(total(q.week!.heavy)).toBeLessThanOrEqual(2);
     expect(q.overtimeRange).toBeLessThanOrEqual(8);
     expect(q.gunAsiri).toBeLessThanOrEqual(3);
   });
@@ -118,7 +121,12 @@ describe('telefonda denenen veri: hafta sonu eşitleme ve mesai sınırı', () =
     const r = okOf(await runBuild(a));
     const q = scheduleQuality(ctxOf(a), r.cells);
     expect(counts(q)).toEqual([1, 1, 1, 1, 2, 2]);
-    expect([q.gunAsiri, q.nobetRange, q.overtimeRange, q.overMax.length]).toEqual([2, 1, 8, 0]);
+    expect([q.gunAsiri, q.nobetRange, q.overtimeRange]).toEqual([2, 1, 8]);
+    // Karnedeki sayılar çözücünün adımlarıyla aynı tanımdan çıkar
+    const heavy = r.engine!.stages!.find((s) => s.key === 'heavyWeek')!;
+    expect(heavy.proven).toBe(true);
+    expect(Math.floor(heavy.value! / 1000)).toBeLessThanOrEqual(999);
+    expect(total(q.week!.heavy)).toBeLessThanOrEqual(1);
     expect(r.engine!.gunAsiriBeforeWeekend).toEqual({ value: 1, proven: true });
     const b = { ...a, settings: { ...a.settings, priority: fewerGunAsiriOrder(a.settings) } };
     expect(scheduleQuality(ctxOf(b), okOf(await runBuild(b)).cells).gunAsiri).toBe(1);

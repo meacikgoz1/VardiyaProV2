@@ -27,9 +27,11 @@ export interface WireMetrics {
   gapExcess: number;
   /** nöbet tutanlar arasındaki farkın sınırı aşan kısmı */
   overtimeCapExcessMin: number;
-  /** nöbet tutabilen kişi başına hafta sonu nöbeti ve iki nöbet arası sınırı aşan mesai */
+  /** nöbet tutabilen kişi başına hafta sonu nöbeti */
   weekendCounts: number[];
-  mesaiMaxExcess: number;
+  /** eşitlik grubunda kişi başına yoğun hafta ve haftalık düzeni aşan hafta sayısı */
+  heavyWeeks: number[];
+  overWeeks: number[];
 }
 
 export type SolveResponse =

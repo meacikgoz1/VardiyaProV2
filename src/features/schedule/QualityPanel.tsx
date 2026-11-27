@@ -99,14 +99,20 @@ function Scorecard({ ctx, quality: q, overtimeNote, weekendNote }: { ctx: PlanCo
             </View>
           </View>
         </Row>
-        {q.maxMesai ? (
-          <Line
-            label={tr('v3.quality.maxMesai', { n: q.maxMesai })}
-            note={q.overMax.length ? q.overMax.map((x) => `${nameOf(x.id)} ${x.count}`).join(' · ') : null}
-            value={q.overMax.length ? String(q.overMax.reduce((n, x) => n + x.count, 0)) : tr('v3.quality.none')}
-            tone={q.overMax.length ? 'mesai' : 'rest'}
-          />
-        ) : null}
+        {q.week
+          ? ([
+              ['heavy', q.week.heavy],
+              ['over', q.week.over],
+            ] as const).map(([key, list]) => (
+              <Line
+                key={key}
+                label={tr(`v3.quality.week_${key}`, { shifts: q.week!.shifts, duties: q.week!.duties })}
+                note={list.length ? list.map((x) => `${nameOf(x.id)} ${x.count}`).join(' · ') : null}
+                value={list.length ? String(list.reduce((n, x) => n + x.count, 0)) : tr('v3.quality.none')}
+                tone={list.length ? 'mesai' : 'rest'}
+              />
+            ))
+          : null}
         <Row>
           <View style={{ flex: 1 }}>
             <T size={15}>{tr('v3.quality.short')}</T>

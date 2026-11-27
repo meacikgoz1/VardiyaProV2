@@ -181,7 +181,23 @@ function RuleBody({ rule, settings, patch, readOnly }: { rule: RuleDef; settings
           <Stepper label={tr('v3.rules.gap.days')} value={days} min={1} max={15} disabled={readOnly} onChange={(v) => patch({ gapRule: { mode: 'max_days', maxDays: v }, maxGap: v })} />
         </View>
       ) : null}
-      <ExampleBox example={rule.example(settings)} text={tr(`v3.rules.${rule.id}.ex_${value}`, { days, over: days + 1, ...lastNightSplit(settings) })} />
+      {rule.id === 'weekPattern' && value === 'yes'
+        ? (
+            [
+              ['weekMesai', settings.weekMesai ?? 2, 0, 5],
+              ['weekNobet', settings.weekNobet ?? 1, 1, 3],
+            ] as const
+          ).map(([key, v, min, max]) => (
+            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <T size={15}>{tr(`v3.build.${key}`)}</T>
+              <Stepper label={tr(`v3.build.${key}`)} value={v} min={min} max={max} disabled={readOnly} onChange={(n) => patch({ [key]: n })} />
+            </View>
+          ))
+        : null}
+      <ExampleBox
+        example={rule.example(settings)}
+        text={tr(`v3.rules.${rule.id}.ex_${value}`, { days, over: days + 1, shifts: settings.weekMesai ?? 2, duties: settings.weekNobet ?? 1, ...lastNightSplit(settings) })}
+      />
     </>
   );
 }

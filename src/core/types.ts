@@ -167,10 +167,13 @@ export interface Settings {
   /** Ardışık 4+ gün mesai olmasın, mesai haftalara yayılsın */
   spreadMesai?: boolean;
   /**
-   * Nöbet tutan kişide iki nöbet arasında (ve ay başı/sonu dilimlerinde) en fazla kaç mesai; yıllık izin
-   * sayacı sıfırlar. 0 = sınır yok. Uygulama varsayılanı 3.
+   * Haftalık düzen: nöbet tutan kişi bir takvim haftasında (Pazartesi–Pazar) en çok `weekMesai` mesai ve
+   * `weekNobet` nöbet tutsun. Mümkün olmayan yerde aşım az ve herkese dağıtılmış olur; özellikle "çok mesai
+   * + o hafta sonu nöbet" haftasından kaçınılır. Uygulama varsayılanı açık, 2 mesai + 1 nöbet.
    */
-  maxMesaiBetween?: number;
+  weekPattern?: boolean;
+  weekMesai?: number;
+  weekNobet?: number;
   /** Bu ay için seçilen öncelik sırası (çatışan kurallarda kullanıcı seçimi) */
   priority?: StageKey[];
   /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
@@ -187,7 +190,7 @@ export interface Settings {
 /** Sözlüksel öncelik adımları (ortools-service/lexsolver.py ile aynı adlar) */
 export type StageKey =
   | 'short' | 'shortAsk' | 'gap' | 'nobetCap' | 'overtimeCap' | 'dayOnly' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
-  | 'mesaiMax' | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
+  | 'heavyWeek' | 'weekLoad' | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
 
 export type CellType =
   | 'NOBET' // 24 saat nöbet başlangıcı

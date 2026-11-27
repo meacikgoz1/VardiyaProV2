@@ -6,7 +6,7 @@
  * ya da personel kimliği YOKTUR: kişiler yalnızca sıra numarasıyla gider.
  */
 import { computeGapDiagnostics, findLongGaps, G_BREAK, G_SKIP, gapConfig } from './gaps';
-import { buildCells, computeStats, overtimeCapMinutes, type Assignment } from './hours';
+import { buildCells, computeStats, overtimeCapMinutes, weekLimits, type Assignment } from './hours';
 import { buildModel, L_B, L_M, L_N, precheck } from './solver';
 import type { Diagnosis, DiagnosisCode, SolveInput, SolveResult, Staff } from './types';
 
@@ -18,8 +18,6 @@ export interface WirePerson {
   eq: boolean;
   /** hafta sonu eşitliğine giren kişi: o ay nöbet tutabilen herkes */
   weq: boolean;
-  /** gün başına '1' yıllık izin (mesai sayacı burada sıfırlanır) */
-  leave: string;
   /** istenen tam nöbet sayısı, yoksa -1 */
   fixed: number;
   prevLast: boolean;
@@ -48,8 +46,9 @@ export interface WireRules {
   blockLen: number;
   /** nöbet tutanlar arasında aşılmaması istenen fazla mesai farkı (dakika; 0 = sınır yok) */
   otCap: number;
-  /** nöbet tutan kişide iki nöbet arasında en fazla mesai (0 = sınır yok) */
-  maxMesai: number;
+  /** haftalık düzen: haftada en çok bu kadar mesai ve nöbet (weekNobet 0 = kural kapalı) */
+  weekMesai: number;
+  weekNobet: number;
 }
 
 export interface WireModel {
@@ -84,7 +83,7 @@ export function wireRules(input: SolveInput): WireRules {
     spreadMesai: !!s.spreadMesai,
     blockLen: gc.maxGap > 0 ? gc.maxGap : 4,
     otCap: overtimeCapMinutes(s),
-    maxMesai: s.gunAsiriRule ? Math.max(0, Math.floor(s.maxMesaiBetween ?? 0)) : 0,
+    ...weekLimits(s),
   };
 }
 
@@ -102,7 +101,6 @@ export function buildWireModel(input: SolveInput): { model: WireModel; staff: St
       canNobet: m.canNobet[p] === 1,
       eq: eq.has(p),
       weq: m.canNobet[p] === 1,
-      leave: days.map((d) => (m.izin[at(d)] ? '1' : '0')).join(''),
       fixed: m.fixedCount[p],
       prevLast: m.prevLast[p] === 1,
       prevSecond: m.prevSecond[p] === 1,

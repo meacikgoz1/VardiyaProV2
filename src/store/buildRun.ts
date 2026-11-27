@@ -35,6 +35,16 @@ const lower = (a: number[], b: number[]) => {
   return i >= 0 && a[i] < b[i];
 };
 
+/** Uygunluk hiç kısıtlamasaydı ulaşılacak en küçük kareler toplamı */
+function evenest(staff: Staff[], cal: MonthCalendar, ov: NobetOverrides): number {
+  const n = staff.filter((s) => s.canNobet || !!ov[s.id]?.days?.length || (ov[s.id]?.count ?? 0) > 0).length;
+  const total = cal.days.reduce((t, d) => t + (d.dow === 0 || d.dow === 6 ? d.demand.nobet : 0), 0);
+  if (!n) return 0;
+  const low = Math.floor(total / n);
+  const extra = total % n;
+  return extra * (low + 1) ** 2 + (n - extra) * low ** 2;
+}
+
 /** Hafta sonu eşitliği ölçüsü: nöbet tutabilen herkesin sayılarının kareleri toplamı (küçük daha eşit) */
 function weekendSquares(cells: Cells, staff: Staff[], cal: MonthCalendar, ov: NobetOverrides): number {
   const days = cal.days.filter((d) => d.dow === 0 || d.dow === 6);
@@ -202,8 +212,10 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       const weekend = weekendFirst ? weekendSquares(done.ok ? done.cells : {}, staff, cal, ov) : 0;
       const score = [capHours ? over : 0, weekend, usedGunAsiri(done.ok ? done.cells : {}, staff).length];
       if (!kept || lower(score, kept.score)) kept = { result: done, score };
-      // Eşitlik kuralları tutuyorsa ya da gün aşırıyla denenecek bir şey kalmadıysa biter
-      if ((kept.score[0] === 0 && !weekendFirst) || !softGA || step === 'gunAsiri') return kept.result;
+      // Eşitlik kuralları tutuyorsa (hafta sonu: olabilecek en eşit dağılım) ya da gün aşırıyla denenecek bir
+      // şey kalmadıysa biter
+      const even = !weekendFirst || kept.score[1] <= evenest(staff, cal, ov);
+      if ((kept.score[0] === 0 && even) || !softGA || step === 'gunAsiri') return kept.result;
       break;
     }
     if (searched) tried.push(step);

@@ -304,7 +304,7 @@ export default function BuildScreen() {
     body = <LeaveStep />;
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(3)} />;
   } else if (step === 3) {
-    const toggle = (key: 'eqNobet' | 'eqOvertime' | 'noGap' | 'eqGaps' | 'spreadMesai' | 'eqWeekend', value: boolean, onChange: (v: boolean) => void) => (
+    const toggle = (key: 'eqNobet' | 'eqOvertime' | 'noGap' | 'eqGaps' | 'spreadMesai' | 'weekPattern' | 'eqWeekend', value: boolean, onChange: (v: boolean) => void) => (
       <Row>
         <RowText title={tr(`v3.build.${key}`)} sub={tr(`v3.build.${key}Sub`)} titleSize={15} />
         <Switch label={tr(`v3.build.${key}`)} value={value} onChange={onChange} />
@@ -355,10 +355,20 @@ export default function BuildScreen() {
             {toggle('noGap', noGap, (v) => patch({ gapRule: v ? { mode: 'no_extra_gap' } : { mode: 'max_days', maxDays: maxGapValue } }))}
             {toggle('eqGaps', settings.equalizeGaps !== false, (v) => patch({ equalizeGaps: v }))}
             {toggle('spreadMesai', settings.spreadMesai !== false, (v) => patch({ spreadMesai: v }))}
-            <Row>
-              <RowText title={tr('v3.build.maxMesai')} sub={tr((settings.maxMesaiBetween ?? 3) ? 'v3.build.maxMesaiSub' : 'v3.build.maxMesaiOff')} titleSize={15} />
-              <Stepper label={tr('v3.build.maxMesai')} value={settings.maxMesaiBetween ?? 3} min={0} max={6} format={(n) => (n ? String(n) : '–')} onChange={(v) => patch({ maxMesaiBetween: v })} />
-            </Row>
+            {toggle('weekPattern', settings.weekPattern !== false, (v) => patch({ weekPattern: v }))}
+            {settings.weekPattern !== false
+              ? (
+                  [
+                    ['weekMesai', settings.weekMesai ?? 2, 0, 5],
+                    ['weekNobet', settings.weekNobet ?? 1, 1, 3],
+                  ] as const
+                ).map(([key, value, min, max]) => (
+                  <Row key={key}>
+                    <RowText title={tr(`v3.build.${key}`)} titleSize={15} />
+                    <Stepper label={tr(`v3.build.${key}`)} value={value} min={min} max={max} onChange={(v) => patch({ [key]: v })} />
+                  </Row>
+                ))
+              : null}
             {toggle('eqWeekend', settings.equalizeWeekend, (v) => patch({ equalizeWeekend: v }))}
           </List>
         </Collapsible>

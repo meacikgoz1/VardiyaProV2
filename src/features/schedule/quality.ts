@@ -1,6 +1,7 @@
 /** Kalite karnesi: çizelgenin kendisinden hesaplanır (hangi motor kurmuş olursa olsun). Saf fonksiyon. */
 import { fairGroups } from '../../core/fairness';
 import { gapConfig, staffGapRuns } from '../../core/gaps';
+import { weekLimits } from '../../core/hours';
 import type { Cells } from '../../core/types';
 import { dayShortfall, type PlanContext } from '../../store/planning';
 import { fairState } from './explainDay';
@@ -19,9 +20,8 @@ export interface Quality {
   blocks: { id: string; count: number }[];
   /** nöbet tutabilen kişi başına hafta sonu nöbeti */
   weekend: { id: string; count: number }[];
-  /** iki nöbet arasında sınır (0 = kapalı) ve sınırı aşan mesai sayısı */
-  maxMesai: number;
-  overMax: { id: string; count: number }[];
+  /** haftalık düzen (kapalıysa null) */
+  week: { shifts: number; duties: number; over: { id: string; count: number }[]; heavy: { id: string; count: number }[] } | null;
   /** istenen mesai sayısının altında kalan günler */
   shortDays: { day: number; want: number; got: number }[];
 }
@@ -53,22 +53,36 @@ export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
   }
   const canDuty = staff.filter((s) => s.canNobet || !!overrides[s.id]?.days?.length || (overrides[s.id]?.count ?? 0) > 0);
   const weekend = canDuty.map((s) => ({ id: s.id, count: cal.days.filter((d) => (d.dow === 0 || d.dow === 6) && isDuty(s.id, d.day)).length }));
-  const maxMesai = settings.maxMesaiBetween ?? 0;
-  const overMax = maxMesai
-    ? group.flatMap((s) => {
-        let run = 0;
-        let count = 0;
-        for (const d of cal.days) {
-          const t = cells[s.id]?.[d.day]?.t;
-          if (t === 'IZIN' || t === 'NOBET') run = 0;
-          else if (t === 'MESAI') {
-            if (run >= maxMesai) count++;
-            else run++;
-          }
+  const limit = weekLimits(settings);
+  let week: Quality['week'] = null;
+  if (limit.weekNobet) {
+    week = { shifts: limit.weekMesai, duties: limit.weekNobet, over: [], heavy: [] };
+    for (const s of group) {
+      let shifts = 0;
+      let duties = 0;
+      let weekendDuty = false;
+      let over = 0;
+      let heavy = 0;
+      for (const d of cal.days) {
+        const t = cells[s.id]?.[d.day]?.t;
+        if (t === 'MESAI') shifts++;
+        if (t === 'NOBET') {
+          duties++;
+          if (d.dow === 0 || d.dow === 6) weekendDuty = true;
         }
-        return count ? [{ id: s.id, count }] : [];
-      })
-    : [];
+        // hafta Pazar günü (ya da ayın son günü) kapanır
+        if (d.dow === 0 || d.day === cal.daysInMonth) {
+          if (shifts > limit.weekMesai || duties > limit.weekNobet) over++;
+          if (weekendDuty && shifts > limit.weekMesai) heavy++;
+          shifts = 0;
+          duties = 0;
+          weekendDuty = false;
+        }
+      }
+      if (over) week.over.push({ id: s.id, count: over });
+      if (heavy) week.heavy.push({ id: s.id, count: heavy });
+    }
+  }
   const shortDays = cal.days.flatMap((d) => {
     const short = dayShortfall(ctx, cells, d.day).mesai;
     return short > 0 ? [{ day: d.day, want: d.demand.mesai, got: d.demand.mesai - short }] : [];
@@ -81,8 +95,7 @@ export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
     blockLen,
     blocks,
     weekend,
-    maxMesai,
-    overMax,
+    week,
     shortDays,
   };
 }

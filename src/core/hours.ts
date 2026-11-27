@@ -57,6 +57,12 @@ export function overtimeCapMinutes(s: Settings): number {
   return s.gunAsiriRule && s.equalizeOvertime !== false ? toMin(durationHours(s.mesaiStart, s.mesaiEnd)) : 0;
 }
 
+/** Haftalık düzen sınırları; kapalıysa (ya da eski sırada) weekNobet = 0. */
+export function weekLimits(s: Settings): { weekMesai: number; weekNobet: number } {
+  if (!s.gunAsiriRule || !s.weekPattern) return { weekMesai: 0, weekNobet: 0 };
+  return { weekMesai: Math.max(0, Math.floor(s.weekMesai ?? 2)), weekNobet: Math.max(1, Math.floor(s.weekNobet ?? 1)) };
+}
+
 export function mesaiHours(di: DayInfo, s: Settings): number {
   return minToHours(mesaiMinutes(di, s));
 }
