@@ -44,7 +44,7 @@ export function decemberCases(): { name: string; input: SolveInput }[] {
   const on: Partial<Settings> = { equalizeGaps: true, spreadMesai: true, gunAsiriMode: 'soft', gunAsiriRule: 'minimize' };
   return [
     { name: 'kullanici', input: decemberInput({}, on) },
-    { name: 'kullanici-yalin', input: decemberInput({}, { gunAsiriMode: 'soft', gunAsiriRule: 'minimize' }) },
+    { name: 'kullanici-yalin', input: decemberInput({}, { gunAsiriMode: 'soft', gunAsiriRule: 'minimize', equalizeGaps: false, spreadMesai: false }) },
     ...FORCED.map(([name, , req]) => ({ name, input: decemberInput(req, on) })),
   ];
 }

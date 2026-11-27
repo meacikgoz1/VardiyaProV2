@@ -105,6 +105,22 @@ export interface Model {
   gcls: Uint8Array;
   /** önceki aydan taşan boşluk günü */
   gCarry: Int32Array;
+  /** Yeni öncelik sırası (settings.gunAsiriRule tanımlıysa); yoksa eski demet aynen korunur */
+  lex: LexRules | null;
+  /** ayın kaçıncı takvim haftası (Pazartesi başlar) */
+  week: Uint8Array;
+}
+
+/** Sunucudaki sözlüksel sırayla aynı anlam (ortools-service/lexsolver.py) */
+interface LexRules {
+  countGA: boolean;
+  gapFirst: boolean;
+  eqNobet: boolean;
+  eqOvertime: boolean;
+  eqGaps: boolean;
+  spreadMesai: boolean;
+  /** "uzun boş blok" kaç gün */
+  block: number;
 }
 
 export function buildModel(input: SolveInput, staff: Staff[]): Model {
@@ -185,11 +201,25 @@ export function buildModel(input: SolveInput, staff: Staff[]): Model {
     }
     gCarry[p] = gapCarry(st.id, input.prev);
   }
+  const lex: LexRules | null = s.gunAsiriRule
+    ? {
+        countGA: s.gunAsiriRule !== 'free',
+        gapFirst: gc.hard,
+        eqNobet: s.equalizeNobet !== false,
+        eqOvertime: s.equalizeOvertime !== false,
+        eqGaps: !!s.equalizeGaps,
+        spreadMesai: !!s.spreadMesai,
+        block: gc.maxGap > 0 ? gc.maxGap : 4,
+      }
+    : null;
+  const week = new Uint8Array(D + 3);
+  const offset = (cal.days[0].dow + 6) % 7;
+  for (let d = 1; d <= D; d++) week[d] = Math.floor((d - 1 + offset) / 7);
   return {
     cal, staff, P, D, S, avail, nAllowed, mBan, lock, izin, nDem, mDem, extraOK, cN, cM, baseNet,
     canNobet, prevLast, prevSecond, weekend, holidayKind, blocks, nobetIdx, eqIdx, fixedCount,
     equalizeWeekend: !!s.equalizeWeekend, equalizeHoliday: !!s.equalizeHoliday,
-    maxGap: gc.maxGap, gapHard: gc.hard, gcls, gCarry,
+    maxGap: gc.maxGap, gapHard: gc.hard, gcls, gCarry, lex, week,
   };
 }
 
@@ -975,6 +1005,10 @@ function fillMesai(m: Model, a: Int8Array, rng: () => number): boolean {
 
 const TL = 25;
 /**
+ * `settings.gunAsiriRule` tanımlıysa demet computeTuple'daki `lex` dalında kurulur (uygulamanın
+ * kullandığı sıra; sunucuyla aynı: [sert boşluk] → gün aşırı → [esnek boşluk] → nöbet sayısı →
+ * fazla mesai → hafta sonu/tatil → boş blok → mesai dağılımı). Aşağıdaki sıra eski davranıştır.
+ *
  * Amaç demeti (küçük daha iyi), sözlük sıralı. GÜNCEL indeksler (computeTuple):
  *  0 uzun boşluk aşımı Σ max(0, uzunluk − maxGap)² (her iki modda en üst; 'hard'da sonuç 0 olmalı;
  *    kare: uzun boşluklar da kendi aralarında eşitlenir)
@@ -1039,6 +1073,10 @@ class Engine {
   gEx: Int32Array;
   gMax: Int32Array;
   gSq: Int32Array;
+  /** uzun boş blok sayısı, 4'lü ardışık mesai sayısı, haftalık en çok mesai */
+  blk: Int32Array;
+  run4: Int32Array;
+  wkMax: Int32Array;
   tuple = new Float64Array(TL);
   energy = 0;
   // değişiklik günlüğü
@@ -1084,6 +1122,9 @@ class Engine {
     this.gEx = new Int32Array(P);
     this.gMax = new Int32Array(P);
     this.gSq = new Int32Array(P);
+    this.blk = new Int32Array(P);
+    this.run4 = new Int32Array(P);
+    this.wkMax = new Int32Array(P);
     this.touched = new Uint8Array(P);
     this.recomputeAll();
   }
@@ -1173,7 +1214,10 @@ class Engine {
     let gMax = 0;
     let gSq = 0;
     const mg = m.maxGap;
-    if (mg > 0) {
+    const lex = m.lex;
+    const block = lex?.eqGaps ? lex.block : 0;
+    let blk = 0;
+    if (mg > 0 || block > 0) {
       let len = m.gCarry[p];
       let inM = 0;
       for (let d = 1; d <= D; d++) {
@@ -1194,7 +1238,8 @@ class Engine {
           if (inM > 0) {
             if (len > gMax) gMax = len;
             gSq += len * len;
-            if (len > mg) gEx += (len - mg) * (len - mg);
+            if (mg > 0 && len > mg) gEx += (len - mg) * (len - mg);
+            if (block > 0 && inM >= block) blk++;
           }
           len = 0;
           inM = 0;
@@ -1203,9 +1248,40 @@ class Engine {
       if (inM > 0) {
         if (len > gMax) gMax = len;
         gSq += len * len;
-        if (len > mg) gEx += (len - mg) * (len - mg);
+        if (mg > 0 && len > mg) gEx += (len - mg) * (len - mg);
+        if (block > 0 && inM >= block) blk++;
       }
     }
+    let run4 = 0;
+    let wkMax = 0;
+    if (lex?.spreadMesai) {
+      // elle verilen (kilitli) mesai günleri sayılmaz
+      let run = 0;
+      let locked = 0;
+      let inWeek = 0;
+      for (let d = 1; d <= D; d++) {
+        const i = base + d;
+        const isM = a[i] === MS;
+        const isLocked = m.lock[i] === L_M;
+        if (d === 1 || m.week[d] !== m.week[d - 1]) inWeek = 0;
+        if (isM && !isLocked && ++inWeek > wkMax) wkMax = inWeek;
+        if (isM) {
+          run++;
+          if (isLocked) locked++;
+          if (run >= 4) {
+            if (locked < 4) run4++;
+            // pencerenin dışına çıkan günün kilidini düş
+            if (m.lock[i - 3] === L_M) locked--;
+          }
+        } else {
+          run = 0;
+          locked = 0;
+        }
+      }
+    }
+    this.blk[p] = blk;
+    this.run4[p] = run4;
+    this.wkMax[p] = wkMax;
     this.gEx[p] = gEx;
     this.gMax[p] = gMax;
     this.gSq[p] = gSq;
@@ -1275,6 +1351,64 @@ class Engine {
     const NP = NI.length;
     const eqW = m.equalizeWeekend && NP > 0;
     const eqH = m.equalizeHoliday && NP > 0;
+    if (m.lex) {
+      let gaPeak = 0, gEx = 0, gMaxAll = 0, gSqAll = 0, runT = 0, wkT = 0;
+      let kMin = Infinity, kMax = -Infinity;
+      for (let p = 0; p < P; p++) {
+        if (this.ga[p] > gaPeak) gaPeak = this.ga[p];
+        gEx += this.gEx[p];
+        if (this.gMax[p] > gMaxAll) gMaxAll = this.gMax[p];
+        gSqAll += this.gSq[p];
+      }
+      for (let j = 0; j < NP; j++) {
+        const p = NI[j];
+        runT += this.run4[p];
+        wkT += this.wkMax[p];
+        if (this.blk[p] < kMin) kMin = this.blk[p];
+        if (this.blk[p] > kMax) kMax = this.blk[p];
+      }
+      const { countGA, gapFirst, eqNobet, eqOvertime, eqGaps } = m.lex;
+      const ga = countGA ? gaT : 0;
+      const peak = countGA ? gaPeak : 0;
+      const on = (v: boolean, x: number) => (v ? x : 0);
+      const rN = NP ? bMax - bMin : 0;
+      const vN = NP * bS2 - bS * bS;
+      const rAll = P ? nMax - nMin : 0;
+      const rGrp = NP ? gMax - gMin : 0;
+      const vGrp = NP * gS2 - gS * gS;
+      const vAll = P * nS2 - nS * nS;
+      const wk = on(eqW, wkMax - wkMin);
+      const wkV = on(eqW, NP * eS2 - eS * eS);
+      const hn = on(eqH, hnMax - hnMin);
+      const hnV = on(eqH, NP * hnS2 - hnS * hnS);
+      const blkR = on(eqGaps && NP > 0, kMax - kMin);
+      const rM = P ? mMax - mMin : 0;
+      const vM = P * mS2 - mS * mS;
+      const rtm = this.useRtm ? rtmT : 0;
+      const order = [
+        gapFirst ? gEx : ga, gapFirst ? ga : peak, gapFirst ? peak : gEx,
+        on(eqNobet, rN), on(eqNobet, vN),
+        on(eqOvertime, rAll), on(eqOvertime, rGrp), on(eqOvertime, vGrp), on(eqOvertime, vAll),
+        wk, wkV, hn, hnV, blkR, runT, wkT,
+        rtm, this.extras, rM, vM, gMaxAll, gSqAll,
+        P ? fMax - fMin : 0, P * wS2 - wS * wS, Math.round(spr * 1000) / 1000,
+      ];
+      for (let k = 0; k < TL; k++) t[k] = order[k];
+      const P2 = this.P2;
+      const NP2 = this.NP2;
+      // Üst kademe tek birim değişimi alt kademelerin tipik toplamından büyük olmalı
+      this.energy =
+        (gapFirst ? 200000 : 4000) * gEx +
+        40000 * ga +
+        8000 * peak +
+        on(eqNobet, 15000 * rN + 60 * (vN / NP2)) +
+        on(eqOvertime, 1000 * (rAll / 60) + 600 * (rGrp / 60) + 40 * (vGrp / (NP2 * 3600)) + 4 * (vAll / (P2 * 3600))) +
+        200 * wk + 30 * (wkV / NP2) + 200 * hn + 30 * (hnV / NP2) +
+        150 * blkR + 80 * runT + 20 * wkT +
+        2 * rtm + 0.3 * this.extras + 20 * (rM + vM / P2) +
+        (1.5 * gSqAll) / Math.max(1, P) + 0.05 * order[24];
+      return;
+    }
     // boşluklar
     let xT = 0, xgMax = 0, xgMin = Infinity, xgSq = 0;
     if (m.maxGap > 0) {
@@ -1410,7 +1544,7 @@ class Engine {
       this.savedP.push(p);
       this.savedVals.push([
         this.net[p], this.nb[p], this.ms[p], this.free[p], this.freeWE[p], this.ga[p], this.weN[p], this.hol[p], this.spread[p], this.rtm[p], this.holN[p],
-        this.gEx[p], this.gMax[p], this.gSq[p],
+        this.gEx[p], this.gMax[p], this.gSq[p], this.blk[p], this.run4[p], this.wkMax[p],
       ]);
       this.recomputePerson(p);
     }
@@ -1442,6 +1576,9 @@ class Engine {
       this.gEx[p] = v[11];
       this.gMax[p] = v[12];
       this.gSq[p] = v[13];
+      this.blk[p] = v[14];
+      this.run4[p] = v[15];
+      this.wkMax[p] = v[16];
       this.touched[p] = 0;
     }
     this.savedP.length = 0;

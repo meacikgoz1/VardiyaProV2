@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { useReadOnly } from '../store/cloudStore';
 import { Button, Header, ICON, IconButton, LinkButton, List, Muted, Reveal, Row, Screen, SectionLabel, Sheet, Stepper, T, Title } from '../ui/kit';
+import { Collapsible } from '../ui/Collapsible';
 import { useTheme } from '../ui/theme';
 
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -85,19 +86,30 @@ export default function RulesScreen() {
         </RuleBlock>
       </List>
 
-      {(['leave', 'duty', 'mesai', 'fair', 'hours'] as const).map((section) => (
-        <React.Fragment key={section}>
-          <SectionLabel>{tr(`v3.rules.section.${section}`)}</SectionLabel>
-          {section === 'hours' ? <HoursRows settings={settings} patch={patch} readOnly={readOnly} /> : null}
-          <List>
-            {RULES.filter((r) => r.section === section && (r.visible?.(settings) ?? true)).map((r) => (
-              <RuleBlock key={r.id} title={tr(`v3.rules.${r.id}.q`)} value={tr(`v3.rules.${r.id}.o_${r.get(settings)}`)} open={open === r.id} onToggle={() => toggle(r.id)}>
-                <RuleBody rule={r} settings={settings} patch={patch} readOnly={readOnly} />
-              </RuleBlock>
-            ))}
-          </List>
-        </React.Fragment>
-      ))}
+      {(['leave', 'duty', 'mesai', 'fair', 'advanced', 'hours'] as const).map((section) => {
+        const list = (
+          <>
+            {section === 'hours' ? <HoursRows settings={settings} patch={patch} readOnly={readOnly} /> : null}
+            <List>
+              {RULES.filter((r) => r.section === section && (r.visible?.(settings) ?? true)).map((r) => (
+                <RuleBlock key={r.id} title={tr(`v3.rules.${r.id}.q`)} value={tr(`v3.rules.${r.id}.o_${r.get(settings)}`)} open={open === r.id} onToggle={() => toggle(r.id)}>
+                  <RuleBody rule={r} settings={settings} patch={patch} readOnly={readOnly} />
+                </RuleBlock>
+              ))}
+            </List>
+          </>
+        );
+        return section === 'advanced' ? (
+          <Collapsible key={section} title={tr('v3.rules.section.advanced')} sub={tr('v3.rules.advancedSub')}>
+            {list}
+          </Collapsible>
+        ) : (
+          <React.Fragment key={section}>
+            <SectionLabel>{tr(`v3.rules.section.${section}`)}</SectionLabel>
+            {list}
+          </React.Fragment>
+        );
+      })}
 
       <Muted style={{ marginTop: 16 }}>{tr('v3.rules.when')}</Muted>
       {readOnly ? null : <LinkButton title={tr('v3.rules.reset')} onPress={reset} />}

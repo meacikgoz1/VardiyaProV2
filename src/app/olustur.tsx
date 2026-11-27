@@ -38,6 +38,7 @@ import {
   useNative,
   useReduceMotion,
 } from '../ui/kit';
+import { Collapsible } from '../ui/Collapsible';
 import { useTheme } from '../ui/theme';
 import { fmtDayLong, fmtMonthYear } from '../ui/format';
 import { DowDemandList, dowCount } from '../features/build/DowDemand';
@@ -303,6 +304,12 @@ export default function BuildScreen() {
     body = <LeaveStep />;
     footer = <Button title={tr('v3.common.continue')} onPress={() => setStep(3)} />;
   } else if (step === 3) {
+    const toggle = (key: 'eqNobet' | 'eqOvertime' | 'noGap' | 'eqGaps' | 'spreadMesai' | 'eqWeekend', value: boolean, onChange: (v: boolean) => void) => (
+      <Row>
+        <RowText title={tr(`v3.build.${key}`)} sub={tr(`v3.build.${key}Sub`)} titleSize={15} />
+        <Switch label={tr(`v3.build.${key}`)} value={value} onChange={onChange} />
+      </Row>
+    );
     body = (
       <>
         <Title size={26}>{tr('v3.build.t2')}</Title>
@@ -318,34 +325,39 @@ export default function BuildScreen() {
         </List>
         <SectionLabel>{tr('v3.build.prefs')}</SectionLabel>
         <List>
-          <Row>
-            <RowText title={tr('v3.build.gunAsiri')} sub={tr('v3.build.gunAsiriSub')} titleSize={15} />
-            <Switch label={tr('v3.build.gunAsiri')} value={settings.gunAsiriMode === 'hard'} onChange={(v) => patch({ gunAsiriMode: v ? 'hard' : 'soft' })} />
-          </Row>
-          <Row style={{ opacity: noGap ? 0.4 : 1 }}>
-            <RowText title={tr('v3.build.maxGap')} sub={noGap ? tr('v3.build.maxGapOff') : undefined} titleSize={15} />
-            <Stepper
-              label={tr('v3.build.maxGap')}
-              value={maxGapValue}
-              min={1}
-              max={15}
-              disabled={noGap}
-              onChange={(v) => patch({ gapRule: { mode: 'max_days', maxDays: v }, maxGap: v })}
+          <View style={{ padding: 14 }}>
+            <T size={15} weight="500" style={{ marginBottom: 8 }}>
+              {tr('v3.rules.gunAsiri.q')}
+            </T>
+            <Segmented
+              options={(['forbid', 'minimize', 'free'] as const).map((v) => ({ value: v, label: tr(`v3.build.ga_${v}`) }))}
+              value={settings.gunAsiriRule ?? 'minimize'}
+              onChange={(v) => patch({ gunAsiriRule: v, gunAsiriMode: v === 'forbid' ? 'hard' : 'soft' })}
             />
-          </Row>
-          <Row>
-            <RowText title={tr('v3.build.noGap')} sub={tr('v3.build.noGapSub')} titleSize={15} />
-            <Switch
-              label={tr('v3.build.noGap')}
-              value={noGap}
-              onChange={(v) => patch({ gapRule: v ? { mode: 'no_extra_gap' } : { mode: 'max_days', maxDays: maxGapValue } })}
-            />
-          </Row>
-          <Row>
-            <RowText title={tr('v3.build.eqWeekend')} sub={tr('v3.build.eqWeekendSub')} titleSize={15} />
-            <Switch label={tr('v3.build.eqWeekend')} value={settings.equalizeWeekend} onChange={(v) => patch({ equalizeWeekend: v })} />
-          </Row>
+            <Muted style={{ marginTop: 8 }}>{tr(`v3.build.gaSub_${settings.gunAsiriRule ?? 'minimize'}`)}</Muted>
+          </View>
+          {toggle('eqNobet', settings.equalizeNobet !== false, (v) => patch({ equalizeNobet: v }))}
+          {toggle('eqOvertime', settings.equalizeOvertime !== false, (v) => patch({ equalizeOvertime: v }))}
         </List>
+        <Collapsible title={tr('v3.rules.section.advanced')} sub={tr('v3.rules.advancedSub')}>
+          <List>
+            <Row style={{ opacity: noGap ? 0.4 : 1 }}>
+              <RowText title={tr('v3.build.maxGap')} sub={noGap ? tr('v3.build.maxGapOff') : undefined} titleSize={15} />
+              <Stepper
+                label={tr('v3.build.maxGap')}
+                value={maxGapValue}
+                min={1}
+                max={15}
+                disabled={noGap}
+                onChange={(v) => patch({ gapRule: { mode: 'max_days', maxDays: v }, maxGap: v })}
+              />
+            </Row>
+            {toggle('noGap', noGap, (v) => patch({ gapRule: v ? { mode: 'no_extra_gap' } : { mode: 'max_days', maxDays: maxGapValue } }))}
+            {toggle('eqGaps', settings.equalizeGaps !== false, (v) => patch({ equalizeGaps: v }))}
+            {toggle('spreadMesai', settings.spreadMesai !== false, (v) => patch({ spreadMesai: v }))}
+            {toggle('eqWeekend', settings.equalizeWeekend, (v) => patch({ equalizeWeekend: v }))}
+          </List>
+        </Collapsible>
         <LinkButton
           title={tr('v3.rules.openAll')}
           onPress={() => {

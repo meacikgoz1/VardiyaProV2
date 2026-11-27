@@ -445,7 +445,8 @@
         "duty": "On-call pattern",
         "mesai": "Day-shift numbers",
         "fair": "Fairness",
-        "hours": "Hours"
+        "hours": "Hours",
+        "advanced": "Advanced settings"
       },
       "legend": {
         "N": "On-call",
@@ -484,11 +485,13 @@
         "ex_no": "Ayşe is on leave 7–11 December but weekends can be assigned. Only on-call on the 6th is not allowed because leave starts on the 7th."
       },
       "gunAsiri": {
-        "q": "Allow every-other-day on-call?",
-        "o_hard": "No, ask me if impossible",
-        "o_soft": "Only when there is no other way",
-        "ex_hard": "If Ayşe is on call on Monday, Wednesday is not allowed; Thursday is the earliest. If no schedule fits, the app stops and asks you.",
-        "ex_soft": "A schedule without it is tried first. If none exists, on-call on Monday and Wednesday can be used."
+        "q": "Every-other-day duty",
+        "o_forbid": "Never, ask me if needed",
+        "o_minimize": "Minimize",
+        "o_free": "Allowed (full every-other-day rota)",
+        "ex_forbid": "If Ayşe is on call Monday, Wednesday is not assigned. If there is no other way the app stops and asks.",
+        "ex_minimize": "Written as few times as possible, at most one per person where possible. The reason is shown if any remain.",
+        "ex_free": "Monday and Wednesday duties are fine and are not counted."
       },
       "gap": {
         "q": "How many days off in a row at most?",
@@ -604,7 +607,36 @@
       "noChange": "No changes",
       "leaveTitle": "Not saved",
       "leaveText": "Your changes are not saved.",
-      "leaveDiscard": "Leave without saving"
+      "leaveDiscard": "Leave without saving",
+      "advancedSub": "Breaks, day shift spread, weekends",
+      "eqNobet": {
+        "q": "Equalize the number of duties?",
+        "o_yes": "Yes",
+        "o_no": "No",
+        "ex_yes": "The difference in duty counts is minimized, avoiding 7 for one and 5 for another.",
+        "ex_no": "Duty counts are not equalized; other rules come first."
+      },
+      "eqOvertime": {
+        "q": "Equalize overtime?",
+        "o_yes": "Yes",
+        "o_no": "No",
+        "ex_yes": "The difference in overtime hours is minimized.",
+        "ex_no": "Hours are not equalized; differences may remain."
+      },
+      "eqGaps": {
+        "q": "Share long breaks equally?",
+        "o_yes": "Yes",
+        "o_no": "No",
+        "ex_yes": "Numbers are counts of 4 free days in a row. Everyone should get a similar number.",
+        "ex_no": "Long breaks may pile up on one person."
+      },
+      "spreadMesai": {
+        "q": "Avoid 4 day shifts in a row?",
+        "o_yes": "Yes, spread across weeks",
+        "o_no": "Does not matter",
+        "ex_yes": "For people on call, 4 day shifts in a row are avoided. Days you assigned by hand and day-shift-only staff are not affected.",
+        "ex_no": "Day shifts may be consecutive."
+      }
     },
     "short": {
       "title_one": "1 day is below the requested number",
@@ -831,8 +863,6 @@
       "legal1": "24 hours of rest after on-call",
       "legal2": "No duty for people on leave",
       "prefs": "Preferences",
-      "gunAsiri": "No every-other-day on-call",
-      "gunAsiriSub": "On call Monday → no on-call Wednesday",
       "maxGap": "Max consecutive free days",
       "maxGapOff": "Not needed while the setting below is on",
       "noGap": "No extra gaps at all",
@@ -906,7 +936,21 @@
       "datesN_other": "{{count}} dates",
       "dowN_one": "{{count}} weekday",
       "dowN_other": "{{count}} weekdays",
-      "gapFull": "No empty days at all"
+      "gapFull": "No empty days at all",
+      "ga_forbid": "Never",
+      "ga_minimize": "Minimize",
+      "ga_free": "Allowed",
+      "gaSub_forbid": "On call Monday means not Wednesday. If there is no other way you are asked first.",
+      "gaSub_minimize": "Every-other-day duties are kept to a minimum; the reason is shown if any remain.",
+      "gaSub_free": "Every-other-day rota is allowed and not counted against the schedule.",
+      "eqNobet": "Equal number of duties",
+      "eqNobetSub": "Keeps the difference minimal (6 and 6 instead of 5 and 7)",
+      "eqOvertime": "Equal overtime",
+      "eqOvertimeSub": "Keeps the hour difference minimal",
+      "eqGaps": "Share long breaks equally",
+      "eqGapsSub": "If someone gets 4 free days in a row, others get one too where possible",
+      "spreadMesai": "Spread day shifts across weeks",
+      "spreadMesaiSub": "Tries to avoid 4 day shifts in a row"
     },
     "balance": {
       "title": "Balance · {{month}}",

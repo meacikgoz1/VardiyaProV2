@@ -444,7 +444,8 @@
         "duty": "Nöbet düzeni",
         "mesai": "Mesai sayısı",
         "fair": "Eşitlik",
-        "hours": "Saatler"
+        "hours": "Saatler",
+        "advanced": "Detaylı ayarlar"
       },
       "legend": {
         "N": "Nöbet",
@@ -483,11 +484,13 @@
         "ex_no": "Ayşe 7–11 Aralık izinli ama hafta sonlarına görev yazılabilir. Yalnız 6 Aralık'a nöbet yazılmaz, çünkü 7'si izin."
       },
       "gunAsiri": {
-        "q": "Gün aşırı nöbet yazılsın mı?",
-        "o_hard": "Hayır, olmuyorsa bana sor",
-        "o_soft": "Başka çare yoksa yaz",
-        "ex_hard": "Ayşe Pazartesi nöbetçiyse Çarşamba nöbet yazılmaz, en erken Perşembe yazılır. Böyle liste kurulamıyorsa program durur ve sana sorar.",
-        "ex_soft": "Önce gün aşırısız liste aranır. Bulunamazsa Pazartesi ve Çarşamba gibi nöbetler yazılabilir."
+        "q": "Gün aşırı nöbet",
+        "o_forbid": "Olmasın, gerekirse bana sor",
+        "o_minimize": "En aza indir",
+        "o_free": "Serbest (tamamen gün aşırı düzen)",
+        "ex_forbid": "Ayşe pazartesi nöbetçiyse çarşamba nöbet yazılmaz. Başka yol yoksa program durur ve sana sorar.",
+        "ex_minimize": "Mümkün olan en az sayıda yazılır, kişi başına olabildiğince en fazla bir tane. Kaldıysa nedeni gösterilir.",
+        "ex_free": "Pazartesi ve çarşamba nöbet serbesttir. Gün aşırı sayısı hesaba katılmaz."
       },
       "gap": {
         "q": "İki görev arasında en fazla kaç gün boşluk olsun?",
@@ -603,7 +606,36 @@
       "noChange": "Değişiklik yok",
       "leaveTitle": "Kaydedilmedi",
       "leaveText": "Yaptığın değişiklikler kaydedilmedi.",
-      "leaveDiscard": "Kaydetmeden çık"
+      "leaveDiscard": "Kaydetmeden çık",
+      "advancedSub": "Boşluk, mesai dağılımı, hafta sonu",
+      "eqNobet": {
+        "q": "Nöbet sayıları eşitlensin mi?",
+        "o_yes": "Evet",
+        "o_no": "Hayır",
+        "ex_yes": "Nöbet sayıları arasındaki fark en aza indirilir: kimine 7, kimine 5 yazılmamaya çalışılır.",
+        "ex_no": "Nöbet sayıları eşitlenmez; öncelik diğer kurallardadır."
+      },
+      "eqOvertime": {
+        "q": "Fazla mesai eşitlensin mi?",
+        "o_yes": "Evet",
+        "o_no": "Hayır",
+        "ex_yes": "Fazla mesai saatleri arasındaki fark en aza indirilir.",
+        "ex_no": "Saatler eşitlenmez; kişiler arasında fark kalabilir."
+      },
+      "eqGaps": {
+        "q": "Uzun boşluklar eşit dağılsın mı?",
+        "o_yes": "Evet",
+        "o_no": "Hayır",
+        "ex_yes": "Sayılar 4 gün üst üste boşluk adedidir. Herkese yakın sayıda verilmeye çalışılır.",
+        "ex_no": "Uzun boşluklar bir kişide toplanabilir."
+      },
+      "spreadMesai": {
+        "q": "4 gün üst üste mesai olmasın mı?",
+        "o_yes": "Evet, haftalara yay",
+        "o_no": "Fark etmez",
+        "ex_yes": "Nöbet tutan kişilerde 4 gün üst üste mesai yazılmamaya çalışılır. Elle verdiğin günler ve yalnız mesai tutanlar bu kurala girmez.",
+        "ex_no": "Ard arda mesai yazılabilir."
+      }
     },
     "short": {
       "title_one": "1 günde istenen sayıya ulaşılamadı",
@@ -823,8 +855,6 @@
       "legal1": "Nöbet sonrası 24 saat dinlenme",
       "legal2": "İzinli kişiye görev yazılmaz",
       "prefs": "Tercihler",
-      "gunAsiri": "Gün aşırı nöbet olmasın",
-      "gunAsiriSub": "Pazartesi nöbet tutan Çarşamba nöbet tutmaz",
       "maxGap": "En fazla ardışık boş gün",
       "maxGapOff": "Aşağıdaki ayar açıkken gerekmez",
       "noGap": "Hiç fazladan boşluk olmasın",
@@ -894,7 +924,21 @@
       "specialNone": "Yok",
       "datesN": "{{count}} tarih",
       "dowN": "{{count}} haftanın günü",
-      "gapFull": "Hiç boşluk olmasın"
+      "gapFull": "Hiç boşluk olmasın",
+      "ga_forbid": "Olmasın",
+      "ga_minimize": "En aza indir",
+      "ga_free": "Serbest",
+      "gaSub_forbid": "Pazartesi nöbet tutan çarşamba tutmaz. Başka yol yoksa önce sana sorulur.",
+      "gaSub_minimize": "Gün aşırı sayısı en aza indirilir; kaldıysa nedeni gösterilir.",
+      "gaSub_free": "Gün aşırı düzen serbest: nöbet–boş–nöbet sayılmaz.",
+      "eqNobet": "Nöbet sayıları eşit olsun",
+      "eqNobetSub": "Aradaki fark en aza indirilir (5 ile 7 yerine 6 ile 6)",
+      "eqOvertime": "Fazla mesai eşit olsun",
+      "eqOvertimeSub": "Saat farkı en aza indirilir",
+      "eqGaps": "Uzun boşluklar eşit dağılsın",
+      "eqGapsSub": "Birine 4 gün üst üste boşluk düşerse diğerlerine de verilmeye çalışılır",
+      "spreadMesai": "Mesai haftalara yayılsın",
+      "spreadMesaiSub": "4 gün üst üste mesai yazılmamaya çalışılır"
     },
     "balance": {
       "title": "Denge · {{month}}",

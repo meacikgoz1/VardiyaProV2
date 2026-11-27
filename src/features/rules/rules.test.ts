@@ -95,10 +95,11 @@ describe('örnekteki "yazılır / yazılmaz" doğrulayıcıyla aynı', () => {
     return v.filter((x) => x.severity === 'hard' && (x.code === 'GUN_ASIRI' || x.code === 'LONG_GAP')).map((x) => x.code);
   };
   it('gün aşırı', () => {
-    const [bad, good] = ex('gunAsiri', 'hard').rows;
-    expect(hardCodes(bad.cells, base)).toContain('GUN_ASIRI');
-    expect(hardCodes(good.cells, base)).not.toContain('GUN_ASIRI');
-    expect(hardCodes(bad.cells, withOpt('gunAsiri', 'soft'))).not.toContain('GUN_ASIRI');
+    const [bad, good] = ex('gunAsiri', 'forbid').rows;
+    const forbid = withOpt('gunAsiri', 'forbid');
+    expect(hardCodes(bad.cells, forbid)).toContain('GUN_ASIRI');
+    expect(hardCodes(good.cells, forbid)).not.toContain('GUN_ASIRI');
+    for (const o of ['minimize', 'free']) expect(hardCodes(bad.cells, withOpt('gunAsiri', o))).not.toContain('GUN_ASIRI');
   });
   it('boşluk sınırı', () => {
     for (const days of [2, 4, 5]) {

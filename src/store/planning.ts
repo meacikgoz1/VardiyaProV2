@@ -55,8 +55,16 @@ export function prevInfoFromPlan(p: MonthPlan | null | undefined): PrevMonthInfo
  */
 export function normalizeRules(settings: Settings): Settings {
   const { fridayBeforeLeave, ...s } = settings as Settings & { fridayBeforeLeave?: string };
+  const gunAsiriRule = s.gunAsiriRule ?? 'minimize';
   return {
     ...s,
+    gunAsiriRule,
+    // 'olmasın' çözücüde kesin yasaktır (gerekirse sorulur); diğerleri en aza indirir ya da serbest bırakır
+    gunAsiriMode: gunAsiriRule === 'forbid' ? 'hard' : 'soft',
+    equalizeNobet: s.equalizeNobet ?? true,
+    equalizeOvertime: s.equalizeOvertime ?? true,
+    equalizeGaps: s.equalizeGaps ?? true,
+    spreadMesai: s.spreadMesai ?? true,
     leaveWeekendTouch: 'adjacent',
     nobetBeforeLeaveWeekend: true,
     ...(fridayBeforeLeave === 'never' && s.fridayNobet === undefined ? { fridayNobet: false } : {}),

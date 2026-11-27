@@ -169,10 +169,11 @@ export async function runBuild(a: BuildArgs): Promise<BuildResult> {
   const strict: Settings = {
     ...a.settings,
     mesaiDemandMode: a.settings.extraMesai || full ? 'min' : 'exact',
-    gunAsiriMode: 'hard',
+    // Tamamen gün aşırı düzende yasaklayan ilk deneme anlamsız
+    gunAsiriMode: a.settings.gunAsiriRule === 'free' ? 'soft' : 'hard',
     gapMode: 'hard',
   };
-  const softGA = a.settings.gunAsiriMode === 'soft';
+  const softGA = a.settings.gunAsiriMode === 'soft' && a.settings.gunAsiriRule !== 'free';
   const softGap = a.settings.gapMode === 'soft';
   const attempts: Step[] = [{ settings: strict, step: 'rules' }];
   if (softGap) attempts.push({ settings: { ...strict, gapMode: 'soft' }, step: 'gap' });

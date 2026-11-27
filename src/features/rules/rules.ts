@@ -27,11 +27,12 @@ export interface Example {
 
 export type RuleId =
   | 'leaveWeekend' | 'leaveSide' | 'leaveDuty' | 'fridayNobet' | 'fridayMesai' | 'gunAsiri' | 'gap' | 'gapOver'
-  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
+  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqNobet' | 'eqOvertime' | 'eqGaps' | 'spreadMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
 
 export interface RuleDef {
   id: RuleId;
-  section: 'leave' | 'duty' | 'mesai' | 'fair' | 'hours';
+  /** 'advanced': "Detaylı ayarlar" altında katlanmış durur */
+  section: 'leave' | 'duty' | 'mesai' | 'fair' | 'advanced' | 'hours';
   options: string[];
   get: (s: Settings) => string;
   set: (s: Settings, v: string) => Partial<Settings>;
@@ -113,16 +114,19 @@ export const RULES: RuleDef[] = [
   {
     id: 'gunAsiri',
     section: 'duty',
-    options: ['hard', 'soft'],
-    get: (s) => s.gunAsiriMode,
-    set: (_s, v) => ({ gunAsiriMode: v as Settings['gunAsiriMode'] }),
-    example: (s) => ({
-      head: [0, 1, 2, 3],
-      rows: [
-        { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'NOBET', 'DINLENME'], verdict: s.gunAsiriMode === 'hard' ? 'no' : 'maybe' },
-        { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'FREE', 'NOBET'], verdict: 'yes' },
-      ],
-    }),
+    options: ['forbid', 'minimize', 'free'],
+    get: (s) => s.gunAsiriRule ?? 'minimize',
+    set: (_s, v) => ({ gunAsiriRule: v as Settings['gunAsiriRule'], gunAsiriMode: v === 'forbid' ? 'hard' : 'soft' }),
+    example: (s) => {
+      const rule = s.gunAsiriRule ?? 'minimize';
+      return {
+        head: [0, 1, 2, 3],
+        rows: [
+          { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'NOBET', 'DINLENME'], verdict: rule === 'forbid' ? 'no' : rule === 'free' ? 'yes' : 'maybe' },
+          { label: 'Ayşe', cells: ['NOBET', 'DINLENME', 'FREE', 'NOBET'], verdict: 'yes' },
+        ],
+      };
+    },
   },
   {
     id: 'gap',
@@ -215,8 +219,46 @@ export const RULES: RuleDef[] = [
     },
   },
   {
-    id: 'eqWeekend',
+    id: 'eqNobet',
     section: 'fair',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.equalizeNobet !== false),
+    set: (_s, v) => ({ equalizeNobet: v === 'yes' }),
+    example: (s) => counts(s.equalizeNobet !== false ? [6, 6, 5] : [7, 5, 5]),
+  },
+  {
+    id: 'eqOvertime',
+    section: 'fair',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.equalizeOvertime !== false),
+    set: (_s, v) => ({ equalizeOvertime: v === 'yes' }),
+    example: (s) => counts(s.equalizeOvertime !== false ? [40, 40, 40] : [56, 40, 24]),
+  },
+  {
+    id: 'eqGaps',
+    section: 'advanced',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.equalizeGaps !== false),
+    set: (_s, v) => ({ equalizeGaps: v === 'yes' }),
+    example: (s) => counts(s.equalizeGaps !== false ? [1, 1, 1] : [3, 0, 0]),
+  },
+  {
+    id: 'spreadMesai',
+    section: 'advanced',
+    options: ['yes', 'no'],
+    get: (s) => bool(s.spreadMesai !== false),
+    set: (_s, v) => ({ spreadMesai: v === 'yes' }),
+    example: (s) => ({
+      head: [0, 1, 2, 3, 4],
+      rows: [
+        { label: 'Ayşe', cells: ['MESAI', 'MESAI', 'MESAI', 'MESAI', 'BOS'], verdict: s.spreadMesai !== false ? 'maybe' : 'yes' },
+        { label: 'Ayşe', cells: ['MESAI', 'MESAI', 'BOS', 'MESAI', 'MESAI'], verdict: 'yes' },
+      ],
+    }),
+  },
+  {
+    id: 'eqWeekend',
+    section: 'advanced',
     options: ['yes', 'no'],
     get: (s) => bool(s.equalizeWeekend),
     set: (_s, v) => ({ equalizeWeekend: v === 'yes' }),
@@ -224,7 +266,7 @@ export const RULES: RuleDef[] = [
   },
   {
     id: 'eqHoliday',
-    section: 'fair',
+    section: 'advanced',
     options: ['yes', 'no'],
     get: (s) => bool(s.equalizeHoliday),
     set: (_s, v) => ({ equalizeHoliday: v === 'yes' }),
@@ -243,10 +285,10 @@ export const RULES: RuleDef[] = [
   },
 ];
 
-function fair(on: boolean): Example {
-  const c = on ? [2, 2, 2] : [4, 1, 1];
+function counts(c: number[]): Example {
   return { rows: ['Ayşe', 'Mehmet', 'Elif'].map((label, i) => ({ label, cells: nums(c[i]) })) };
 }
+const fair = (on: boolean) => counts(on ? [2, 2, 2] : [4, 1, 1]);
 
 const h = (min: number) => String(Math.round((min / 60) * 100) / 100);
 /** Ayın son günü başlayan nöbetin saatleri hangi aya yazılır (çekirdek hesabı). */
@@ -266,7 +308,8 @@ export function defaultRules(s: Settings): Settings {
   return {
     ...s,
     leaveWeekend: 'both', leaveWeekendDuty: 'both', fridayNobet: true, fridayMesai: true,
-    gunAsiriMode: 'hard', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
-    extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeWeekend: false, equalizeHoliday: false,
+    gunAsiriRule: 'minimize', gunAsiriMode: 'soft', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
+    extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeNobet: true, equalizeOvertime: true,
+    equalizeGaps: true, spreadMesai: true, equalizeWeekend: false, equalizeHoliday: false,
   };
 }
