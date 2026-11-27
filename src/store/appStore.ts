@@ -19,7 +19,9 @@ import {
 } from '../core/types';
 import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
-import { runBuild, type BuildResult } from './buildRun';
+import { runBuild, type BuildArgs, type BuildResult } from './buildRun';
+import { scheduleSignature } from './serviceBuild';
+import { solverService } from './solver';
 import { normalizeRules, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
@@ -254,10 +256,8 @@ export const useApp = create<AppStore>((set, get) => {
       controller?.abort();
       const ctl = new AbortController();
       controller = ctl;
-      const { plan: cur, staff, settings, holidayEdits, prevPlan } = get();
-      const active = staff.filter((s) => s.active);
-      const runSettings = effectiveSettings(settings, cur);
-      const demand = { ...cur.demandOverrides, ...(opts?.demandPatch ?? {}) };
+      const args = buildArgs(opts?.demandPatch);
+      const active = args.staff;
       set({ generation: { running: true, fraction: 0.02, stage: 'prepare' } });
       // Arayüzün ilerleme çubuğunu çizmesine izin ver
       await new Promise((r) => setTimeout(r, 30));
@@ -265,15 +265,8 @@ export const useApp = create<AppStore>((set, get) => {
       let result: BuildResult;
       try {
         result = await runBuild({
-          year: cur.year,
-          month: cur.month,
-          staff: active,
-          settings: runSettings,
-          holidays: getHolidays(cur.year, holidayEdits),
-          demand,
-          cells: cur.cells,
-          overrides: cur.nobetOverrides ?? {},
-          prev: prevInfoFromPlan(prevPlan),
+          ...args,
+          service: solverService,
           acceptClamp: opts?.acceptClamp,
           signal: ctl.signal,
           onProgress: (f) => {
@@ -309,6 +302,10 @@ export const useApp = create<AppStore>((set, get) => {
           diagnoses: [],
           demandConfirmed: true,
           buildNotes: result.notes,
+          engine: result.engine && {
+            ...result.engine,
+            ...(result.engine.source === 'cpsat' ? { signature: scheduleSignature(args, result.cells) } : {}),
+          },
         });
         set({ showNotes: true });
       } else {
@@ -354,6 +351,22 @@ export function newStaff(name: string, canNobet = true): Staff {
     requestsEnabled: false,
     requests: [],
     createdAt: new Date().toISOString(),
+  };
+}
+
+/** Seçili ayın oluşturma girdisi (oluşturma, öneri hesabı ve karne aynı girdiyi kullanır). */
+export function buildArgs(demandPatch?: Record<number, DayDemand>): BuildArgs {
+  const { plan, staff, settings, holidayEdits, prevPlan } = useApp.getState();
+  return {
+    year: plan.year,
+    month: plan.month,
+    staff: staff.filter((s) => s.active),
+    settings: effectiveSettings(settings, plan),
+    holidays: getHolidays(plan.year, holidayEdits),
+    demand: { ...plan.demandOverrides, ...(demandPatch ?? {}) },
+    cells: plan.cells,
+    overrides: plan.nobetOverrides ?? {},
+    prev: prevInfoFromPlan(prevPlan),
   };
 }
 

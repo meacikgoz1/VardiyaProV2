@@ -4,7 +4,7 @@
  */
 import { findLongGaps } from '../core/gaps';
 import { computeStats } from '../core/hours';
-import type { BuildNote, DayDemand, Diagnosis, EngineReport, SolveInput } from '../core/types';
+import type { BuildNote, Cells, DayDemand, Diagnosis, EngineReport, SolveInput } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { buildWireModel, capacityDiagnoses, resultFromRows, wirePrecheck } from '../core/wire';
 import { gunAsiriProven, SolverUnavailable, type SolverService } from '../engines/cpsat/client';
@@ -22,6 +22,16 @@ export function serviceInput(a: PrepArgs) {
   const { manual, locks } = prep.locksFor(calendar);
   const input: SolveInput = { calendar, staff: prep.staff, settings, prev: a.prev, locks, nobetOverrides: prep.ov };
   return { input, manual, prep, full };
+}
+
+/** Girdiler ve çizelge aynı mı? Değiştiyse "kaçınılmaz" gibi kanıtlar artık gösterilmez. */
+export function scheduleSignature(a: PrepArgs, cells: Cells): string {
+  const { input } = serviceInput({ ...a, cells });
+  const rows = input.staff.map((s) => input.calendar.days.map((d) => (cells[s.id]?.[d.day]?.t ?? '').slice(0, 1)).join(','));
+  const text = JSON.stringify([buildWireModel(input).model, input.staff.map((s) => s.id), rows, a.settings.priority ?? null]);
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return `${text.length}.${(h >>> 0).toString(36)}`;
 }
 
 export async function runServiceBuild(a: BuildArgs, service: SolverService): Promise<BuildResult> {

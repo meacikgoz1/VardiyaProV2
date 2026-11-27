@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import { AlertTriangle, BarChart3, ChevronLeft, ChevronRight, FileDown, Lock, Share2 } from 'lucide-react-native';
 import { explainShortDays, fairState, type FairState } from '../features/schedule/explainDay';
 import { FairPrompt } from '../features/schedule/FairPrompt';
+import { OfflineBanner, QualityPanel } from '../features/schedule/QualityPanel';
 import { ShortDays } from '../features/schedule/ShortDays';
 import { ExportSheet } from '../features/output/ExportSheet';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -478,6 +479,7 @@ export default function ScheduleScreen() {
         </View>
       ) : null}
 
+      {focus ? null : <OfflineBanner engine={plan.engine} />}
       <ShortDays ctx={ctx} cells={cells} list={shortList}
         notes={focus ? [] : (plan.buildNotes ?? [])}
         readOnly={readOnly}
@@ -602,6 +604,7 @@ export default function ScheduleScreen() {
         <Pill tone="neutral">{`${tr('v3.letter.IZIN')} · ${tr('v3.cell.IZIN')}`}</Pill>
       </View>
       <Muted style={{ marginTop: 14 }}>{tr(readOnly ? 'v3.schedule.readOnlyHint' : 'v3.schedule.editHint')}</Muted>
+      {focus ? null : <QualityPanel ctx={ctx} cells={cells} readOnly={readOnly} />}
       {readOnly ? null : (
         <View style={{ marginTop: 4 }}>
           <LinkButton title={tr('v3.schedule.rebuild')} onPress={() => !running && router.push('/olustur')} />

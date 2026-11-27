@@ -273,7 +273,9 @@ export default function IssuesScreen() {
               </>
             ) : null}
             <T size={13} muted style={{ marginTop: 10, lineHeight: 19 }}>
-              {d.code && d.code !== 'INTERNAL' && DIAGNOSIS_KEY[d.code] ? tr(DIAGNOSIS_KEY[d.code], { name: nameOf(d.staffId) }) : d.message || tr('v3.issues.code.INTERNAL')}
+              {d.code === 'GUN_ASIRI_INFEASIBLE' && d.min !== undefined
+                ? tr(d.proven ? 'v3.engine.askProven' : 'v3.engine.askUnproven', { count: d.min })
+                : d.code && d.code !== 'INTERNAL' && DIAGNOSIS_KEY[d.code] ? tr(DIAGNOSIS_KEY[d.code], { name: nameOf(d.staffId) }) : d.message || tr('v3.issues.code.INTERNAL')}
             </T>
             {d.unavailable?.length ? (
               <>
