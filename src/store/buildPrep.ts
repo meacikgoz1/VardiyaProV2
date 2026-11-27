@@ -61,6 +61,17 @@ export function withPinnedWeekends(staff: Staff[], overrides: NobetOverrides, ye
   });
 }
 
+/** Elle kilitlenmiş görev, o gün için haftalık kişisel kuralın önüne geçer. */
+export function withLiftedWeekly(staff: Staff[], cells: Cells | null, year: number, month: number): Staff[] {
+  return staff.map((s) => {
+    if (!s.weeklyOff?.length && !s.weeklyNoNobet?.length) return s;
+    const dates = Object.entries(cells?.[s.id] ?? {})
+      .filter(([, c]) => c.locked && (c.t === 'NOBET' || c.t === 'MESAI'))
+      .map(([d]) => iso(year, month, Number(d)));
+    return { ...s, liftedWeekly: dates };
+  });
+}
+
 /** Elle düzenlemeden kalan kilitlerden, sonradan girilen izin veya sabit günle çelişenler düşer. */
 export function manualLocks(cells: Cells | null, staff: Staff[], overrides: NobetOverrides, cal: MonthCalendar, prev: PrevMonthInfo): Locks {
   const locks = buildLocks(cells, staff, {});
@@ -110,7 +121,7 @@ export interface PrepArgs {
  */
 export function prepare(a: PrepArgs) {
   const ov = solveOverrides(a.overrides, a.staff, a.year, a.month);
-  const staff = withPinnedWeekends(a.staff, ov, a.year, a.month);
+  const staff = withLiftedWeekly(withPinnedWeekends(a.staff, ov, a.year, a.month), a.cells, a.year, a.month);
   const demand = { ...a.demand };
   const calOf = (patch: Record<number, DayDemand> = {}) => buildMonthCalendar(a.year, a.month, a.holidays, a.settings, { ...demand, ...patch });
   const notes: BuildNote[] = [];

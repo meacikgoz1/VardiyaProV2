@@ -3,7 +3,7 @@ import type { StageKey } from '../../core/types';
 import type { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { shortName } from '../../store/planning';
-import { unlockDays, withoutPins, withoutRequestDays, type Change } from './suggest';
+import { unlockDays, withoutPins, withoutRequestDays, withoutWeekly, type Change } from './suggest';
 
 export async function applyAndRegenerate(change: Change, tr: ReturnType<typeof useI18n>['t']): Promise<void> {
   const st = useApp.getState();
@@ -12,13 +12,14 @@ export async function applyAndRegenerate(change: Change, tr: ReturnType<typeof u
   const person = st.staff.find((s) => s.id === change.staffId);
   if (!person) return;
   const restore = async () => {
-    if (change.kind === 'request') await useApp.getState().saveStaff(person);
+    if (change.kind === 'request' || change.kind === 'weekly') await useApp.getState().saveStaff(person);
     await useApp.getState().savePlan(planBefore);
   };
 
   if (change.kind === 'request') await st.saveStaff(withoutRequestDays(person, planBefore.year, planBefore.month, change.days));
+  if (change.kind === 'weekly') await st.saveStaff(withoutWeekly(person, change));
   if (change.kind === 'pin') await st.setPinnedDays(change.staffId, withoutPins(planBefore.nobetOverrides ?? {}, change), change.duty);
-  if (change.kind !== 'request') {
+  if (change.kind === 'lock' || change.kind === 'pin') {
     const p = useApp.getState().plan;
     if (p.cells) await useApp.getState().savePlan({ ...p, cells: unlockDays(p.cells, change.staffId, change.days) });
   }

@@ -154,6 +154,9 @@ export function staffFromRemote(members: MemberRow[], leaves: LeaveRow[], revers
       requests,
       createdAt: prev?.createdAt ?? new Date(0).toISOString(),
       ...(prev?.note ? { note: prev.note } : {}),
+      // Haftalık kurallar bulut şemasında yok: bu cihazdaki değer korunur
+      ...(prev?.weeklyOff ? { weeklyOff: prev.weeklyOff } : {}),
+      ...(prev?.weeklyNoNobet ? { weeklyNoNobet: prev.weeklyNoNobet } : {}),
     };
   });
 }

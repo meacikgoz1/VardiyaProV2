@@ -44,6 +44,30 @@ export const CAP_NEEDS_ONE: Requests = { p2: [[18, 18]], p5: [[17, 17], [25, 25]
 /** Fark 8 saate inemez (kanıtlı en az 16) */
 export const CAP_IMPOSSIBLE: Requests = { p4: [[18, 19], [14, 15], [15, 15], [7, 8]], p2: [[24, 24], [8, 9]] };
 
+/**
+ * Elle yazılmış referans CP-SAT modelinin Aralık 2026 girdileri, uygulama verisi olarak (anonim): haftalık
+ * kişisel kural (p2 çarşamba boş), boş gün istekleri, elle hücre kilitleri, büyük bölümü izinli bir kişi.
+ * Referans modelin sonucu: eksik mesai 3, gün aşırı 3, nöbet farkı 1, mesai farkı 8 sa, 4 günlük boşluğu
+ * olmayan 2 kişi, 4 gün üst üste mesai 0, hafta sonu farkı 1.
+ */
+export function referenceArgs(extra: Partial<Settings> = {}): BuildArgs {
+  const leaves: Record<string, [number, number][]> = { p1: [[1, 4]], p2: [[28, 31]], p4: [[21, 25], [28, 31]], p6: [[1, 4]], p7: [[7, 31]] };
+  const requests: Requests = { p1: [[26, 27]], p2: [[5, 6]], p4: [[5, 6]], p5: [[1, 1], [11, 11], [18, 20]] };
+  const staff = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map((id): Staff => ({
+    ...mk(id, id !== 'p6' && id !== 'p7', leaves[id] ?? []),
+    ...(requests[id] ? { requestsEnabled: true, requests: requests[id].map(([a, b]) => range(a, b)) } : {}),
+    ...(id === 'p2' ? { weeklyOff: [3] } : {}),
+  }));
+  const needs: Record<number, DayDemand> = Object.fromEntries([2, 3, 3, 3, 2].map((m, i) => [i + 1, { nobet: 1, mesai: m }]));
+  const locked = (day: number) => ({ [day]: { t: 'NOBET' as const, locked: true } });
+  return {
+    year: 2026, month: 12, staff, holidays: getHolidays(2026), demand: {}, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
+    settings: normalizeRules({ ...decemberSettings, dowDemand: needs, fridayNobet: false, ...extra }),
+    cells: { p1: locked(7), p3: locked(30), p4: locked(17), p5: locked(31) },
+    overrides: { p7: { days: [2, 5], mesaiDays: [1, 4] } },
+  };
+}
+
 export function decemberCases(): { name: string; input: SolveInput; args: BuildArgs }[] {
   const on: Partial<Settings> = { equalizeGaps: true, spreadMesai: true, gunAsiriMode: 'soft', gunAsiriRule: 'minimize' };
   const one = (name: string, requests: Requests, extra: Partial<Settings>) => ({ name, input: decemberInput(requests, extra), args: decemberArgs(requests, extra) });
@@ -54,6 +78,7 @@ export function decemberCases(): { name: string; input: SolveInput; args: BuildA
     one('catisma', CONFLICT, on),
     one('sinir-bir', CAP_NEEDS_ONE, on),
     one('sinir-inemez', CAP_IMPOSSIBLE, on),
+    { name: 'referans', input: serviceInput(referenceArgs()).input, args: referenceArgs() },
   ];
 }
 

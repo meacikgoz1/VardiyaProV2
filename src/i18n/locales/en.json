@@ -672,7 +672,8 @@
       "n_pinDropped": "{{name}}: I skipped the day shifts you assigned on {{days}} because of leave or a day-off request.",
       "n_raised": "{{date}}: you asked for {{from}} day shifts but assigned {{to}} by hand, so I wrote {{to}}.",
       "n_longGap": "I found no schedule within the gap limit; some people are off longer, as you allowed.",
-      "fillDuty": "Choose on-call by hand"
+      "fillDuty": "Choose on-call by hand",
+      "r_weekly": "Weekly rule"
     },
     "letter": {
       "NOBET": "N",
@@ -777,7 +778,11 @@
       "addedMany_other": "{{count}} people added",
       "kindLeave": "Annual leave",
       "kindRequest": "Day-off request",
-      "datePlaceholder": "YYYY-MM-DD"
+      "datePlaceholder": "YYYY-MM-DD",
+      "weeklyTitle": "Weekly rules",
+      "weeklySub": "Repeats every week. A duty the day before is allowed; a day you assign by hand overrides the rule.",
+      "weeklyOff": "No work at all",
+      "weeklyNoNobet": "No duty only"
     },
     "requests": {
       "noneTitle": "Nothing pending",
@@ -1012,7 +1017,8 @@
       "DEMAND_MESAI": "{{date}}: day-shift count doesn't match the need.",
       "GUN_ASIRI": "{{name}}: creates duty every other day (preference rule).",
       "LONG_GAP": "{{name}}: exceeds the consecutive days-off limit (preference rule).",
-      "INACTIVE_STAFF": "{{name}} is inactive."
+      "INACTIVE_STAFF": "{{name}} is inactive.",
+      "WORK_ON_WEEKLY": "{{name}} is off on {{date}} by a weekly rule (preference)."
     },
     "issues": {
       "permLead": "There are not enough people on these days. I did not change anything without asking.",
@@ -1067,7 +1073,8 @@
         "DINLENME_PREV": "Resting after last month's final duty",
         "NEXT_DAY_BLOCKED": "On leave the next day; a 24-hour duty can't be assigned",
         "CANNOT_NOBET": "Doesn't take duty",
-        "LOCKED_OFF": "Locked as off by hand"
+        "LOCKED_OFF": "Locked as off by hand",
+        "HAFTALIK": "Weekly rule"
       },
       "code": {
         "NO_STAFF": "There is no active staff.",
@@ -1373,7 +1380,9 @@
       "askCap_other": "Keeping the overtime gap at {{cap}} hours needs {{count}} every-other-day duties (proven).",
       "askCapBase": "At least {{base}} every-other-day duties are unavoidable; keeping the gap at {{cap}} hours needs {{count}} (proven).",
       "askCapLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap.",
-      "p_fewerGA": "First: fewer every-other-day duties"
+      "p_fewerGA": "First: fewer every-other-day duties",
+      "change_weekly": "Without the weekly {{weekday}} rule of {{name}}: {{from}} → {{to}}.",
+      "capChange_weekly": "Without the weekly {{weekday}} rule of {{name}}: gap {{from}} → {{to}} h."
     },
     "quality": {
       "title": "Quality report",

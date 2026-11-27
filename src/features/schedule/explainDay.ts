@@ -1,11 +1,12 @@
 /** İstenen sayının altında kalan gün: kim çalışıyor, kim neden çalışamıyor, kim önerilebilir. Saf fonksiyonlar. */
-import { computeBlocks } from '../../core/calendar';
+import { computeBlocks, weeklyBlocks } from '../../core/calendar';
+import { fairGroups } from '../../core/fairness';
 import { inRange } from '../../core/dates';
 import { computeStats } from '../../core/hours';
 import type { Cells, DateRange, DayDemand, Staff } from '../../core/types';
 import { dayShortfall, previewCellEdit, replaceMonthDays, monthDaysIn, type PlanContext } from '../../store/planning';
 
-export type OffReason = 'rest' | 'leave' | 'leaveWeekend' | 'request' | 'lockedOff' | 'rule' | 'free';
+export type OffReason = 'rest' | 'leave' | 'leaveWeekend' | 'weekly' | 'request' | 'lockedOff' | 'rule' | 'free';
 /** Öneri neden kendiliğinden yazılmadı: boştaydı / elle boş bırakılmış / tercih kuralı / boş gün isteği var */
 export type SuggestWhy = 'free' | 'lockedOff' | 'preference' | 'request';
 
@@ -69,6 +70,11 @@ export function explainDay(ctx: PlanContext, cells: Cells, day: number): DayExpl
       off.push({ id: s.id, reason: 'rest' });
       continue;
     }
+    // Kişinin haftalık kuralı: önerilmez
+    if (block === 'HAFTALIK' || (missing === 'NOBET' && weeklyBlocks(s, date, 'weeklyNoNobet'))) {
+      off.push({ id: s.id, reason: 'weekly' });
+      continue;
+    }
     const asked = block === 'ISTEK' || (s.requestsEnabled && s.requests.some((r) => inRange(date, r)));
     const why: SuggestWhy = asked ? 'request' : c.locked ? 'lockedOff' : 'free';
     const level = previewCellEdit(suggestContext(ctx, s.id, day, why), cells, s.id, day, missing).level;
@@ -94,7 +100,7 @@ export interface FairState {
 
 /** Eşitlenmesi beklenen kişiler: nöbet tutan, o ay için özel nöbet sayısı verilmemiş, aktif personel. */
 export function fairState(ctx: PlanContext, cells: Cells): FairState {
-  const group = new Set(ctx.staff.filter((s) => s.active && s.canNobet && typeof ctx.overrides[s.id]?.count !== 'number').map((s) => s.id));
+  const group = fairGroups(ctx.calendar, ctx.staff, ctx.settings, ctx.prev, ctx.overrides).eq;
   const people = computeStats(ctx.calendar, ctx.staff, cells, ctx.settings, ctx.prev, ctx.overrides)
     .persons.filter((p) => group.has(p.staffId))
     .map((p) => ({ id: p.staffId, net: p.net }))

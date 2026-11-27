@@ -204,6 +204,34 @@ class TestOvertimeCap(unittest.TestCase):
         self.assertEqual(res["metrics"]["overtimeGroupRangeMin"], 960)
 
 
+class TestReferenceModel(unittest.TestCase):
+    """Elle yazılmış referans CP-SAT modelinin sonucu, aynı veriler uygulama girdisi olarak verildiğinde çıkmalı."""
+
+    def test_same_numbers_as_the_hand_written_model(self):
+        model = CASES["referans"]
+        res = L.solve({"model": model, "timeMs": 5000})
+        self.assertTrue(res["ok"])
+        self.assertEqual(legal_errors(model, res["rows"]), [])
+        m = res["metrics"]
+        self.assertEqual([d["day"] for d in m["shortDays"]], [29, 30, 31])
+        self.assertEqual(
+            (m["shortTotal"], m["gunAsiri"], m["nobetRange"], m["overtimeGroupRangeMin"], m["noBlock"], m["weekendRange"], m["dayOnlyDeficitMin"]),
+            (3, 3, 1, 480, 2, 1, 0),
+        )
+        self.assertTrue(all(s["proven"] for s in res["stages"] if s["key"] != "tidy"))
+        # haftalık kural (çarşamba boş) ve adalet grupları veriden gelir
+        wednesdays = (2, 9, 16, 23, 30)
+        self.assertEqual("".join(res["rows"][1][d - 1] for d in wednesdays if model["persons"][1]["lock"][d - 1] == "."), "....." )
+        self.assertEqual([i for i, p in enumerate(model["persons"]) if p["eq"]], [0, 1, 2, 3, 4])
+        self.assertEqual([i for i, p in enumerate(model["persons"]) if p["weq"]], [0, 1, 2, 4])
+
+    def test_equal_duty_counts_come_before_every_other_day(self):
+        order = L.default_order(CASES["referans"]["rules"])
+        self.assertLess(order.index("nobetCap"), order.index("gunAsiri"))
+        self.assertLess(order.index("gunAsiri"), order.index("dayOnly"))
+        self.assertLess(order.index("gapBalance"), order.index("weekend"))
+
+
 class TestOptions(unittest.TestCase):
     def test_free_mode_skips_every_other_day_stages(self):
         model = copy.deepcopy(CASES["kullanici-yalin"])
@@ -216,7 +244,7 @@ class TestOptions(unittest.TestCase):
         model = copy.deepcopy(CASES["kullanici-yalin"])
         model["rules"].update(equalizeNobet=False, equalizeOvertime=False)
         res = L.solve({"model": model, "timeMs": 3000})
-        for key in ("nobetRange", "overtime", "overtimeGroup", "gapBalance", "mesaiRuns"):
+        for key in ("nobetCap", "nobetRange", "overtime", "overtimeGroup", "gapBalance", "mesaiRuns"):
             self.assertNotIn(key, res["order"])
 
     def test_user_chosen_priority_goes_first(self):

@@ -1,4 +1,5 @@
 /** Kalite karnesi: çizelgenin kendisinden hesaplanır (hangi motor kurmuş olursa olsun). Saf fonksiyon. */
+import { fairGroups } from '../../core/fairness';
 import { gapConfig, staffGapRuns } from '../../core/gaps';
 import type { Cells } from '../../core/types';
 import { dayShortfall, type PlanContext } from '../../store/planning';
@@ -23,7 +24,8 @@ export interface Quality {
 export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
   const { calendar: cal, prev, settings, overrides } = ctx;
   const staff = ctx.staff.filter((s) => s.active && cells[s.id]);
-  const group = staff.filter((s) => s.canNobet && typeof overrides[s.id]?.count !== 'number');
+  const ids = fairGroups(cal, staff, settings, prev, overrides).eq;
+  const group = staff.filter((s) => ids.has(s.id));
   const isDuty = (id: string, d: number) => cells[id]?.[d]?.t === 'NOBET';
 
   let gunAsiri = 0;
@@ -40,7 +42,9 @@ export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
   for (const s of staff) {
     const runs = staffGapRuns(cal, s, cells, settings, prev, overrides);
     for (const r of runs) if (r.length > longestGap) longestGap = r.length;
-    if (group.includes(s)) blocks.push({ id: s.id, count: runs.filter((r) => r.length >= blockLen).length });
+    // İki görev arasındaki uzun boşluklar (ay başı/sonu ve izinle kesilenler sayılmaz)
+    const worked = (d: number) => ['NOBET', 'MESAI'].includes(cells[s.id]?.[d]?.t ?? '');
+    if (group.includes(s)) blocks.push({ id: s.id, count: runs.filter((r) => r.length >= blockLen && worked(r.from - 1) && worked(r.to + 1)).length });
   }
   const shortDays = cal.days.flatMap((d) => {
     const short = dayShortfall(ctx, cells, d.day).mesai;

@@ -15,7 +15,7 @@ import { useTheme } from '../../ui/theme';
 import { compactDays } from '../build/LeaveStep';
 import { suggestContext, withoutRequest, type DayExplanation, type OffReason, type SuggestWhy } from './explainDay';
 
-const OFF_TONE: Record<OffReason, Tone> = { leave: 'rest', leaveWeekend: 'rest', rest: 'rest', request: 'accent', lockedOff: 'neutral', rule: 'neutral', free: 'neutral' };
+const OFF_TONE: Record<OffReason, Tone> = { leave: 'rest', leaveWeekend: 'rest', weekly: 'accent', rest: 'rest', request: 'accent', lockedOff: 'neutral', rule: 'neutral', free: 'neutral' };
 
 export function ShortDays({
   ctx,

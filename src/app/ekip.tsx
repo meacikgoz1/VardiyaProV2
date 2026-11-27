@@ -34,6 +34,7 @@ import {
   useSheetInput,
 } from '../ui/kit';
 import { useTheme } from '../ui/theme';
+import { WeekdayChips } from '../ui/WeekdayChips';
 
 type Role = 'both' | 'mesai';
 type SheetState = { kind: 'add' } | { kind: 'bulk' } | { kind: 'edit'; id: string } | null;
@@ -224,6 +225,8 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
   const [leaves, setLeaves] = useState<DateRange[]>(staff.leaves);
   // Boş gün istekleri tercihtir (gevşetilebilir); yıllık izin yasaldır
   const [requests, setRequests] = useState<DateRange[]>(staff.requestsEnabled ? staff.requests : []);
+  const [weeklyOff, setWeeklyOff] = useState<number[]>(staff.weeklyOff ?? []);
+  const [weeklyNoNobet, setWeeklyNoNobet] = useState<number[]>(staff.weeklyNoNobet ?? []);
   const [kind, setKind] = useState<'leave' | 'request'>('leave');
   const [range, setRange] = useState<DateRangeValue>({ start: null, end: null });
 
@@ -240,7 +243,7 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
   const save = async () => {
     const n = name.trim();
     if (!n) return;
-    await useApp.getState().saveStaff({ ...staff, name: n, canNobet: role === 'both', active: isActive, leaves, requests, requestsEnabled: requests.length > 0 });
+    await useApp.getState().saveStaff({ ...staff, name: n, canNobet: role === 'both', active: isActive, leaves, requests, requestsEnabled: requests.length > 0, weeklyOff, weeklyNoNobet });
     onDone();
   };
   const remove = async () => {
@@ -323,6 +326,14 @@ function EditSheet({ staff, onDone }: { staff: Staff; onDone: () => void }) {
         <DateRangePicker value={range} onChange={setRange} color={kind === 'leave' ? th.cell.IZIN.fg : th.cell.ISTEK.fg} />
         <Button variant="secondary" title={tr('v3.team.addLeave')} onPress={addLeave} disabled={!range.start} />
       </View>
+
+      <Gap h={16} />
+      <T size={16} weight="700">
+        {tr('v3.team.weeklyTitle')}
+      </T>
+      <Muted style={{ marginTop: 2 }}>{tr('v3.team.weeklySub')}</Muted>
+      <WeekdayChips label={tr('v3.team.weeklyOff')} value={weeklyOff} onChange={setWeeklyOff} />
+      {role === 'both' ? <WeekdayChips label={tr('v3.team.weeklyNoNobet')} value={weeklyNoNobet} onChange={setWeeklyNoNobet} /> : null}
 
       <Gap h={20} />
       <Button title={tr('v3.common.save')} onPress={save} disabled={!name.trim()} />

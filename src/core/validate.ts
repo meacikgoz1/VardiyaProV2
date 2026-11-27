@@ -1,4 +1,4 @@
-import { computeBlocks } from './calendar';
+import { computeBlocks, weeklyBlocks } from './calendar';
 import { gapConfig, staffGapRuns } from './gaps';
 import type {
   Cells,
@@ -101,8 +101,18 @@ export function validateSchedule(
           });
         }
       }
+      const weekly = work && (blocks.byDay[d] === 'HAFTALIK' || (t === 'NOBET' && weeklyBlocks(s, cal.days[d - 1].date, 'weeklyNoNobet')));
+      if (weekly) {
+        out.push({
+          code: 'WORK_ON_WEEKLY',
+          severity: 'hard',
+          staffId: s.id,
+          day: d,
+          message: `${s.name}, ${dateStr(d)} tarihinde haftalık kuralına rağmen ${t === 'NOBET' ? 'nöbete' : 'mesaiye'} yazılmış.`,
+        });
+      }
 
-      if ((t === 'NOBET' && blocks.noNobet?.[d]) || (t === 'MESAI' && blocks.noMesai?.[d])) {
+      if (!weekly && ((t === 'NOBET' && blocks.noNobet?.[d]) || (t === 'MESAI' && blocks.noMesai?.[d]))) {
         out.push({
           code: 'WORK_ON_LEAVE_WEEKEND',
           severity: 'hard',

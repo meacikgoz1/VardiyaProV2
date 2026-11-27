@@ -148,6 +148,7 @@ export const LEGAL_CODES: ReadonlySet<Violation['code']> = new Set<Violation['co
 export const PREFERENCE_CODES: ReadonlySet<Violation['code']> = new Set<Violation['code']>([
   'GUN_ASIRI',
   'WORK_ON_REQUEST',
+  'WORK_ON_WEEKLY',
   'LONG_GAP',
 ]);
 

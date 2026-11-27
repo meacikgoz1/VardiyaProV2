@@ -15,6 +15,7 @@ Komut satırı:  python lexsolver.py < istek.json > yanit.json
 """
 import json
 import os
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +34,7 @@ MAX_TIME_MS = 15000
 # Adımlara ayrılan zamanın göreli ağırlığı (erken biten adımın süresi sonrakilere kalır)
 WEIGHT = {
     "short": 3.0, "shortAsk": 1.0, "gap": 2.0, "gunAsiri": 6.0, "gunAsiriPeak": 1.0, "nobetRange": 2.0,
-    "overtimeCap": 3.0, "overtime": 3.0, "overtimeGroup": 2.0, "weekend": 1.0, "holiday": 1.0, "gapBalance": 1.5,
+    "nobetCap": 1.0, "overtimeCap": 3.0, "dayOnly": 1.0, "overtime": 2.0, "overtimeGroup": 3.0, "weekend": 1.0, "holiday": 1.0, "gapBalance": 1.5,
     "mesaiRuns": 1.5, "tidy": 1.0,
 }
 
@@ -43,22 +44,27 @@ class BadRequest(ValueError):
 
 
 def default_order(rules: Dict[str, Any]) -> List[str]:
-    """Varsayılan öncelik sırası. Esnetilmiş boşluk kuralı gün aşırıdan sonra gelir.
+    """Varsayılan öncelik sırası.
 
-    Fazla mesai eşitleme açıksa "nöbet tutanlar arasındaki fark bir birimi (otCap) aşmasın" adımı gün
-    aşırıdan ÖNCE gelir: farkı tutmak için gerekiyorsa fazladan gün aşırı yazılır.
+    eksik mesai → (sert boşluk) → nöbet farkı en çok 1 → mesai farkı en çok bir birim (otCap) → gün aşırı
+    → (esnek boşluk) → yalnız mesai tutanlar eksiye düşmesin → nöbet farkı → fazla mesai farkı → uzun
+    boşluk adaleti → ardışık mesai → hafta sonu adaleti (anahtarı açıksa fazla mesaiden hemen sonra).
     """
     head = ["short", "shortAsk"]
-    ga = [] if rules.get("gunAsiri") == "free" else ["gunAsiri", "gunAsiriPeak"]
-    has_gap = int(rules.get("maxGap") or 0) > 0
+    caps = []
+    if rules.get("equalizeNobet", True):
+        caps.append("nobetCap")
     if rules.get("equalizeOvertime", True) and int(rules.get("otCap") or 0) > 0:
-        ga = ["overtimeCap"] + ga
-    mid = (["gap"] + ga if rules.get("gapHard") else ga + ["gap"]) if has_gap else ga
-    tail = []
+        caps.append("overtimeCap")
+    ga = [] if rules.get("gunAsiri") == "free" else ["gunAsiri", "gunAsiriPeak"]
+    duty = caps + ga
+    has_gap = int(rules.get("maxGap") or 0) > 0
+    mid = (["gap"] + duty if rules.get("gapHard") else duty + ["gap"]) if has_gap else duty
+    tail = ["dayOnly"]
     if rules.get("equalizeNobet", True):
         tail.append("nobetRange")
     if rules.get("equalizeOvertime", True):
-        tail += ["overtime", "overtimeGroup"]
+        tail += ["overtimeGroup", "overtime"]
     if rules.get("equalizeWeekend"):
         tail.append("weekend")
     if rules.get("equalizeHoliday"):
@@ -67,6 +73,8 @@ def default_order(rules: Dict[str, Any]) -> List[str]:
         tail.append("gapBalance")
     if rules.get("spreadMesai"):
         tail.append("mesaiRuns")
+    if not rules.get("equalizeWeekend"):
+        tail.append("weekend")
     return head + mid + tail + ["tidy"]
 
 
@@ -157,6 +165,7 @@ class Build:
             self.short.append(s)
 
         self.eq = [p for p, ps in enumerate(persons) if ps.get("eq")]
+        self.weq = [p for p, ps in enumerate(persons) if ps.get("weq")]
         self.expr: Dict[str, Any] = {}
         self._objectives()
 
@@ -249,8 +258,12 @@ class Build:
         eq = self.eq
         if len(eq) > 1:
             e["nobetRange"] = self._range([sum(N[p]) for p in eq], D, "nb")
-            e["weekend"] = self._range([sum(N[p][d] for d in range(D) if model["weekend"][d]) for p in eq], D, "we")
+            nb_over = m.NewIntVar(0, D, "nbOver")
+            m.AddMaxEquality(nb_over, [e["nobetRange"] - 1, 0])
+            e["nobetCap"] = nb_over
             e["holiday"] = self._range([sum(N[p][d] for d in range(D) if model["holiday"][d]) for p in eq], D, "ho")
+        if len(self.weq) > 1:
+            e["weekend"] = self._range([sum(N[p][d] for d in range(D) if model["weekend"][d]) for p in self.weq], D, "we")
 
         bound = 1000000
         self.nets = []
@@ -258,6 +271,14 @@ class Build:
             v = m.NewIntVar(-bound, bound, f"net{p}")
             m.Add(v == ps["base"] + sum(model["cN"][d] * N[p][d] + model["cM"][d] * M[p][d] for d in range(D)))
             self.nets.append(v)
+        # Nöbet tutmayan (yalnız mesai) kişi hedefin altında kalmasın
+        owed = []
+        for p, ps in enumerate(self.persons):
+            if not ps.get("canNobet"):
+                v = m.NewIntVar(0, 2 * bound, f"owed{p}")
+                m.AddMaxEquality(v, [-self.nets[p], 0])
+                owed.append(v)
+        e["dayOnly"] = sum(owed) if owed else 0
         e["overtime"] = self._range(self.nets, bound, "all")
         if len(eq) > 1:
             e["overtimeGroup"] = self._range([self.nets[p] for p in eq], bound, "grp")
@@ -267,27 +288,28 @@ class Build:
                 m.AddMaxEquality(over_cap, [e["overtimeGroup"] - cap, 0])
                 e["overtimeCap"] = over_cap
 
-        # Uzun boş blok (blockLen gün) sayısı kişiler arasında eşit olsun
+        # Uzun boşluk adaleti: iki görev arasında blockLen günlük boşluğu OLMAYAN kişi sayısı en az
         block = int(rules.get("blockLen") or 4)
         if rules.get("equalizeGaps") and len(eq) > 1 and block > 0:
-            counts = []
+            without = []
             for p in eq:
-                starts = []
+                found = []
                 for seg in self._segments(p):
                     days = seg["days"]
-                    for i in range(len(days) - block + 1):
+                    for i in range(1, len(days) - block):
                         window = [W[p][d] for d in days[i:i + block]]
-                        s = m.NewBoolVar(f"bs{p}_{days[i]}")
+                        z = m.NewBoolVar(f"blk{p}_{days[i]}")
+                        m.AddImplication(z, W[p][days[i - 1]])
+                        m.AddImplication(z, W[p][days[i + block]])
                         for w in window:
-                            m.AddImplication(s, w.Not())
-                        reverse = window + [s]
-                        if i > 0:
-                            m.AddImplication(s, W[p][days[i - 1]])
-                            reverse.append(W[p][days[i - 1]].Not())
-                        m.AddBoolOr(reverse)
-                        starts.append(s)
-                counts.append(sum(starts) if starts else 0)
-            e["gapBalance"] = self._range(counts, D, "blk")
+                            m.AddImplication(z, w.Not())
+                        found.append(z)
+                if not found:
+                    continue  # yapısı gereği hiç olamaz
+                none = m.NewBoolVar(f"noblk{p}")
+                m.AddBoolOr(found + [none])
+                without.append(none)
+            e["gapBalance"] = sum(without) if without else 0
 
         # Ardışık 4+ gün mesai olmasın, mesai haftalara yayılsın (yalnız nöbet tutan grup)
         if rules.get("spreadMesai") and eq:
@@ -374,7 +396,17 @@ def metrics_of(model: Dict[str, Any], rows: List[str]) -> Dict[str, Any]:
                 real += 1
     cap = int((model.get("rules") or {}).get("otCap") or 0)
     group_range = spread([nets[p] for p in eq])
+    block = int((model.get("rules") or {}).get("blockLen") or 4)
+    without = 0
+    for p in eq:
+        row, gap = rows[p], persons[p]["gap"]
+        text = "".join("W" if row[d] != "." else ("|" if gap[d] == "B" else "" if gap[d] == "S" else "-") for d in range(D))
+        without += int(not re.search("W-{%d}(?=W)" % block, text))
+    weq = [p for p, ps in enumerate(persons) if ps.get("weq")]
     return {
+        "noBlock": without,
+        "weekendRange": spread([sum(1 for d in range(D) if model["weekend"][d] and rows[p][d] == "N") for p in weq]),
+        "dayOnlyDeficitMin": sum(max(0, -nets[p]) for p, ps in enumerate(persons) if not ps.get("canNobet")),
         "overtimeCapExcessMin": max(0, group_range - cap) if cap else 0,
         "gunAsiri": sum(ga_per),
         "gunAsiriPeak": max(ga_per) if ga_per else 0,

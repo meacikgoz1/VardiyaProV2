@@ -197,6 +197,7 @@ function Suggestions({ ctx, goal, current, shortTotal, service }: { ctx: PlanCon
             {tr(`v3.engine.${goal === 'gunAsiri' ? 'change' : 'capChange'}_${s.change.kind}`, {
               name: nameOf(s.change.staffId),
               days: `${compactDays(s.change.days)} ${month}`,
+              weekday: s.change.kind === 'weekly' ? tr('v3.build.weekdaysShort').split(' ')[(s.change.weekday + 6) % 7] : '',
               from: goal === 'gunAsiri' ? current : hours(current / 60),
               to: goal === 'gunAsiri' ? s.value : hours(s.value / 60),
             })}

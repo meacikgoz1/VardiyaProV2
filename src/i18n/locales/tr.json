@@ -671,7 +671,8 @@
       "n_pinDropped": "{{name}}: {{days}} için verdiğin mesaiyi yazmadım, o günlerde izinli ya da boş gün istemiş.",
       "n_raised": "{{date}}: {{from}} mesai istemiştin ama elle {{to}} kişiye mesai verdiğin için {{to}} yazdım.",
       "n_longGap": "Boşluk sınırını aşmadan liste bulamadım; bazı kişiler daha uzun boş kaldı, iznin vardı.",
-      "fillDuty": "Elle nöbetçi seç"
+      "fillDuty": "Elle nöbetçi seç",
+      "r_weekly": "Haftalık kuralı"
     },
     "letter": {
       "NOBET": "N",
@@ -769,7 +770,11 @@
       "deleted": "{{name}} silindi",
       "kindLeave": "Yıllık izin",
       "kindRequest": "Boş gün isteği",
-      "datePlaceholder": "YYYY-AA-GG"
+      "datePlaceholder": "YYYY-AA-GG",
+      "weeklyTitle": "Haftalık kurallar",
+      "weeklySub": "Her hafta tekrarlar. O günden önceki gün nöbet yazılabilir; elle verdiğin gün kuralın önüne geçer.",
+      "weeklyOff": "Hiç görev yazılmasın",
+      "weeklyNoNobet": "Yalnız nöbet yazılmasın"
     },
     "requests": {
       "noneTitle": "Bekleyen yok",
@@ -1000,7 +1005,8 @@
       "DEMAND_MESAI": "{{date}}: mesai sayısı ihtiyaçla uyuşmuyor.",
       "GUN_ASIRI": "{{name}}: gün aşırı nöbet oluşur (tercih kuralı).",
       "LONG_GAP": "{{name}}: ardışık boş gün sınırı aşılır (tercih kuralı).",
-      "INACTIVE_STAFF": "{{name}} pasif personel."
+      "INACTIVE_STAFF": "{{name}} pasif personel.",
+      "WORK_ON_WEEKLY": "{{name}} için {{date}} haftalık kuralla boş (tercih)."
     },
     "issues": {
       "permLead": "Bu günlerde istediğin kadar kişi yok. Sana sormadan değiştirmedim.",
@@ -1056,7 +1062,8 @@
         "DINLENME_PREV": "Önceki ay son gün nöbeti sonrası dinlenme",
         "NEXT_DAY_BLOCKED": "Ertesi gün izinli; 24 saatlik nöbet yazılamaz",
         "CANNOT_NOBET": "Nöbet tutmuyor",
-        "LOCKED_OFF": "Elle boş olarak kilitlendi"
+        "LOCKED_OFF": "Elle boş olarak kilitlendi",
+        "HAFTALIK": "Haftalık kuralı"
       },
       "code": {
         "NO_STAFF": "Aktif personel yok.",
@@ -1358,7 +1365,9 @@
       "askCap_other": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı gerekiyor (kanıtlandı).",
       "askCapBase": "En az {{base}} gün aşırı kaçınılmaz; mesai farkı {{cap}} saatte kalsın diye toplam {{count}} gerekiyor (kanıtlandı).",
       "askCapLoose": "İzin vermezsen gün aşırısız listede fark {{hours}} saat olur.",
-      "p_fewerGA": "Önce gün aşırı az olsun"
+      "p_fewerGA": "Önce gün aşırı az olsun",
+      "change_weekly": "{{name}} için her {{weekday}} geçerli haftalık kural kalkarsa gün aşırı {{from}} → {{to}}.",
+      "capChange_weekly": "{{name}} için her {{weekday}} geçerli haftalık kural kalkarsa mesai farkı {{from}} → {{to}} saat."
     },
     "quality": {
       "title": "Kalite karnesi",

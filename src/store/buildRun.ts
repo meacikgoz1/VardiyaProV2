@@ -7,6 +7,7 @@
  *    gevşetme yalnızca gerçekten gerekirse kullanılır.
  *  - Elle verilen günler (nobetOverrides) yalnızca o oluşturmaya kilittir; çizelgede kalıcı kilit bırakmaz.
  */
+import { fairGroups } from '../core/fairness';
 import { computeStats, overtimeCapMinutes } from '../core/hours';
 import { solve as coreSolve } from '../core/solver';
 import type {
@@ -15,12 +16,9 @@ import type {
   Diagnosis,
   EngineReport,
   MonthCalendar,
-  NobetOverrides,
-  ScheduleStats,
   Settings,
   SolveInput,
   SolveResult,
-  Staff,
 } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { SolverUnavailable, type SolverService } from '../engines/cpsat/client';
@@ -181,7 +179,9 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       const done: BuildResult = { ...result, cells: keepManualLocks(result.cells, manual), notes: [...notes] };
       notes.length = prepNotes;
       if (!capHours) return done;
-      const over = Math.max(0, groupRange(computeStats(cal, staff, done.ok ? done.cells : {}, settings, a.prev, ov), staff, ov) - capHours);
+      const group = fairGroups(cal, staff, settings, a.prev, ov).eq;
+      const nets = computeStats(cal, staff, done.ok ? done.cells : {}, settings, a.prev, ov).persons.filter((p) => group.has(p.staffId)).map((p) => p.net);
+      const over = Math.max(0, (nets.length > 1 ? Math.max(...nets) - Math.min(...nets) : 0) - capHours);
       const ga = usedGunAsiri(done.ok ? done.cells : {}, staff).length;
       if (!kept || over < kept.over || (over === kept.over && ga < kept.ga)) kept = { result: done, over, ga };
       // Sınır tutuyorsa ya da gün aşırıyla denenecek bir şey kalmadıysa biter
@@ -194,9 +194,4 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
   return { ...result, notes: tried.length ? [{ kind: 'tried', steps: tried }] : [] };
 }
 
-/** Nöbet tutanlar (özel nöbet sayısı verilmemiş) arasındaki fazla mesai farkı, saat */
-function groupRange(stats: ScheduleStats, staff: Staff[], ov: NobetOverrides): number {
-  const group = new Set(staff.filter((s) => s.canNobet && typeof ov[s.id]?.count !== 'number').map((s) => s.id));
-  const nets = stats.persons.filter((p) => group.has(p.staffId)).map((p) => p.net);
-  return nets.length > 1 ? Math.max(...nets) - Math.min(...nets) : 0;
-}
+

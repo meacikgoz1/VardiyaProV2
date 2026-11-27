@@ -99,7 +99,14 @@ export function blockReasonForDate(staff: Staff, date: ISODate, rule?: LeaveWeek
   if (isWeekend(date)) {
     for (const l of staff.leaves) if (leaveAdjacentWeekendDates(l, rule).includes(date)) return 'IZIN_HS';
   }
+  if (weeklyBlocks(staff, date, 'weeklyOff')) return 'HAFTALIK';
   return undefined;
+}
+
+/** Haftalık kişisel kural bu tarihte geçerli mi (elle verilen/kilitlenen günde geçerli değildir) */
+export function weeklyBlocks(staff: Staff, date: ISODate, rule: 'weeklyOff' | 'weeklyNoNobet'): boolean {
+  if (!staff[rule]?.includes(dow(date))) return false;
+  return !staff.liftedWeekly?.includes(date) && !staff.pinnedWeekend?.includes(date);
 }
 
 /** Gün kapalı değil ama izin çevresi kuralı yüzünden nöbet ya da mesai yazılamıyor mu? */
@@ -143,13 +150,15 @@ export function computeBlocks(staff: Staff, cal: MonthCalendar, prev: PrevMonthI
       if (ban.nobet) noNobet[di.day] = true;
       if (ban.mesai) noMesai[di.day] = true;
     }
+    if (!r && weeklyBlocks(staff, di.date, 'weeklyNoNobet')) noNobet[di.day] = true;
   }
   if (!byDay[1] && prev.nobetOnLastDay.includes(staff.id)) byDay[1] = 'DINLENME_PREV';
   const nextFirst = addDays(cal.days[cal.daysInMonth - 1].date, 1);
   const nextReason = blockReasonForDate(staff, nextFirst, cal.leaveWeekend);
   return {
     byDay,
-    nextMonthFirstDayBlocked: !!nextReason,
+    // Haftalık boş gün bir önceki günün nöbetini engellemez (nöbet o sabah biter)
+    nextMonthFirstDayBlocked: !!nextReason && nextReason !== 'HAFTALIK',
     ...(nextReason === 'IZIN_HS' ? { nextMonthFirstDayLeaveWeekend: true } : {}),
     ...(Object.keys(noNobet).length ? { noNobet } : {}),
     ...(Object.keys(noMesai).length ? { noMesai } : {}),

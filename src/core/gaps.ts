@@ -231,7 +231,7 @@ export function staticGapClass(
   lockedOff: boolean,
 ): number {
   const r = blocks.byDay[d];
-  if (r === 'IZIN' || r === 'IZIN_HS' || r === 'ISTEK') return G_BREAK;
+  if (r === 'IZIN' || r === 'IZIN_HS' || r === 'ISTEK' || r === 'HAFTALIK') return G_BREAK;
   if (lockedOff) return G_BREAK;
   const di = cal.days[d - 1];
   const nOK = canNobet && di.demand.nobet > 0;

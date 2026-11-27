@@ -6,6 +6,7 @@ import type { Cells, NobetOverrides, StageKey, Staff } from '../../core/types';
 import { buildWireModel } from '../../core/wire';
 import { gunAsiriProven, type SolverService, type WireMetrics } from '../../engines/cpsat/client';
 import type { PrepArgs } from '../../store/buildPrep';
+import { daysInMonth, dow, iso } from '../../core/dates';
 import { overtimeCapMinutes } from '../../core/hours';
 import { fewerGunAsiriOrder, serviceInput } from '../../store/serviceBuild';
 import { monthDaysIn, replaceMonthDays } from '../../store/planning';
@@ -15,9 +16,16 @@ export const MAX_CANDIDATES = 12;
 export type Change =
   | { kind: 'request'; staffId: string; days: number[] }
   | { kind: 'lock'; staffId: string; days: number[] }
-  | { kind: 'pin'; staffId: string; days: number[]; duty: 'nobet' | 'mesai' };
+  | { kind: 'pin'; staffId: string; days: number[]; duty: 'nobet' | 'mesai' }
+  | { kind: 'weekly'; staffId: string; days: number[]; weekday: number; rule: 'weeklyOff' | 'weeklyNoNobet' };
 
-export const changeId = (c: Change) => `${c.kind}:${c.kind === 'pin' ? `${c.duty}:` : ''}${c.staffId}:${c.days.join('.')}`;
+export const changeId = (c: Change) =>
+  `${c.kind}:${c.kind === 'pin' ? `${c.duty}:` : c.kind === 'weekly' ? `${c.rule}:${c.weekday}:` : ''}${c.staffId}:${c.days.join('.')}`;
+
+/** Haftalık kuraldan bir gün çıkarılmış kişi */
+export function withoutWeekly(s: Staff, c: Extract<Change, { kind: 'weekly' }>): Staff {
+  return { ...s, [c.rule]: (s[c.rule] ?? []).filter((d) => d !== c.weekday) };
+}
 
 /** Ardışık günleri öbekle: [3,4,5,9] → [[3,4,5],[9]] */
 function groups(days: number[]): number[][] {
@@ -39,6 +47,12 @@ export function candidates(a: PrepArgs, near: number[] = []): Change[] {
     }
     const locked = Object.entries(a.cells?.[s.id] ?? {}).filter(([, c]) => c.locked).map(([d]) => Number(d));
     for (const days of groups(locked)) out.push({ kind: 'lock', staffId: s.id, days });
+    for (const rule of ['weeklyOff', 'weeklyNoNobet'] as const) {
+      for (const weekday of s[rule] ?? []) {
+        const days = Array.from({ length: daysInMonth(a.year, a.month) }, (_, i) => i + 1).filter((d) => dow(iso(a.year, a.month, d)) === weekday);
+        out.push({ kind: 'weekly', staffId: s.id, days, weekday, rule });
+      }
+    }
     const o = a.overrides[s.id];
     for (const d of o?.days ?? []) out.push({ kind: 'pin', staffId: s.id, days: [d], duty: 'nobet' });
     for (const days of groups(o?.mesaiDays ?? [])) out.push({ kind: 'pin', staffId: s.id, days, duty: 'mesai' });
@@ -68,6 +82,7 @@ export function applyChange(a: PrepArgs, c: Change): PrepArgs {
   if (c.kind === 'request') {
     return { ...a, staff: a.staff.map((s) => (s.id === c.staffId ? withoutRequestDays(s, a.year, a.month, c.days) : s)) };
   }
+  if (c.kind === 'weekly') return { ...a, staff: a.staff.map((s) => (s.id === c.staffId ? withoutWeekly(s, c) : s)) };
   if (c.kind === 'lock') return a.cells ? { ...a, cells: unlockDays(a.cells, c.staffId, c.days) } : a;
   const o = { ...a.overrides[c.staffId] };
   const left = withoutPins(a.overrides, c);

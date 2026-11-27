@@ -23,6 +23,13 @@ export interface Staff {
   requestsEnabled: boolean;
   /** Boş gün talepleri — kesin kısıt: bu günlere görev yazılamaz. */
   requests: DateRange[];
+  /**
+   * Her hafta tekrarlayan kişisel kurallar (haftanın günü: 0 = Pazar … 6 = Cumartesi). `weeklyOff`: o gün
+   * hiç görev yazılmaz; `weeklyNoNobet`: yalnız nöbet yazılmaz. İstekten farkı: bir önceki gün nöbet
+   * yazılabilir (nöbet o gün dinlenmeyle biter) ve elle verilen gün kuralın önüne geçer.
+   */
+  weeklyOff?: number[];
+  weeklyNoNobet?: number[];
   createdAt: string;
   note?: string;
   /**
@@ -30,6 +37,8 @@ export interface Staff {
    * günler. Bu günlerde "izne bitişik hafta sonu" engeli uygulanmaz; açık izin ve istek günleri etkilenmez.
    */
   pinnedWeekend?: ISODate[];
+  /** TÜRETİLMİŞ (kaydedilmez): elle kilitlenmiş görev yüzünden haftalık kuralın uygulanmadığı günler. */
+  liftedWeekly?: ISODate[];
 }
 
 export type DayKind = 'weekday' | 'saturday' | 'sunday' | 'holiday' | 'halfHoliday';
@@ -172,7 +181,7 @@ export interface Settings {
 
 /** Sözlüksel öncelik adımları (ortools-service/lexsolver.py ile aynı adlar) */
 export type StageKey =
-  | 'short' | 'shortAsk' | 'gap' | 'overtimeCap' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
+  | 'short' | 'shortAsk' | 'gap' | 'nobetCap' | 'overtimeCap' | 'dayOnly' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
   | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
 
 export type CellType =
@@ -224,7 +233,7 @@ export interface PrevMonthInfo {
   nobetOnSecondLastDay: string[];
 }
 
-export type BlockReason = 'IZIN' | 'IZIN_HS' | 'ISTEK' | 'DINLENME_PREV';
+export type BlockReason = 'IZIN' | 'IZIN_HS' | 'ISTEK' | 'HAFTALIK' | 'DINLENME_PREV';
 
 export interface StaffBlocks {
   /** byDay[gün] = engel nedeni (yoksa tanımsız) */
@@ -300,6 +309,7 @@ export interface Violation {
     | 'WORK_ON_LEAVE'
     | 'WORK_ON_LEAVE_WEEKEND'
     | 'WORK_ON_REQUEST'
+    | 'WORK_ON_WEEKLY'
     | 'NOBET_INTO_BLOCKED'
     | 'DEMAND_NOBET'
     | 'DEMAND_MESAI'
@@ -358,6 +368,7 @@ export type UnavailableReason =
   | 'IZIN' // yıllık izin (yasal)
   | 'IZIN_HS' // izne bitişik hafta sonu
   | 'ISTEK' // personelin boş gün isteği
+  | 'HAFTALIK' // kişinin her hafta tekrarlayan kuralı
   | 'DINLENME_PREV' // önceki ay son gün nöbeti sonrası dinlenme (yasal)
   | 'NEXT_DAY_BLOCKED' // nöbet 24 saat sürer, ertesi gün izinli/istekli
   | 'CANNOT_NOBET' // personel nöbet tutmuyor

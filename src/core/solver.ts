@@ -16,6 +16,7 @@
  * sayısıdır; duvar saati yalnızca güvenlik sınırıdır (bütçenin ~1,5 katı aşılırsa durur).
  */
 import { computeBlocks } from './calendar';
+import { fairGroups } from './fairness';
 import { computeGapDiagnostics, findLongGaps, gapCarry, gapConfig, G_BREAK, G_SKIP, staticGapClass } from './gaps';
 import { buildCells, computeStats, hourModel, overtimeCapMinutes, targetInfo, type Assignment } from './hours';
 import type {
@@ -93,8 +94,10 @@ export interface Model {
   holidayKind: Uint8Array;
   blocks: Record<string, StaffBlocks>;
   nobetIdx: number[]; // nöbet tutabilenler (canNobet veya bu ay için sayı/gün isteği olan)
-  /** eşitlik grubu: nöbet tutabilen ve nöbet sayısı isteği (override) OLMAYANLAR */
+  /** eşitlik grubu: nöbet tutabilen ve nöbet sayısı isteği (override) OLMAYANLAR (yeni sırada fairness.ts) */
   eqIdx: number[];
+  /** hafta sonu adalet grubu */
+  weqIdx: number[];
   /** fixedCount[p] = istenen tam nöbet sayısı, yoksa -1 */
   fixedCount: Int32Array;
   equalizeWeekend: boolean;
@@ -213,6 +216,14 @@ export function buildModel(input: SolveInput, staff: Staff[]): Model {
     }
     gCarry[p] = gapCarry(st.id, input.prev);
   }
+  // Yeni sırada adalet grupları o ayın uygunluğundan hesaplanır (az gün çalışabilen kişi dışarıda kalır)
+  let weqIdx = [...eqIdx];
+  if (s.gunAsiriRule) {
+    const groups = fairGroups(cal, staff, s, input.prev, ov);
+    eqIdx.length = 0;
+    staff.forEach((st, p) => groups.eq.has(st.id) && eqIdx.push(p));
+    weqIdx = eqIdx.filter((p) => groups.weekend.has(staff[p].id));
+  }
   const lex: LexRules | null = s.gunAsiriRule
     ? {
         countGA: s.gunAsiriRule !== 'free',
@@ -231,7 +242,7 @@ export function buildModel(input: SolveInput, staff: Staff[]): Model {
   for (let d = 1; d <= D; d++) week[d] = Math.floor((d - 1 + offset) / 7);
   return {
     cal, staff, P, D, S, avail, nAllowed, mBan, lock, izin, nDem, mDem, extraOK, cN, cM, baseNet,
-    canNobet, prevLast, prevSecond, weekend, holidayKind, blocks, nobetIdx, eqIdx, fixedCount,
+    canNobet, prevLast, prevSecond, weekend, holidayKind, blocks, nobetIdx, eqIdx, weqIdx, fixedCount,
     equalizeWeekend: !!s.equalizeWeekend, equalizeHoliday: !!s.equalizeHoliday,
     maxGap: gc.maxGap, gapHard: gc.hard, gcls, gCarry, lex, week,
   };
@@ -308,6 +319,7 @@ const BLOCK_TR: Record<string, string> = {
   IZIN: 'yıllık izinde',
   IZIN_HS: 'izne bitişik hafta sonunda',
   ISTEK: 'boş gün isteğinde',
+  HAFTALIK: 'haftalık boş gününde',
   DINLENME_PREV: 'önceki ayın son günündeki nöbetin dinlenmesinde',
 };
 
@@ -319,7 +331,7 @@ const LEGAL_REASONS: ReadonlySet<UnavailableReason> = new Set(['IZIN', 'DINLENME
 
 /** Yalnızca yasal olmayan bir engel (istek / izin hafta sonu) varsa "isteği düzenle" önerilir. */
 function withRequestEdit(relax: RelaxOption[], unavailable: UnavailableStaff[]): RelaxOption[] {
-  return unavailable.some((u) => !u.legal && (u.reason === 'ISTEK' || u.reason === 'IZIN_HS')) ? [...relax, 'editRequest'] : relax;
+  return unavailable.some((u) => !u.legal && (u.reason === 'ISTEK' || u.reason === 'IZIN_HS' || u.reason === 'HAFTALIK')) ? [...relax, 'editRequest'] : relax;
 }
 
 /**
@@ -1017,7 +1029,7 @@ function fillMesai(m: Model, a: Int8Array, rng: () => number): boolean {
 // Amaç ve yerel arama
 // ---------------------------------------------------------------------------
 
-const TL = 26;
+const TL = 30;
 /**
  * `settings.gunAsiriRule` tanımlıysa demet computeTuple'daki `lex` dalında kurulur (uygulamanın
  * kullandığı sıra; sunucuyla aynı: [sert boşluk] → gün aşırı → [esnek boşluk] → nöbet sayısı →
@@ -1231,6 +1243,8 @@ class Engine {
     const lex = m.lex;
     const block = lex?.eqGaps ? lex.block : 0;
     let blk = 0;
+    // boş dizi ay içinde bir görevden sonra mı başladı (iki görev arasındaki boşluk sayılır)
+    let afterWork = false;
     if (mg > 0 || block > 0) {
       let len = m.gCarry[p];
       let inM = 0;
@@ -1238,7 +1252,8 @@ class Engine {
         const i = base + d;
         const s = a[i];
         let close = false;
-        if (s === NB || s === MS) close = true;
+        const worked = s === NB || s === MS;
+        if (worked) close = true;
         else {
           const c = m.gcls[i];
           if (c === G_SKIP) continue;
@@ -1253,8 +1268,9 @@ class Engine {
             if (len > gMax) gMax = len;
             gSq += len * len;
             if (mg > 0 && len > mg) gEx += (len - mg) * (len - mg);
-            if (block > 0 && inM >= block) blk++;
+            if (block > 0 && worked && afterWork && inM === block) blk++;
           }
+          afterWork = worked;
           len = 0;
           inM = 0;
         }
@@ -1263,7 +1279,6 @@ class Engine {
         if (len > gMax) gMax = len;
         gSq += len * len;
         if (mg > 0 && len > mg) gEx += (len - mg) * (len - mg);
-        if (block > 0 && inM >= block) blk++;
       }
     }
     let run4 = 0;
@@ -1366,21 +1381,30 @@ class Engine {
     const eqW = m.equalizeWeekend && NP > 0;
     const eqH = m.equalizeHoliday && NP > 0;
     if (m.lex) {
-      let gaPeak = 0, gEx = 0, gMaxAll = 0, gSqAll = 0, runT = 0, wkT = 0;
-      let kMin = Infinity, kMax = -Infinity;
+      let gaPeak = 0, gEx = 0, gMaxAll = 0, gSqAll = 0, runT = 0, wkT = 0, owed = 0, without = 0;
       for (let p = 0; p < P; p++) {
         if (this.ga[p] > gaPeak) gaPeak = this.ga[p];
         gEx += this.gEx[p];
         if (this.gMax[p] > gMaxAll) gMaxAll = this.gMax[p];
         gSqAll += this.gSq[p];
+        // yalnız mesai tutan kişinin hedefin altında kaldığı dakikalar
+        if (!m.canNobet[p] && this.net[p] < 0) owed -= this.net[p];
       }
       for (let j = 0; j < NP; j++) {
         const p = NI[j];
         runT += this.run4[p];
         wkT += this.wkMax[p];
-        if (this.blk[p] < kMin) kMin = this.blk[p];
-        if (this.blk[p] > kMax) kMax = this.blk[p];
+        if (this.blk[p] === 0) without++;
       }
+      let weMin = Infinity, weMax = -Infinity, weS = 0, weS2 = 0;
+      for (const p of m.weqIdx) {
+        const e = this.weN[p];
+        if (e < weMin) weMin = e;
+        if (e > weMax) weMax = e;
+        weS += e;
+        weS2 += e * e;
+      }
+      const NW = m.weqIdx.length;
       const { countGA, gapFirst, eqNobet, eqOvertime, eqGaps, otCap, capFirst } = m.lex;
       const ga = countGA ? gaT : 0;
       const peak = countGA ? gaPeak : 0;
@@ -1391,22 +1415,24 @@ class Engine {
       const rGrp = NP ? gMax - gMin : 0;
       const vGrp = NP * gS2 - gS * gS;
       const vAll = P * nS2 - nS * nS;
-      const wk = on(eqW, wkMax - wkMin);
-      const wkV = on(eqW, NP * eS2 - eS * eS);
+      const we = NW > 1 ? weMax - weMin : 0;
+      const weV = NW > 1 ? NW * weS2 - weS * weS : 0;
       const hn = on(eqH, hnMax - hnMin);
       const hnV = on(eqH, NP * hnS2 - hnS * hnS);
-      const blkR = on(eqGaps && NP > 0, kMax - kMin);
+      const none = on(eqGaps, without);
       const rM = P ? mMax - mMin : 0;
       const vM = P * mS2 - mS * mS;
       const rtm = this.useRtm ? rtmT : 0;
-      // Nöbet tutanlar arasındaki farkın sınırı (bir mesai) aşan dakikaları
-      const over = otCap > 0 && NP > 1 ? Math.max(0, rGrp - otCap) : 0;
-      const duty = capFirst ? [over, ga, peak] : [ga, peak, over];
+      // Önce sınırlar (nöbet farkı en çok 1, mesai farkı en çok bir birim), sonra gün aşırı
+      const nbOver = eqNobet ? Math.max(0, rN - 1) : 0;
+      const otOver = otCap > 0 && NP > 1 ? Math.max(0, rGrp - otCap) : 0;
+      const duty = capFirst ? [nbOver, otOver, ga, peak] : [ga, peak, nbOver, otOver];
       const order = [
         ...(gapFirst ? [gEx, ...duty] : [...duty, gEx]),
+        owed,
         on(eqNobet, rN), on(eqNobet, vN),
-        on(eqOvertime, rAll), on(eqOvertime, rGrp), on(eqOvertime, vGrp), on(eqOvertime, vAll),
-        wk, wkV, hn, hnV, blkR, runT, wkT,
+        on(eqOvertime, rGrp), on(eqOvertime, vGrp), on(eqOvertime, rAll), on(eqOvertime, vAll),
+        on(eqW, we), on(eqW, weV), hn, hnV, none, runT, wkT, on(!eqW, we), on(!eqW, weV),
         rtm, this.extras, rM, vM, gMaxAll, gSqAll,
         P ? fMax - fMin : 0, P * wS2 - wS * wS, Math.round(spr * 1000) / 1000,
       ];
@@ -1415,16 +1441,18 @@ class Engine {
       const NP2 = this.NP2;
       // Üst kademe tek birim değişimi alt kademelerin tipik toplamından büyük olmalı
       this.energy =
-        (gapFirst ? 400000 : 4000) * gEx +
-        (capFirst ? 25000 : 2000) * (over / 60) +
+        (gapFirst ? 800000 : 4000) * gEx +
+        (capFirst ? 70000 : 3000) * nbOver +
+        (capFirst ? 25000 : 2000) * (otOver / 60) +
         40000 * ga +
         8000 * peak +
-        on(eqNobet, 15000 * rN + 60 * (vN / NP2)) +
-        on(eqOvertime, 1000 * (rAll / 60) + 600 * (rGrp / 60) + 40 * (vGrp / (NP2 * 3600)) + 4 * (vAll / (P2 * 3600))) +
-        200 * wk + 30 * (wkV / NP2) + 200 * hn + 30 * (hnV / NP2) +
-        150 * blkR + 80 * runT + 20 * wkT +
+        500 * (owed / 60) +
+        on(eqNobet, 6000 * rN + 60 * (vN / NP2)) +
+        on(eqOvertime, 1000 * (rGrp / 60) + 40 * (vGrp / (NP2 * 3600)) + 200 * (rAll / 60) + 4 * (vAll / (P2 * 3600))) +
+        (eqW ? 200 : 1) * we + (eqW ? 30 : 0.2) * (weV / Math.max(1, NW * NW)) + 200 * hn + 30 * (hnV / NP2) +
+        150 * none + 80 * runT + 20 * wkT +
         2 * rtm + 0.3 * this.extras + 20 * (rM + vM / P2) +
-        (1.5 * gSqAll) / Math.max(1, P) + 0.05 * order[24];
+        (1.5 * gSqAll) / Math.max(1, P) + 0.05 * order[TL - 1];
       return;
     }
     // boşluklar

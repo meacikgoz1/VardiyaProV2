@@ -12,7 +12,7 @@ import { applyChange, candidates, compareAlternatives, suggestChanges } from '..
 import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
 import { fewerGunAsiriOrder, serviceInput } from '../../store/serviceBuild';
 import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
-import { CAP_IMPOSSIBLE, CAP_NEEDS_ONE, CONFLICT, decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
+import { CAP_IMPOSSIBLE, CAP_NEEDS_ONE, CONFLICT, decemberArgs, decemberTeam, FORCED, referenceArgs, type Requests } from './testCases';
 
 const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({ ...decemberArgs(requests, extra), ...over });
 function okOf(r: BuildResult) {
@@ -80,6 +80,22 @@ describe('servis istemcisi', () => {
   it('uyanık sunucuda uzun süren çözüm kısa denetim süresiyle kesilmez', async () => {
     const slow = healthy(() => new Promise((done) => setTimeout(() => done({ ok: true, json: async () => ({ ok: false, reason: 'timeout', ms: 1 }) }), 150)));
     await expect(run(slow, { probeMs: 40, graceMs: 2000 })).resolves.toMatchObject({ ok: false, reason: 'timeout' });
+  });
+});
+
+describe('referans modelin Aralık verisi (uygulama girdisi olarak)', () => {
+  it('telefon motoru: kesin kurallar ve haftalık kural tutar, referansa yakın kalır', async () => {
+    const a = { ...referenceArgs(), acceptClamp: true };
+    const r = okOf(await runBuild(a));
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect(hardViolations(a, r.cells)).toEqual([]);
+    expect(q.shortDays.map((d) => d.day)).toEqual([29, 30, 31]);
+    expect(q.gunAsiri).toBeGreaterThanOrEqual(3);
+    expect(q.gunAsiri).toBeLessThanOrEqual(4);
+    expect(q.nobetRange).toBeLessThanOrEqual(1);
+    expect(q.overtimeRange).toBeLessThanOrEqual(8);
+    for (const d of [2, 9, 16, 23, 30]) expect(['NOBET', 'MESAI']).not.toContain(r.cells.p2[d].t);
+    for (const [id, d] of [['p1', 7], ['p3', 30], ['p4', 17], ['p5', 31]] as const) expect(r.cells[id][d]).toMatchObject({ t: 'NOBET', locked: true });
   });
 });
 
@@ -172,6 +188,18 @@ const real = () =>
   });
 
 describe.skipIf(!python)('gerçek CP-SAT ile uçtan uca', () => {
+  it('referans model verisi: aynı sayılar, hepsi kanıtlı', async () => {
+    const a = { ...referenceArgs(), service: real(), acceptClamp: true };
+    const r = okOf(await runBuild(a));
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect(r.engine!.source).toBe('cpsat');
+    expect([q.gunAsiri, q.nobetRange, q.overtimeRange]).toEqual([3, 1, 8]);
+    expect(q.shortDays.map((d) => d.day)).toEqual([29, 30, 31]);
+    expect(q.blocks.filter((b) => b.count === 0)).toHaveLength(2);
+    expect(hardViolations(a, r.cells)).toEqual([]);
+    expect(r.engine!.stages!.filter((s) => !s.proven && s.key !== 'tidy')).toEqual([]);
+  });
+
   it('Aralık 2026: gün aşırı 0 (kanıtlı), nöbet farkı ≤ 1, nöbetçiler arasında fazla mesai farkı 0', async () => {
     const a = args({}, {}, { service: real() });
     const r = okOf(await runBuild(a));

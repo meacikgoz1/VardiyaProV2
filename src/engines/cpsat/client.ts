@@ -148,4 +148,4 @@ export function gunAsiriProven(stages: { key: StageKey; proven: boolean }[] | un
   return i >= 0 && stages[i].proven && stages.slice(0, i).every((s) => BEFORE_GUN_ASIRI.has(s.key));
 }
 
-const BEFORE_GUN_ASIRI: ReadonlySet<StageKey> = new Set(['short', 'shortAsk', 'gap', 'overtimeCap']);
+const BEFORE_GUN_ASIRI: ReadonlySet<StageKey> = new Set(['short', 'shortAsk', 'gap', 'nobetCap', 'overtimeCap']);

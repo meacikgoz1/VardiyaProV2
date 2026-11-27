@@ -210,7 +210,7 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     saveStaff: async (s) => {
-      const { pinnedWeekend: _derived, ...clean } = s;
+      const { pinnedWeekend: _derived, liftedWeekly: _lifted, ...clean } = s;
       await repository.saveStaff(clean);
       requestCloudSync();
     },

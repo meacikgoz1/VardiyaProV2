@@ -14,8 +14,10 @@ export interface WirePerson {
   /** sabit net dakika: önceki aydan taşan − hedef */
   base: number;
   canNobet: boolean;
-  /** eşitlik grubu: nöbet tutan ve özel nöbet sayısı verilmemiş */
+  /** eşitlik grubu (bkz. fairness.ts) */
   eq: boolean;
+  /** hafta sonu adalet grubu */
+  weq: boolean;
   /** istenen tam nöbet sayısı, yoksa -1 */
   fixed: number;
   prevLast: boolean;
@@ -87,6 +89,7 @@ export function buildWireModel(input: SolveInput): { model: WireModel; staff: St
   const D = m.D;
   const days = Array.from({ length: D }, (_, i) => i + 1);
   const eq = new Set(m.eqIdx);
+  const weq = new Set(m.weqIdx);
   const offset = (input.calendar.days[0].dow + 6) % 7;
   const persons = staff.map((_, p): WirePerson => {
     const at = (d: number) => p * m.S + d + 1;
@@ -94,6 +97,7 @@ export function buildWireModel(input: SolveInput): { model: WireModel; staff: St
       base: Math.round(m.baseNet[p]),
       canNobet: m.canNobet[p] === 1,
       eq: eq.has(p),
+      weq: weq.has(p),
       fixed: m.fixedCount[p],
       prevLast: m.prevLast[p] === 1,
       prevSecond: m.prevSecond[p] === 1,
