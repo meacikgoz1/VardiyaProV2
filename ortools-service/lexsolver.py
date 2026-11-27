@@ -22,6 +22,9 @@ from typing import Any, Dict, List, Optional
 
 from ortools.sat.python import cp_model
 
+# Küçük tercihler (eşitlik bozucu) kullanıcı kuralı değildir: kanıtı için süre harcanmaz
+CAP_SECONDS = {"tidy": 0.5}
+
 MAX_PERSONS = 80
 MAX_VARIANTS = 16
 MIN_TIME_MS = 200
@@ -399,7 +402,7 @@ def solve(request: Dict[str, Any]) -> Dict[str, Any]:
         remaining = max(0.0, deadline - time.monotonic())
         share = remaining * WEIGHT[key] / sum(WEIGHT[k] for k in order[i:])
         # İlk çözüm bulunana kadar kalan sürenin tamamı kullanılabilir
-        seconds = remaining if solution is None else max(0.08, share)
+        seconds = remaining if solution is None else min(CAP_SECONDS.get(key, remaining), max(0.08, share))
         b.m.Minimize(b.expr[key])
         solver = _solver(seconds, workers, seed)
         started = time.monotonic()

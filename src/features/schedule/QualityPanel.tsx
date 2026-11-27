@@ -108,7 +108,8 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   const quality = useMemo(() => scheduleQuality(ctx, cells), [ctx, cells]);
   const fresh = useFresh(engine, cells);
   const proven = fresh && gunAsiriProven(engine!.stages);
-  const allProven = fresh && !!engine!.stages?.every((s) => s.proven);
+  // 'tidy' kullanıcı kuralı değil, eşitlik bozucu küçük tercihtir
+  const allProven = fresh && !!engine!.stages?.every((s) => s.proven || s.key === 'tidy');
   const countsGA = ctx.settings.gunAsiriRule !== 'free';
 
   const engineLine = !engine

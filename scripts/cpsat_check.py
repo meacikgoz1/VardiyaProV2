@@ -4,14 +4,55 @@ Kullanım:
     npx --yes tsx scripts/dump_instances.ts scripts/instances.json 4000
     python scripts/cpsat_check.py scripts/instances.json [zaman_sınırı_sn]
 
-Aynı kesin kısıtlar kurulur (dinlenme, engeller, nöbetin engelli güne taşmaması, kilitler,
+Uygulamanın kullandığı sözlüksel sıra için (örnekte "model" alanı varsa) servis modülü
+`ortools-service/lexsolver.py` çalıştırılır ve telefon motorunun satırlarıyla adım adım karşılaştırılır:
+    DUMP_TS=1 npx vitest run src/engines/cpsat/fixture.test.ts      (scripts/lex_instances.json yazar)
+    python scripts/cpsat_check.py scripts/lex_instances.json 10
+
+Eski (T1) örneklerde aynı kesin kısıtlar kurulur (dinlenme, engeller, nöbetin engelli güne taşmaması, kilitler,
 günlük nöbet = ihtiyaç, mesai = / >= ihtiyaç ('min' modda fazlası yalnız hedef saati > 0 günlerde),
 gün aşırı: TS çözümünde sert uygulandıysa burada da sert). Amaç: max(net) - min(net) dakika.
 """
 import json
+import os
 import sys
 
 from ortools.sat.python import cp_model
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ortools-service"))
+import lexsolver  # noqa: E402
+
+FIELDS = (
+    ("shortTotal", "eksik"), ("gunAsiri", "gün aşırı"), ("nobetRange", "nöbet farkı"),
+    ("overtimeRangeMin", "mesai farkı(dk)"), ("overtimeGroupRangeMin", "grup(dk)"), ("longestGap", "en uzun boşluk"),
+)
+
+
+def compare_lex(data, time_limit):
+    """Telefon motoru ile CP-SAT'ı aynı tel modelinde karşılaştırır. Dönüş: kural ihlali sayısı."""
+    broken = 0
+    for inst in data:
+        model = inst["model"]
+        res = lexsolver.solve({"model": model, "timeMs": int(time_limit * 1000)})
+        print(f"\n{inst['name']}  (CP-SAT {res['ms']} ms)")
+        if not res["ok"]:
+            print("  CP-SAT çözemedi:", res["reason"])
+            continue
+        rows = inst["ts"].get("rows")
+        ts = lexsolver.metrics_of(model, rows) if rows else None
+        proven = {x["key"]: x["proven"] for x in res["stages"]}
+        for key, label in FIELDS:
+            a = "-" if ts is None else ts[key]
+            print(f"  {label:18s} telefon={a!s:>6s}  CP-SAT={res['metrics'][key]!s:>6s}")
+        print("  kanıtlı adımlar:", ", ".join(k for k, v in proven.items() if v) or "yok")
+        if ts is not None:
+            # Telefon motoru CP-SAT'ın kanıtladığı en azın altına inemez: inerse modeller ayrışmıştır
+            if proven.get("gunAsiri") and ts["shortTotal"] == res["metrics"]["shortTotal"] and ts["gunAsiri"] < res["metrics"]["gunAsiri"]:
+                print("  <-- UYUMSUZ: telefon motoru kanıtlı alt sınırın altında")
+                broken += 1
+    print(f"\nToplam {len(data)} örnek; model uyumsuzluğu: {broken}")
+    return broken
 
 
 def solve_instance(inst, time_limit):
@@ -96,6 +137,8 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "scripts/instances.json"
     tl = float(sys.argv[2]) if len(sys.argv) > 2 else 60.0
     data = json.load(open(path, encoding="utf-8"))
+    if data and "model" in data[0]:
+        sys.exit(1 if compare_lex(data, min(tl, 15.0)) else 0)
     f = lambda x: "-" if x is None else f"{x / 60:.2f}"
     print(f"{'örnek':62s} {'TS (genel, grup)':>18s} {'CP-SAT (genel, grup)':>22s}  durum")
     mismatch = 0

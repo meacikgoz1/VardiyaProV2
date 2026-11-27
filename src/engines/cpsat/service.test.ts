@@ -4,22 +4,17 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { getHolidays } from '../../core/holidays';
 import { computeStats } from '../../core/hours';
 import type { Cells, Settings, Staff } from '../../core/types';
 import { validateSchedule } from '../../core/validate';
 import { scheduleQuality } from '../../features/schedule/quality';
 import { applyChange, candidates, compareAlternatives, suggestChanges } from '../../features/schedule/suggest';
 import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
-import { normalizeRules } from '../../store/planning';
 import { serviceInput } from '../../store/serviceBuild';
 import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
-import { decemberDemand, decemberOverrides, decemberSettings, decemberTeam, FORCED, type Requests } from './testCases';
+import { decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
 
-const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({
-  year: 2026, month: 12, staff: decemberTeam(requests), settings: normalizeRules({ ...decemberSettings, ...extra }), holidays: getHolidays(2026),
-  demand: decemberDemand, cells: null, overrides: decemberOverrides, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, ...over,
-});
+const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({ ...decemberArgs(requests, extra), ...over });
 function okOf(r: BuildResult) {
   if (!r.ok) throw new Error(JSON.stringify(r.diagnoses));
   return r;

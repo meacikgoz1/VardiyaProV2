@@ -14,3 +14,6 @@ web-build/
 /VardiyaPro/
 
 .claude/
+
+# cpsat_check.py için geçici döküm
+scripts/lex_instances.json
