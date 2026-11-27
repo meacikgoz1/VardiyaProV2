@@ -14,6 +14,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
 from dev_server import setup_logging  # noqa: E402
 
 LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "VardiyaPro", "solver")

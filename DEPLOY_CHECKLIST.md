@@ -39,8 +39,30 @@ Adımlar:
 4. (İsteğe bağlı, kurumsal yetki için) RevenueCat webhook → Supabase Edge Function; sırrı `npx supabase secrets set` ile tanımla.
 - [ ] Play "lisans testi" hesabıyla: 2. ayın çizelgesinde paywall → satın alma → çizelge oluşur; "Satın alımları geri yükle"; iptal edilen abonelikte paywall geri gelir.
 
-## 4. CP-SAT çözücü servisi (`ortools-service`) — [Sen]
-**Durum (2026-11-27): yayında değil.** Depoda ve ortamda adres yok; bu yüzden APK her oluşturmada telefon motorunu kullanır ve listede "Çevrimdışı — en iyi liste garanti değil" yazar. Aşağıdakiler bir Google Cloud hesabı (faturalandırma açık) gerektirir.
+## 4. CP-SAT çözücü servisi (`ortools-service`)
+Uygulama "Liste oluştur"da adsız çizelge kurallarını çözücüye gönderir. Adres derlemeye `EXPO_PUBLIC_SOLVER_URL` ile gömülür ve uygulamada **Ayarlar › Çözücü sunucusu**'ndan değiştirilebilir (bulut sunucusuna geçmek yalnız adres değişikliğidir). Ulaşılamazsa telefon motoru çalışır ve listede "Çevrimdışı — en iyi liste garanti değil" yazar.
+
+### 4a. Kendi bilgisayarında (Tailscale) — kurulu olan yöntem
+```powershell
+pwsh ortools-service\solver-service.ps1 install
+```
+```powershell
+pwsh ortools-service\solver-service.ps1 expose
+```
+```powershell
+pwsh ortools-service\solver-service.ps1 status
+```
+- `install`: oturum açılınca penceresiz başlar, çökerse yeniden başlar (Görev Zamanlayıcı, yönetici yetkisi gerekmez). `stop` / `start` / `uninstall` / `unexpose` da vardır.
+- `expose`: yalnız kendi Tailscale ağında, ayrı HTTPS portundan (8443) açar. Başka yayınlara dokunmaz; Funnel (herkese açık) kullanılmaz.
+- Adres: `https://<bilgisayar-adı>.<tailnet>.ts.net:8443` — depoya yazma; EAS `preview` ortamına ekle:
+  `npx eas-cli env:create --environment preview --name EXPO_PUBLIC_SOLVER_URL --value <adres> --visibility plaintext`
+  **`production` ortamına ekleme**: mağaza kullanıcıları bu özel adrese ulaşamaz.
+- Bilgisayar açık, oturum açılmış ve uyumuyor olmalı; telefonda Tailscale bağlı olmalı.
+- Çalışan kod **bu klasördeki dosyalardır**: dal değiştirir ya da kodu güncellersen `solver-service.ps1 start` ile yeniden başlat. `lexsolver.py` olmayan bir dalda çözücü çalışmaz. Klasörü taşırsan `install`'ı yeniden çalıştır.
+- Günlükler: `%LOCALAPPDATA%\VardiyaPro\solver\` (istek gövdeleri yazılmaz).
+
+### 4b. Bulutta (Cloud Run) — [Sen]
+**Durum: yayında değil.** Bir Google Cloud hesabı (faturalandırma açık) gerektirir.
 
 1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) kur, giriş yap ve proje seç:
    ```powershell
@@ -64,7 +86,7 @@ Adımlar:
    ```
 6. Gizlilik politikasındaki [bölge] alanlarını doldur; Play **Veri güvenliği** formunda adsız çizelge verisinin sunucuda işlendiğini (saklanmadığını) belirt.
 
-Yerelde deneme (yalnız `ortools` gerekir): `python ortools-service/dev_server.py 8090`, `.env.local` içine `EXPO_PUBLIC_SOLVER_URL=http://localhost:8090`.
+Yerelde deneme (yalnız `ortools` gerekir): `python ortools-service/dev_server.py 8091`, uygulamada Ayarlar › Çözücü sunucusu › `http://localhost:8091`.
 Testler: `cd ortools-service` → `python -m unittest test_lexsolver` (ortools) ve `python -m unittest test_solver` (`requirements.txt` gerekir).
 
 - [ ] Telefonda internet açıkken karnede "OR-Tools ile … sn" yazıyor; uçak modunda "Çevrimdışı" etiketi çıkıyor.

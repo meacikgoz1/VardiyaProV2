@@ -31,7 +31,7 @@ Sağlık verisi veya özel nitelikli kişisel veri toplamayız. Uygulama izin i�
 ## 4. Kimlerle paylaşıyoruz
 - **Supabase** (veritabanı ve kimlik doğrulama, AB bölgesi) — yalnızca giriş yaparsan.
 - **RevenueCat** ve **Google Play / Apple** — yalnızca abonelik işlemleri için.
-- **Çözücü sunucusu** ([Google Cloud Run, bölge]) — yalnızca adsız çizelge kısıtları, çizelgeyi hesaplamak için.
+- **Çözücü sunucusu** ([Google Cloud Run, bölge] ya da uygulamada senin yazdığın adres, ör. kendi bilgisayarın) — yalnızca adsız çizelge kısıtları, çizelgeyi hesaplamak için.
 - **Paylaşım bağlantısı:** Bir çizelge için bağlantı oluşturursan, bağlantıya sahip herkes o çizelgedeki görünen adları ve görev/izin günlerini görebilir. Bağlantıyı istediğin an iptal edebilirsin. Personeli kısa ad veya sicil koduyla eklemek bu görünürlüğü azaltır.
 - Yasal zorunluluk dışında başka kimseyle paylaşmayız.
 
