@@ -1397,6 +1397,21 @@
       "shortN_one": "{{count}} person short",
       "shortN_other": "{{count}} people short",
       "none": "None"
+    },
+    "solver": {
+      "section": "Solver server",
+      "none": "Not set",
+      "noneSub": "Schedules are built on the phone (offline)",
+      "customSub": "Address typed on this device",
+      "builtInSub": "Address shipped with the app",
+      "lead": "Only anonymous scheduling rules are sent to this address when building. If it cannot be reached the phone builds the schedule.",
+      "address": "Server address",
+      "invalid": "The address must start with https://",
+      "test": "Test connection",
+      "testing": "Testing…",
+      "ok": "Connected ({{s}} s)",
+      "fail": "Not reachable. Is the computer on and Tailscale connected?",
+      "reset": "Back to the default address"
     }
   }
 }

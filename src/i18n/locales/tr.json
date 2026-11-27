@@ -1382,6 +1382,21 @@
       "shortN_one": "{{count}} kişi eksik",
       "shortN_other": "{{count}} kişi eksik",
       "none": "Yok"
+    },
+    "solver": {
+      "section": "Çözücü sunucusu",
+      "none": "Tanımlı değil",
+      "noneSub": "Listeler telefonda kurulur (çevrimdışı)",
+      "customSub": "Bu cihazda elle yazılan adres",
+      "builtInSub": "Uygulamayla gelen adres",
+      "lead": "Liste oluştururken yalnız adsız çizelge kuralları bu adrese gönderilir. Ulaşılamazsa liste telefonda kurulur.",
+      "address": "Sunucu adresi",
+      "invalid": "Adres https:// ile başlamalı",
+      "test": "Bağlantıyı sına",
+      "testing": "Deneniyor…",
+      "ok": "Bağlantı var ({{s}} sn)",
+      "fail": "Ulaşılamadı. Bilgisayar açık mı, Tailscale bağlı mı?",
+      "reset": "Varsayılan adrese dön"
     }
   }
 }

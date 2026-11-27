@@ -679,7 +679,7 @@ export function TextField({
   label: string;
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
-  keyboardType?: 'default' | 'decimal-pad' | 'email-address';
+  keyboardType?: 'default' | 'decimal-pad' | 'email-address' | 'url';
   /** Hatalı giriş: kırmızı kenarlık + altta mesaj */
   error?: string | null;
   /** Her artışta alan kısa bir yatay sallanma yapar (hatalı gönderim) */

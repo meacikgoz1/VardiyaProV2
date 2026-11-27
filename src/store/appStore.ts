@@ -21,7 +21,7 @@ import { repository } from '../data';
 import { requestCloudSync, useCloud } from './cloudStore';
 import { runBuild, type BuildArgs, type BuildResult } from './buildRun';
 import { scheduleSignature } from './serviceBuild';
-import { solverService } from './solver';
+import { currentSolverService } from './solver';
 import { normalizeRules, effectiveSettings, emptyPlan, prevInfoFromPlan } from './planning';
 import { animateNextLayout } from '../ui/kit';
 
@@ -266,7 +266,7 @@ export const useApp = create<AppStore>((set, get) => {
       try {
         result = await runBuild({
           ...args,
-          service: solverService,
+          service: await currentSolverService(),
           acceptClamp: opts?.acceptClamp,
           signal: ctl.signal,
           onProgress: (f) => {

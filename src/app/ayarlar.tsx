@@ -12,6 +12,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { useI18n, type Locale } from '../i18n';
 import { useApp } from '../store/appStore';
 import { useCloud, useReadOnly } from '../store/cloudStore';
+import { SolverSection } from '../features/schedule/SolverSection';
 import { Alert, Button, Header, ICON, IconButton, LinkButton, List, Muted, Row, RowText, Screen, SectionLabel, Segmented, Sheet, T, TextField } from '../ui/kit';
 import { useTheme, useThemeControl } from '../ui/theme';
 
@@ -87,6 +88,7 @@ export default function SettingsScreen() {
           <SubscriptionSection />
         </>
       )}
+      <SolverSection />
       <SectionLabel>{tr('v3.cloud.section')}</SectionLabel>
       <CloudSection />
       <Muted style={{ marginTop: 8 }}>{tr('v3.settings.footer')}</Muted>

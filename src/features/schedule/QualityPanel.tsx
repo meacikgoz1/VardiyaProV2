@@ -12,7 +12,7 @@ import { useI18n } from '../../i18n';
 import { buildArgs, useApp } from '../../store/appStore';
 import { shortName, type PlanContext } from '../../store/planning';
 import { scheduleSignature } from '../../store/serviceBuild';
-import { solverService } from '../../store/solver';
+import { useSolverService } from '../../store/solver';
 import { fmtMonth } from '../../ui/format';
 import { Button, LinkButton, List, Muted, Pill, Row, SectionLabel, T, type Tone } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
@@ -111,6 +111,7 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   const running = useApp((s) => s.generation.running);
   const quality = useMemo(() => scheduleQuality(ctx, cells), [ctx, cells]);
   const fresh = useFresh(engine, cells);
+  const solverService = useSolverService();
   const proven = fresh && gunAsiriProven(engine!.stages);
   // 'tidy' kullanıcı kuralı değil, eşitlik bozucu küçük tercihtir
   const allProven = fresh && !!engine!.stages?.every((s) => s.proven || s.key === 'tidy');
