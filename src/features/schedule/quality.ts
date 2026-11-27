@@ -17,6 +17,11 @@ export interface Quality {
   blockLen: number;
   /** nöbet tutan kişi başına "blockLen gün ve üzeri boşluk" sayısı */
   blocks: { id: string; count: number }[];
+  /** nöbet tutabilen kişi başına hafta sonu nöbeti */
+  weekend: { id: string; count: number }[];
+  /** iki nöbet arasında sınır (0 = kapalı) ve sınırı aşan mesai sayısı */
+  maxMesai: number;
+  overMax: { id: string; count: number }[];
   /** istenen mesai sayısının altında kalan günler */
   shortDays: { day: number; want: number; got: number }[];
 }
@@ -46,6 +51,24 @@ export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
     const worked = (d: number) => ['NOBET', 'MESAI'].includes(cells[s.id]?.[d]?.t ?? '');
     if (group.includes(s)) blocks.push({ id: s.id, count: runs.filter((r) => r.length >= blockLen && worked(r.from - 1) && worked(r.to + 1)).length });
   }
+  const canDuty = staff.filter((s) => s.canNobet || !!overrides[s.id]?.days?.length || (overrides[s.id]?.count ?? 0) > 0);
+  const weekend = canDuty.map((s) => ({ id: s.id, count: cal.days.filter((d) => (d.dow === 0 || d.dow === 6) && isDuty(s.id, d.day)).length }));
+  const maxMesai = settings.maxMesaiBetween ?? 0;
+  const overMax = maxMesai
+    ? group.flatMap((s) => {
+        let run = 0;
+        let count = 0;
+        for (const d of cal.days) {
+          const t = cells[s.id]?.[d.day]?.t;
+          if (t === 'IZIN' || t === 'NOBET') run = 0;
+          else if (t === 'MESAI') {
+            if (run >= maxMesai) count++;
+            else run++;
+          }
+        }
+        return count ? [{ id: s.id, count }] : [];
+      })
+    : [];
   const shortDays = cal.days.flatMap((d) => {
     const short = dayShortfall(ctx, cells, d.day).mesai;
     return short > 0 ? [{ day: d.day, want: d.demand.mesai, got: d.demand.mesai - short }] : [];
@@ -57,6 +80,9 @@ export function scheduleQuality(ctx: PlanContext, cells: Cells): Quality {
     longestGap,
     blockLen,
     blocks,
+    weekend,
+    maxMesai,
+    overMax,
     shortDays,
   };
 }

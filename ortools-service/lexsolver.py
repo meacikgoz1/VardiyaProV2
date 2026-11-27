@@ -34,8 +34,8 @@ MAX_TIME_MS = 15000
 # Adımlara ayrılan zamanın göreli ağırlığı (erken biten adımın süresi sonrakilere kalır)
 WEIGHT = {
     "short": 3.0, "shortAsk": 1.0, "gap": 2.0, "gunAsiri": 6.0, "gunAsiriPeak": 1.0, "nobetRange": 2.0,
-    "nobetCap": 1.0, "overtimeCap": 3.0, "dayOnly": 1.0, "overtime": 2.0, "overtimeGroup": 3.0, "weekend": 1.0, "holiday": 1.0, "gapBalance": 1.5,
-    "mesaiRuns": 1.5, "tidy": 1.0,
+    "nobetCap": 1.0, "overtimeCap": 3.0, "dayOnly": 1.0, "overtime": 2.0, "overtimeGroup": 3.0, "weekend": 2.0, "holiday": 1.0, "gapBalance": 1.5,
+    "mesaiRuns": 1.5, "mesaiMax": 2.0, "tidy": 1.0,
 }
 
 
@@ -46,9 +46,10 @@ class BadRequest(ValueError):
 def default_order(rules: Dict[str, Any]) -> List[str]:
     """Varsayılan öncelik sırası.
 
-    eksik mesai → (sert boşluk) → nöbet farkı en çok 1 → mesai farkı en çok bir birim (otCap) → gün aşırı
-    → (esnek boşluk) → yalnız mesai tutanlar eksiye düşmesin → nöbet farkı → fazla mesai farkı → uzun
-    boşluk adaleti → ardışık mesai → hafta sonu adaleti (anahtarı açıksa fazla mesaiden hemen sonra).
+    eksik mesai → (sert boşluk) → nöbet farkı en çok 1 → mesai farkı en çok bir birim (otCap) → hafta sonu
+    eşitliği (anahtarı açıksa; gerekirse gün aşırı eklenir) → gün aşırı → (esnek boşluk) → iki nöbet
+    arasında en fazla mesai → yalnız mesai tutanlar eksiye düşmesin → nöbet farkı → fazla mesai farkı →
+    uzun boşluk adaleti → ardışık mesai → hafta sonu eşitliği (anahtarı kapalıysa).
     """
     head = ["short", "shortAsk"]
     caps = []
@@ -56,17 +57,20 @@ def default_order(rules: Dict[str, Any]) -> List[str]:
         caps.append("nobetCap")
     if rules.get("equalizeOvertime", True) and int(rules.get("otCap") or 0) > 0:
         caps.append("overtimeCap")
+    if rules.get("equalizeWeekend"):
+        caps.append("weekend")
     ga = [] if rules.get("gunAsiri") == "free" else ["gunAsiri", "gunAsiriPeak"]
     duty = caps + ga
     has_gap = int(rules.get("maxGap") or 0) > 0
     mid = (["gap"] + duty if rules.get("gapHard") else duty + ["gap"]) if has_gap else duty
-    tail = ["dayOnly"]
+    tail = []
+    if int(rules.get("maxMesai") or 0) > 0:
+        tail.append("mesaiMax")
+    tail.append("dayOnly")
     if rules.get("equalizeNobet", True):
         tail.append("nobetRange")
     if rules.get("equalizeOvertime", True):
         tail += ["overtimeGroup", "overtime"]
-    if rules.get("equalizeWeekend"):
-        tail.append("weekend")
     if rules.get("equalizeHoliday"):
         tail.append("holiday")
     if rules.get("equalizeGaps"):
@@ -94,7 +98,7 @@ def validate(model: Dict[str, Any]) -> None:
     for p in persons:
         if not isinstance(p, dict):
             raise BadRequest("person must be an object")
-        for key in ("nOK", "mOK", "lock", "gap"):
+        for key in ("nOK", "mOK", "lock", "gap", "leave"):
             if not isinstance(p.get(key), str) or len(p[key]) != D:
                 raise BadRequest(f"person.{key} must be a string of length D")
         for key in ("base", "fixed", "gapCarry"):
@@ -262,8 +266,36 @@ class Build:
             m.AddMaxEquality(nb_over, [e["nobetRange"] - 1, 0])
             e["nobetCap"] = nb_over
             e["holiday"] = self._range([sum(N[p][d] for d in range(D) if model["holiday"][d]) for p in eq], D, "ho")
+        # Hafta sonu: sayıların kareleri toplamı en az. Tam bölünmüyorsa fazlalık birer birer dağılır; az günü
+        # uygun olan kişi de alabildiği kadar alır (aralık ölçüsü onu görmezden gelmeye yol açıyordu)
         if len(self.weq) > 1:
-            e["weekend"] = self._range([sum(N[p][d] for d in range(D) if model["weekend"][d]) for p in self.weq], D, "we")
+            weekend_days = [d for d in range(D) if model["weekend"][d]]
+            cost = []
+            for p in self.weq:
+                steps = [m.NewBoolVar(f"we{p}_{k}") for k in range(len(weekend_days))]
+                m.Add(sum(steps) == sum(N[p][d] for d in weekend_days))
+                for k, y in enumerate(steps):
+                    if k:
+                        m.AddImplication(y, steps[k - 1])
+                    cost.append((2 * k + 1) * y)
+            e["weekend"] = sum(cost) if cost else 0
+
+        # İki nöbet arasında en fazla mesai: sınırda doyan sayaç, aşan her mesai bir kez sayılır
+        limit = int(rules.get("maxMesai") or 0)
+        if limit > 0 and eq:
+            excess = []
+            for p in eq:
+                leave = self.persons[p]["leave"]
+                prev = None
+                for d in range(D):
+                    c = m.NewIntVar(0, limit, f"c{p}_{d}")
+                    x = m.NewBoolVar(f"mx{p}_{d}")
+                    m.AddImplication(x, M[p][d])
+                    carry = 0 if prev is None or leave[d] == "1" else prev
+                    m.Add(c >= carry + M[p][d] - x - limit * N[p][d])
+                    excess.append(x)
+                    prev = c
+            e["mesaiMax"] = sum(excess)
 
         bound = 1000000
         self.nets = []
@@ -403,9 +435,24 @@ def metrics_of(model: Dict[str, Any], rows: List[str]) -> Dict[str, Any]:
         text = "".join("W" if row[d] != "." else ("|" if gap[d] == "B" else "" if gap[d] == "S" else "-") for d in range(D))
         without += int(not re.search("W-{%d}(?=W)" % block, text))
     weq = [p for p, ps in enumerate(persons) if ps.get("weq")]
+    weekend_counts = [sum(1 for d in range(D) if model["weekend"][d] and rows[p][d] == "N") for p in weq]
+    limit = int((model.get("rules") or {}).get("maxMesai") or 0)
+    over_max = 0
+    for p in eq:
+        run = 0
+        for d in range(D):
+            if persons[p]["leave"][d] == "1" or rows[p][d] == "N":
+                run = 0
+            elif rows[p][d] == "M" and limit:
+                if run >= limit:
+                    over_max += 1
+                else:
+                    run += 1
     return {
+        "weekendCounts": weekend_counts,
+        "mesaiMaxExcess": over_max,
         "noBlock": without,
-        "weekendRange": spread([sum(1 for d in range(D) if model["weekend"][d] and rows[p][d] == "N") for p in weq]),
+        "weekendRange": spread(weekend_counts),
         "dayOnlyDeficitMin": sum(max(0, -nets[p]) for p, ps in enumerate(persons) if not ps.get("canNobet")),
         "overtimeCapExcessMin": max(0, group_range - cap) if cap else 0,
         "gunAsiri": sum(ga_per),
@@ -443,19 +490,23 @@ def solve(request: Dict[str, Any]) -> Dict[str, Any]:
     solution: Optional[Dict[str, Any]] = None
     all_proven = True
     every = [v for grid in (b.N, b.M) for row in grid for v in row]
-    ga_base: Optional[Dict[str, Any]] = None
+    # Bedeli söyleyebilmek için, eşitlik kuralları devreye girmeden önce gereken en az gün aşırı (kilitlenmez):
+    # gunAsiriBase = mesai sınırı ve hafta sonu eşitliği olmasaydı, gunAsiriBeforeWeekend = yalnız hafta sonu olmasaydı
+    probes: Dict[str, Dict[str, Any]] = {}
 
     for i, key in enumerate(order):
-        if key == "overtimeCap" and solution is not None and "gunAsiri" in order[i + 1:]:
-            # Bedeli söyleyebilmek için: fark sınırı olmasaydı en az kaç gün aşırı yeterdi? (kilitlenmez)
+        if key in ("overtimeCap", "weekend") and solution is not None and "gunAsiri" in order[i + 1:]:
             b.m.Minimize(b.expr["gunAsiri"])
             probe = _solver(min(0.6, max(0.08, (deadline - time.monotonic()) * 0.25)), workers, seed)
             status = probe.Solve(b.m)
             if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                ga_base = {
+                found = {
                     "value": int(round(probe.ObjectiveValue())),
                     "proven": all_proven and status == cp_model.OPTIMAL,
                 }
+                probes.setdefault("gunAsiriBase", found)
+                if key == "weekend":
+                    probes["gunAsiriBeforeWeekend"] = found
         remaining = max(0.0, deadline - time.monotonic())
         share = remaining * WEIGHT[key] / sum(WEIGHT[k] for k in order[i:])
         # İlk çözüm bulunana kadar kalan sürenin tamamı kullanılabilir
@@ -487,7 +538,7 @@ def solve(request: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "reason": "timeout", "ms": _ms(t0)}
     return {
         "ok": True,
-        **({"gunAsiriBase": ga_base} if ga_base else {}),
+        **probes,
         "rows": solution["rows"],
         "stages": stages,
         "order": order,
@@ -564,8 +615,9 @@ def batch(request: Dict[str, Any]) -> Dict[str, Any]:
         if res["ok"]:
             out["metrics"] = {k: x for k, x in res["metrics"].items() if k not in ("netsMin",)}
             out["stages"] = res["stages"]
-            if "gunAsiriBase" in res:
-                out["gunAsiriBase"] = res["gunAsiriBase"]
+            for key in ("gunAsiriBase", "gunAsiriBeforeWeekend"):
+                if key in res:
+                    out[key] = res[key]
         return out
 
     with ThreadPoolExecutor(max_workers=threads) as pool:

@@ -16,8 +16,10 @@ export interface WirePerson {
   canNobet: boolean;
   /** eşitlik grubu (bkz. fairness.ts) */
   eq: boolean;
-  /** hafta sonu adalet grubu */
+  /** hafta sonu eşitliğine giren kişi: o ay nöbet tutabilen herkes */
   weq: boolean;
+  /** gün başına '1' yıllık izin (mesai sayacı burada sıfırlanır) */
+  leave: string;
   /** istenen tam nöbet sayısı, yoksa -1 */
   fixed: number;
   prevLast: boolean;
@@ -46,6 +48,8 @@ export interface WireRules {
   blockLen: number;
   /** nöbet tutanlar arasında aşılmaması istenen fazla mesai farkı (dakika; 0 = sınır yok) */
   otCap: number;
+  /** nöbet tutan kişide iki nöbet arasında en fazla mesai (0 = sınır yok) */
+  maxMesai: number;
 }
 
 export interface WireModel {
@@ -80,6 +84,7 @@ export function wireRules(input: SolveInput): WireRules {
     spreadMesai: !!s.spreadMesai,
     blockLen: gc.maxGap > 0 ? gc.maxGap : 4,
     otCap: overtimeCapMinutes(s),
+    maxMesai: s.gunAsiriRule ? Math.max(0, Math.floor(s.maxMesaiBetween ?? 0)) : 0,
   };
 }
 
@@ -89,7 +94,6 @@ export function buildWireModel(input: SolveInput): { model: WireModel; staff: St
   const D = m.D;
   const days = Array.from({ length: D }, (_, i) => i + 1);
   const eq = new Set(m.eqIdx);
-  const weq = new Set(m.weqIdx);
   const offset = (input.calendar.days[0].dow + 6) % 7;
   const persons = staff.map((_, p): WirePerson => {
     const at = (d: number) => p * m.S + d + 1;
@@ -97,7 +101,8 @@ export function buildWireModel(input: SolveInput): { model: WireModel; staff: St
       base: Math.round(m.baseNet[p]),
       canNobet: m.canNobet[p] === 1,
       eq: eq.has(p),
-      weq: weq.has(p),
+      weq: m.canNobet[p] === 1,
+      leave: days.map((d) => (m.izin[at(d)] ? '1' : '0')).join(''),
       fixed: m.fixedCount[p],
       prevLast: m.prevLast[p] === 1,
       prevSecond: m.prevSecond[p] === 1,

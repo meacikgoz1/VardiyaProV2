@@ -289,7 +289,7 @@ export default function IssuesScreen() {
             ) : null}
             <T size={13} muted style={{ marginTop: 10, lineHeight: 19 }}>
               {d.code === 'GUN_ASIRI_INFEASIBLE' && d.min !== undefined
-                ? gunAsiriQuestion(d, overtimeCapMinutes(ctx.settings) / 60, tr)
+                ? gunAsiriQuestion(d, overtimeCapMinutes(ctx.settings) / 60, ctx.settings.equalizeWeekend, tr)
                 : d.code && d.code !== 'INTERNAL' && DIAGNOSIS_KEY[d.code] ? tr(DIAGNOSIS_KEY[d.code], { name: nameOf(d.staffId) }) : d.message || tr('v3.issues.code.INTERNAL')}
             </T>
             {d.unavailable?.length ? (

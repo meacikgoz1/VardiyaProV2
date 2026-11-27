@@ -355,6 +355,10 @@ export default function BuildScreen() {
             {toggle('noGap', noGap, (v) => patch({ gapRule: v ? { mode: 'no_extra_gap' } : { mode: 'max_days', maxDays: maxGapValue } }))}
             {toggle('eqGaps', settings.equalizeGaps !== false, (v) => patch({ equalizeGaps: v }))}
             {toggle('spreadMesai', settings.spreadMesai !== false, (v) => patch({ spreadMesai: v }))}
+            <Row>
+              <RowText title={tr('v3.build.maxMesai')} sub={tr((settings.maxMesaiBetween ?? 3) ? 'v3.build.maxMesaiSub' : 'v3.build.maxMesaiOff')} titleSize={15} />
+              <Stepper label={tr('v3.build.maxMesai')} value={settings.maxMesaiBetween ?? 3} min={0} max={6} format={(n) => (n ? String(n) : '–')} onChange={(v) => patch({ maxMesaiBetween: v })} />
+            </Row>
             {toggle('eqWeekend', settings.equalizeWeekend, (v) => patch({ equalizeWeekend: v }))}
           </List>
         </Collapsible>

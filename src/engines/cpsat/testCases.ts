@@ -62,10 +62,20 @@ export function referenceArgs(extra: Partial<Settings> = {}): BuildArgs {
   const locked = (day: number) => ({ [day]: { t: 'NOBET' as const, locked: true } });
   return {
     year: 2026, month: 12, staff, holidays: getHolidays(2026), demand: {}, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] },
-    settings: normalizeRules({ ...decemberSettings, dowDemand: needs, fridayNobet: false, ...extra }),
+    // Referans modelde iki nöbet arası mesai sınırı yoktur
+    settings: normalizeRules({ ...decemberSettings, dowDemand: needs, fridayNobet: false, maxMesaiBetween: 0, ...extra }),
     cells: { p1: locked(7), p3: locked(30), p4: locked(17), p5: locked(31) },
     overrides: { p7: { days: [2, 5], mesaiDays: [1, 4] } },
   };
+}
+
+/**
+ * Telefonda denenen Aralık verisi (anonim): referans girdileri, haftalık kural yok, izinden önceki cuma
+ * serbest, hafta sonu eşitleme açık. p4'ün alabileceği tek hafta sonu nöbeti vardır.
+ */
+export function phoneArgs(extra: Partial<Settings> = {}): BuildArgs {
+  const a = referenceArgs({ fridayNobet: true, equalizeWeekend: true, maxMesaiBetween: 3, ...extra });
+  return { ...a, staff: a.staff.map(({ weeklyOff: _weekly, ...s }) => s) };
 }
 
 export function decemberCases(): { name: string; input: SolveInput; args: BuildArgs }[] {
@@ -79,6 +89,7 @@ export function decemberCases(): { name: string; input: SolveInput; args: BuildA
     one('sinir-bir', CAP_NEEDS_ONE, on),
     one('sinir-inemez', CAP_IMPOSSIBLE, on),
     { name: 'referans', input: serviceInput(referenceArgs()).input, args: referenceArgs() },
+    { name: 'telefon', input: serviceInput(phoneArgs()).input, args: phoneArgs() },
   ];
 }
 

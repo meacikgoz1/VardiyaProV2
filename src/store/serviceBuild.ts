@@ -3,7 +3,7 @@
  * sorayım" kuralları ve aynı bağımsız doğrulayıcı kullanılır.
  */
 import { findLongGaps, gapConfig } from '../core/gaps';
-import { computeStats, overtimeCapMinutes } from '../core/hours';
+import { computeStats } from '../core/hours';
 import type { BuildNote, Cells, DayDemand, Diagnosis, EngineReport, Settings, SolveInput, StageKey } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { buildWireModel, capacityDiagnoses, resultFromRows, wirePrecheck } from '../core/wire';
@@ -79,7 +79,11 @@ export async function runServiceBuild(a: BuildArgs, service: SolverService): Pro
 
   const stages = res.stages.map(({ key, value, proven }) => ({ key, value, proven }));
   let result = resultFromRows(input, res.rows);
-  const engine = report({ stages, ...(res.gunAsiriBase ? { gunAsiriBase: res.gunAsiriBase } : {}) });
+  const engine = report({
+    stages,
+    ...(res.gunAsiriBase ? { gunAsiriBase: res.gunAsiriBase } : {}),
+    ...(res.gunAsiriBeforeWeekend ? { gunAsiriBeforeWeekend: res.gunAsiriBeforeWeekend } : {}),
+  });
 
   if (settings.gapMode === 'hard' && res.metrics.gapExcess > 0) {
     const gaps = findLongGaps(calendar, staff, result.cells, settings, prev, ov);
@@ -94,9 +98,9 @@ export async function runServiceBuild(a: BuildArgs, service: SolverService): Pro
   // "Gün aşırı olmasın": gerekiyorsa yazmadan önce sorulur
   if (settings.gunAsiriMode === 'hard' && settings.gunAsiriRule !== 'free' && res.metrics.gunAsiri > 0) {
     const base = res.gunAsiriBase?.proven ? res.gunAsiriBase.value : undefined;
-    // Gün aşırının tek nedeni mesai farkı sınırıysa, gün aşırısız listenin bedeli de ölçülür ve seçenek sunulur
+    // Gün aşırının tek nedeni eşitlik kurallarıysa, gün aşırısız listenin bedeli de ölçülür ve seçenek sunulur
     let looseHours: number | undefined;
-    if (base === 0 && overtimeCapMinutes(settings) > 0) {
+    if (base === 0) {
       const loose = await service.solve({ model: buildWireModel(input).model, timeMs, order: fewerGunAsiriOrder(settings) }, a.signal).catch(() => null);
       if (loose?.ok && loose.metrics.gunAsiri === 0) looseHours = loose.metrics.overtimeGroupRangeMin / 60;
     }

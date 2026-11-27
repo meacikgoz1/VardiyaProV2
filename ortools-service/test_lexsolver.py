@@ -223,13 +223,90 @@ class TestReferenceModel(unittest.TestCase):
         wednesdays = (2, 9, 16, 23, 30)
         self.assertEqual("".join(res["rows"][1][d - 1] for d in wednesdays if model["persons"][1]["lock"][d - 1] == "."), "....." )
         self.assertEqual([i for i, p in enumerate(model["persons"]) if p["eq"]], [0, 1, 2, 3, 4])
-        self.assertEqual([i for i, p in enumerate(model["persons"]) if p["weq"]], [0, 1, 2, 4])
+        self.assertEqual([i for i, p in enumerate(model["persons"]) if p["weq"]], [0, 1, 2, 3, 4, 6])
 
     def test_equal_duty_counts_come_before_every_other_day(self):
         order = L.default_order(CASES["referans"]["rules"])
         self.assertLess(order.index("nobetCap"), order.index("gunAsiri"))
         self.assertLess(order.index("gunAsiri"), order.index("dayOnly"))
         self.assertLess(order.index("gapBalance"), order.index("weekend"))
+
+
+def between_duties(model, rows):
+    """Eşitlik grubunda iki nöbet arasındaki en uzun mesai dizisi (yıllık izin sayacı sıfırlar)."""
+    worst = []
+    for p, ps in enumerate(model["persons"]):
+        if not ps["eq"]:
+            continue
+        run = best = 0
+        for d, ch in enumerate(rows[p]):
+            if ch == "N" or ps["leave"][d] == "1":
+                run = 0
+            elif ch == "M":
+                run += 1
+                best = max(best, run)
+        worst.append(best)
+    return worst
+
+
+class TestWeekendAndShiftLimit(unittest.TestCase):
+    """Telefonda denenen veri: hafta sonu eşitleme açık, bir kişinin alabileceği tek hafta sonu nöbeti var."""
+
+    def solve(self, name="telefon", order=None, **rules):
+        model = copy.deepcopy(CASES[name])
+        model["rules"].update(rules)
+        res = L.solve({"model": model, "timeMs": 5000, **({"order": order} if order else {})})
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(legal_errors(model, res["rows"]), [])
+        return model, res
+
+    def test_leftover_weekends_are_spread_one_each_and_nobody_gets_zero(self):
+        _, res = self.solve()
+        m = res["metrics"]
+        # 8 hafta sonu nöbeti, 1'i sabit kişide; kalan 7 → 5 kişiye 2,2,1,1,1
+        self.assertEqual(sorted(m["weekendCounts"]), [1, 1, 1, 1, 2, 2])
+        self.assertGreater(min(m["weekendCounts"]), 0)
+        self.assertEqual((m["nobetRange"], m["overtimeGroupRangeMin"], m["shortTotal"]), (1, 480, 3))
+
+    def test_the_cost_in_every_other_day_is_measured(self):
+        _, res = self.solve()
+        self.assertEqual(res["gunAsiriBeforeWeekend"], {"value": 1, "proven": True})
+        self.assertEqual(res["metrics"]["gunAsiri"], 2)
+        self.assertTrue(stage(res, "weekend")["proven"])
+
+    def test_fewer_every_other_day_first_leaves_weekends_uneven(self):
+        _, res = self.solve(order=["short", "shortAsk", "gap", "gunAsiri", "gunAsiriPeak"])
+        self.assertEqual(res["metrics"]["gunAsiri"], 1)
+        self.assertEqual(min(res["metrics"]["weekendCounts"]), 0)
+
+    def test_switched_off_weekends_never_cost_an_every_other_day(self):
+        model, res = self.solve(equalizeWeekend=False)
+        order = res["order"]
+        self.assertGreater(order.index("weekend"), order.index("gunAsiri"))
+        self.assertEqual(res["metrics"]["gunAsiri"], 1)
+
+    def test_at_most_three_day_shifts_between_two_duties(self):
+        model, res = self.solve()
+        self.assertLessEqual(max(between_duties(model, res["rows"])), 3)
+        self.assertEqual(res["metrics"]["mesaiMaxExcess"], 0)
+        self.assertEqual(stage(res, "mesaiMax")["value"], 0)
+
+    def test_the_limit_is_adjustable_and_can_be_off(self):
+        model, res = self.solve(maxMesai=2)
+        self.assertEqual(res["metrics"]["mesaiMaxExcess"], stage(res, "mesaiMax")["value"])
+        _, off = self.solve(maxMesai=0)
+        self.assertNotIn("mesaiMax", off["order"])
+        self.assertEqual(off["metrics"]["mesaiMaxExcess"], 0)
+
+    def test_unavoidable_excess_is_minimised_without_losing_requested_numbers(self):
+        _, tight = self.solve(maxMesai=1)
+        self.assertEqual(tight["metrics"]["shortTotal"], 3)
+        self.assertGreater(tight["metrics"]["mesaiMaxExcess"], 0)
+
+    def test_day_shift_only_staff_are_not_limited(self):
+        model, res = self.solve()
+        self.assertGreater(res["rows"][5].count("MMMMM"), 0)
+        self.assertFalse(model["persons"][5]["eq"])
 
 
 class TestOptions(unittest.TestCase):

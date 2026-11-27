@@ -61,7 +61,7 @@ function Line({ label, value, tone, note }: { label: string; value: string; tone
   );
 }
 
-function Scorecard({ ctx, quality: q, overtimeNote }: { ctx: PlanContext; quality: Quality; overtimeNote: string | null }) {
+function Scorecard({ ctx, quality: q, overtimeNote, weekendNote }: { ctx: PlanContext; quality: Quality; overtimeNote: string | null; weekendNote: string | null }) {
   const { t: tr, locale } = useI18n();
   const nameOf = (id: string) => shortName(ctx.staff.find((s) => s.id === id)?.name ?? '');
   const month = fmtMonth(ctx.calendar.year, ctx.calendar.month, locale);
@@ -86,6 +86,27 @@ function Scorecard({ ctx, quality: q, overtimeNote }: { ctx: PlanContext; qualit
             </View>
           </View>
         </Row>
+        <Row>
+          <View style={{ flex: 1 }}>
+            <T size={15}>{tr('v3.quality.weekend')}</T>
+            {weekendNote ? <Muted style={{ marginTop: 2 }}>{weekendNote}</Muted> : null}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              {q.weekend.map((b) => (
+                <Pill key={b.id} tone="neutral">
+                  {nameOf(b.id)} {b.count}
+                </Pill>
+              ))}
+            </View>
+          </View>
+        </Row>
+        {q.maxMesai ? (
+          <Line
+            label={tr('v3.quality.maxMesai', { n: q.maxMesai })}
+            note={q.overMax.length ? q.overMax.map((x) => `${nameOf(x.id)} ${x.count}`).join(' · ') : null}
+            value={q.overMax.length ? String(q.overMax.reduce((n, x) => n + x.count, 0)) : tr('v3.quality.none')}
+            tone={q.overMax.length ? 'mesai' : 'rest'}
+          />
+        ) : null}
         <Row>
           <View style={{ flex: 1 }}>
             <T size={15}>{tr('v3.quality.short')}</T>
@@ -123,7 +144,12 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   const over = cap > 0 && (quality.overtimeRange ?? 0) > cap;
   const base = fresh && engine!.gunAsiriBase?.proven ? engine!.gunAsiriBase.value : undefined;
   const added = proven && base !== undefined ? Math.max(0, quality.gunAsiri - base) : 0;
-  const capNote = added > 0 && cap > 0 ? tr(over ? 'v3.engine.capCostPartial' : 'v3.engine.capCost', { count: added, cap }) : null;
+  // Eklenenin ne kadarı hafta sonu eşitliği için, ne kadarı mesai farkı sınırı için
+  const beforeWeekend = fresh && engine!.gunAsiriBeforeWeekend?.proven ? engine!.gunAsiriBeforeWeekend.value : undefined;
+  const forWeekend = proven && beforeWeekend !== undefined ? Math.min(added, Math.max(0, quality.gunAsiri - beforeWeekend)) : 0;
+  const forCap = added - forWeekend;
+  const capNote = forCap > 0 && cap > 0 ? tr(over ? 'v3.engine.capCostPartial' : 'v3.engine.capCost', { count: forCap, cap }) : null;
+  const weekendNote = forWeekend > 0 ? tr('v3.engine.weekendCost', { count: forWeekend }) : null;
 
   const engineLine = !engine
     ? null
@@ -133,13 +159,13 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
 
   return (
     <View style={{ marginTop: 8 }}>
-      <Scorecard ctx={ctx} quality={quality} overtimeNote={capNote} />
+      <Scorecard ctx={ctx} quality={quality} overtimeNote={capNote} weekendNote={weekendNote} />
       {engineLine ? <Muted style={{ marginTop: 8 }}>{engineLine}</Muted> : null}
       {!readOnly && over ? (
         <CapCard key={`o${engine?.signature ?? ''}`} ctx={ctx} cells={cells} cap={cap} range={quality.overtimeRange!} shortTotal={shortTotal} fresh={fresh} offline={engine?.source === 'offline'} service={solverService} />
       ) : null}
       {!readOnly && countsGA && fresh && quality.gunAsiri > 0 ? (
-        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={shortTotal} proven={proven} base={base} added={added} cap={cap} service={solverService} />
+        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={shortTotal} proven={proven} base={base} added={added} why={[capNote, weekendNote].filter(Boolean).join(' ')} service={solverService} />
       ) : null}
       {!readOnly && fresh && solverService && (quality.gunAsiri > 0 || (quality.nobetRange ?? 0) > 1 || (quality.overtimeRange ?? 0) > 0 || priority) ? (
         <Compare key={`c${engine!.signature}`} service={solverService} disabled={running} />
@@ -241,14 +267,14 @@ function CapCard({ ctx, cells, cap, range, shortTotal, fresh, offline, service }
 }
 
 /** Gün aşırı neden var: kaçı sınır yüzünden, kaçı kaçınılmaz; hangi istek/kilit kalkarsa azalır. */
-function WhyCard({ ctx, count, shortTotal, proven, base, added, cap, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; base: number | undefined; added: number; cap: number; service: SolverService | undefined }) {
+function WhyCard({ ctx, count, shortTotal, proven, base, added, why, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; base: number | undefined; added: number; why: string; service: SolverService | undefined }) {
   const { t: tr } = useI18n();
   const chosen = useApp((s) => !!s.plan.priority);
   const title = !proven || added > 0 ? 'v3.engine.notProven' : 'v3.engine.unavoidable';
   const text = !proven
     ? tr(chosen ? 'v3.engine.priorityWhy' : 'v3.engine.notProvenWhy')
     : added > 0
-      ? tr(base ? 'v3.engine.capWhyBase' : 'v3.engine.capWhy', { count: added, base, cap })
+      ? [base ? tr('v3.engine.baseWhy', { count: base }) : '', why].filter(Boolean).join(' ')
       : tr('v3.engine.unavoidableWhy');
   return (
     <Card title={tr(title, { count })} text={text}>

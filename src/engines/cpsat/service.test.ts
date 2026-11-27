@@ -12,7 +12,7 @@ import { applyChange, candidates, compareAlternatives, suggestChanges } from '..
 import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
 import { fewerGunAsiriOrder, serviceInput } from '../../store/serviceBuild';
 import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
-import { CAP_IMPOSSIBLE, CAP_NEEDS_ONE, CONFLICT, decemberArgs, decemberTeam, FORCED, referenceArgs, type Requests } from './testCases';
+import { CAP_IMPOSSIBLE, CAP_NEEDS_ONE, CONFLICT, decemberArgs, decemberTeam, FORCED, phoneArgs, referenceArgs, type Requests } from './testCases';
 
 const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({ ...decemberArgs(requests, extra), ...over });
 function okOf(r: BuildResult) {
@@ -99,6 +99,32 @@ describe('referans modelin Aralık verisi (uygulama girdisi olarak)', () => {
   });
 });
 
+describe('telefonda denenen veri: hafta sonu eşitleme ve mesai sınırı', () => {
+  const counts = (q: ReturnType<typeof scheduleQuality>) => q.weekend.map((w) => w.count).sort();
+
+  it('telefon motoru: kimse hafta sonusuz kalmaz, iki nöbet arasında en fazla 3 mesai', async () => {
+    const a = { ...phoneArgs(), acceptClamp: true };
+    const r = okOf(await runBuild(a));
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect(hardViolations(a, r.cells)).toEqual([]);
+    expect(counts(q)).toEqual([1, 1, 1, 1, 2, 2]);
+    expect(q.overMax).toEqual([]);
+    expect(q.overtimeRange).toBeLessThanOrEqual(8);
+    expect(q.gunAsiri).toBeLessThanOrEqual(3);
+  });
+
+  it.skipIf(!pythonAvailable())('CP-SAT: aynı veri, bedeli ölçülür ve "önce gün aşırı az olsun" bunu geri alır', async () => {
+    const a = { ...phoneArgs(), service: real(), acceptClamp: true };
+    const r = okOf(await runBuild(a));
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect(counts(q)).toEqual([1, 1, 1, 1, 2, 2]);
+    expect([q.gunAsiri, q.nobetRange, q.overtimeRange, q.overMax.length]).toEqual([2, 1, 8, 0]);
+    expect(r.engine!.gunAsiriBeforeWeekend).toEqual({ value: 1, proven: true });
+    const b = { ...a, settings: { ...a.settings, priority: fewerGunAsiriOrder(a.settings) } };
+    expect(scheduleQuality(ctxOf(b), okOf(await runBuild(b)).cells).gunAsiri).toBe(1);
+  });
+});
+
 describe('yedek motorda 8 saat sınırı', () => {
   for (const [name, requests, ga] of [['çatışma', CONFLICT, 3], ['bir gün aşırı gerek', CAP_NEEDS_ONE, 1]] as const)
     it(`${name}: farkı 8 saatte tutar`, async () => {
@@ -163,11 +189,17 @@ describe('yedek motor', () => {
   });
 });
 
-const python = ['python', 'python3'].find((p) => spawnSync(p, ['-c', 'import ortools'], { encoding: 'utf8' }).status === 0);
+
+let found: string | null | undefined;
+/** Python + ortools varsa komutun adı (bir kez aranır) */
+function pythonAvailable(): string | null {
+  if (found === undefined) found = ['python', 'python3'].find((p) => spawnSync(p, ['-c', 'import ortools'], { encoding: 'utf8' }).status === 0) ?? null;
+  return found;
+}
 
 function runPython(body: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const p = spawn(python!, ['ortools-service/lexsolver.py'], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    const p = spawn(pythonAvailable()!, ['ortools-service/lexsolver.py'], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     let out = '';
     let err = '';
     p.stdout.on('data', (d) => (out += d));
@@ -187,7 +219,7 @@ const real = () =>
     }) as unknown as typeof fetch,
   });
 
-describe.skipIf(!python)('gerçek CP-SAT ile uçtan uca', () => {
+describe.skipIf(!pythonAvailable())('gerçek CP-SAT ile uçtan uca', () => {
   it('referans model verisi: aynı sayılar, hepsi kanıtlı', async () => {
     const a = { ...referenceArgs(), service: real(), acceptClamp: true };
     const r = okOf(await runBuild(a));

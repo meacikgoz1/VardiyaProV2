@@ -539,7 +539,7 @@
         "q": "Share weekend on-call equally?",
         "o_yes": "Yes",
         "o_no": "No, equal totals are enough",
-        "ex_yes": "Weekend on-call is spread as evenly as possible. Numbers are illustrative.",
+        "ex_yes": "Weekend duties are shared as evenly as possible, leftovers one at a time. An every-other-day duty is added if needed and shown in the report.",
         "ex_no": "Totals are equal but weekends may pile up on one person. Numbers are illustrative."
       },
       "eqHoliday": {
@@ -636,6 +636,19 @@
         "o_no": "Does not matter",
         "ex_yes": "For people on call, 4 day shifts in a row are avoided. Days you assigned by hand and day-shift-only staff are not affected.",
         "ex_no": "Day shifts may be consecutive."
+      },
+      "maxMesai": {
+        "q": "How many day shifts at most between two duties?",
+        "o_2": "At most 2",
+        "o_3": "At most 3",
+        "o_4": "At most 4",
+        "o_5": "At most 5",
+        "o_0": "No limit",
+        "ex_2": "More than 2 day shifts between two duties are avoided. Fewer is fine. Day-shift-only staff are not affected.",
+        "ex_3": "For example 3 day shifts then a duty, or 2 then a duty. 3 is the maximum; fewer is fine. Day-shift-only staff are not affected.",
+        "ex_4": "More than 4 day shifts between two duties are avoided. Day-shift-only staff are not affected.",
+        "ex_5": "More than 5 day shifts between two duties are avoided. Day-shift-only staff are not affected.",
+        "ex_0": "The number of day shifts between duties is not limited."
       }
     },
     "short": {
@@ -873,7 +886,7 @@
       "noGap": "No extra gaps at all",
       "noGapSub": "Legal rest days don't count as gaps",
       "eqWeekend": "Also balance weekend on-calls",
-      "eqWeekendSub": "Overall on-call balance is always on",
+      "eqWeekendSub": "As even as possible, adding an every-other-day duty if needed",
       "t3": "Ready",
       "month": "Month",
       "team": "Team",
@@ -955,7 +968,10 @@
       "eqGaps": "Share long breaks equally",
       "eqGapsSub": "If someone gets 4 free days in a row, others get one too where possible",
       "spreadMesai": "Spread day shifts across weeks",
-      "spreadMesaiSub": "Tries to avoid 4 day shifts in a row"
+      "spreadMesaiSub": "Tries to avoid 4 day shifts in a row",
+      "maxMesai": "Max day shifts between duties",
+      "maxMesaiSub": "More than this is avoided; fewer is fine",
+      "maxMesaiOff": "No limit"
     },
     "balance": {
       "title": "Balance · {{month}}",
@@ -1373,16 +1389,19 @@
       "capChange_lock": "Without the lock of {{name}} on {{days}}: gap {{from}} → {{to}} h.",
       "capChange_pin": "Without the fixed day of {{name}} on {{days}}: gap {{from}} → {{to}} h.",
       "noSingleCap": "Removing any single request, lock or fixed day does not narrow the gap.",
-      "capWhy_one": "{{count}} was added to keep the overtime gap at {{cap}} hours.",
-      "capWhy_other": "{{count}} were added to keep the overtime gap at {{cap}} hours.",
-      "capWhyBase": "{{base}} unavoidable; {{count}} added to keep the overtime gap at {{cap}} hours.",
       "askCap_one": "Keeping the overtime gap at {{cap}} hours needs {{count}} every-other-day duty (proven).",
       "askCap_other": "Keeping the overtime gap at {{cap}} hours needs {{count}} every-other-day duties (proven).",
       "askCapBase": "At least {{base}} every-other-day duties are unavoidable; keeping the gap at {{cap}} hours needs {{count}} (proven).",
       "askCapLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap.",
       "p_fewerGA": "First: fewer every-other-day duties",
       "change_weekly": "Without the weekly {{weekday}} rule of {{name}}: {{from}} → {{to}}.",
-      "capChange_weekly": "Without the weekly {{weekday}} rule of {{name}}: gap {{from}} → {{to}} h."
+      "capChange_weekly": "Without the weekly {{weekday}} rule of {{name}}: gap {{from}} → {{to}} h.",
+      "weekendCost_one": "{{count}} every-other-day duty added to even out weekends.",
+      "weekendCost_other": "{{count}} every-other-day duties added to even out weekends.",
+      "baseWhy_one": "{{count}} is unavoidable.",
+      "baseWhy_other": "{{count}} are unavoidable.",
+      "askBalance": "The equality rules need {{count}} every-other-day duties; without them {{base}} would do (proven).",
+      "askBalanceLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap and weekends may be uneven."
     },
     "quality": {
       "title": "Quality report",
@@ -1396,7 +1415,9 @@
       "short": "Days short of day staff",
       "shortN_one": "{{count}} person short",
       "shortN_other": "{{count}} people short",
-      "none": "None"
+      "none": "None",
+      "weekend": "Weekend duties",
+      "maxMesai": "Day shifts over {{n}} between duties"
     },
     "solver": {
       "section": "Solver server",

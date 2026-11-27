@@ -12,13 +12,16 @@ import { computeStats, overtimeCapMinutes } from '../core/hours';
 import { solve as coreSolve } from '../core/solver';
 import type {
   BuildNote,
+  Cells,
   DayDemand,
   Diagnosis,
   EngineReport,
   MonthCalendar,
+  NobetOverrides,
   Settings,
   SolveInput,
   SolveResult,
+  Staff,
 } from '../core/types';
 import { hasHardViolations, validateSchedule } from '../core/validate';
 import { SolverUnavailable, type SolverService } from '../engines/cpsat/client';
@@ -26,6 +29,19 @@ import { fillWorkdays, keepManualLocks, prepare, usedGunAsiri, type PrepArgs } f
 import { capApplies, runServiceBuild } from './serviceBuild';
 
 export { manualLocks, solveOverrides, withPinnedWeekends } from './buildPrep';
+
+const lower = (a: number[], b: number[]) => {
+  const i = a.findIndex((x, k) => x !== b[k]);
+  return i >= 0 && a[i] < b[i];
+};
+
+/** Hafta sonu eşitliği ölçüsü: nöbet tutabilen herkesin sayılarının kareleri toplamı (küçük daha eşit) */
+function weekendSquares(cells: Cells, staff: Staff[], cal: MonthCalendar, ov: NobetOverrides): number {
+  const days = cal.days.filter((d) => d.dow === 0 || d.dow === 6);
+  return staff
+    .filter((s) => s.canNobet || !!ov[s.id]?.days?.length || (ov[s.id]?.count ?? 0) > 0)
+    .reduce((n, s) => n + days.filter((d) => cells[s.id]?.[d.day]?.t === 'NOBET').length ** 2, 0);
+}
 
 /**
  * İzin/dinlenme nedeniyle karşılanamayan günlerde yalnız mesai sayısını açık kadar indirir. Yanında gün aşırı
@@ -109,7 +125,8 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
   // Mesai farkı sınırı ("bir birim") gün aşırıdan önce gelir: gün aşırısız liste sınırı aşıyorsa gün aşırılı
   // deneme de yapılır ve ikisinin iyisi alınır
   const capHours = capApplies(a.settings.priority) ? overtimeCapMinutes(a.settings) / 60 : 0;
-  let kept: { result: BuildResult; over: number; ga: number } | null = null;
+  const weekendFirst = capApplies(a.settings.priority) && a.settings.equalizeWeekend;
+  let kept: { result: BuildResult; score: number[] } | null = null;
 
   const clampMode = a.acceptClamp ? 'reduce' : (a.settings.shortStaff ?? 'small');
   /** Kişi yetmeyen günün son tanısı (izin ekranında nedeni göstermek için) */
@@ -178,14 +195,15 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       if (settings.gapMode === 'soft' && result.warnings.length) notes.push({ kind: 'longGap' });
       const done: BuildResult = { ...result, cells: keepManualLocks(result.cells, manual), notes: [...notes] };
       notes.length = prepNotes;
-      if (!capHours) return done;
+      if (!capHours && !weekendFirst) return done;
       const group = fairGroups(cal, staff, settings, a.prev, ov).eq;
       const nets = computeStats(cal, staff, done.ok ? done.cells : {}, settings, a.prev, ov).persons.filter((p) => group.has(p.staffId)).map((p) => p.net);
       const over = Math.max(0, (nets.length > 1 ? Math.max(...nets) - Math.min(...nets) : 0) - capHours);
-      const ga = usedGunAsiri(done.ok ? done.cells : {}, staff).length;
-      if (!kept || over < kept.over || (over === kept.over && ga < kept.ga)) kept = { result: done, over, ga };
-      // Sınır tutuyorsa ya da gün aşırıyla denenecek bir şey kalmadıysa biter
-      if (kept.over === 0 || !softGA || step === 'gunAsiri') return kept.result;
+      const weekend = weekendFirst ? weekendSquares(done.ok ? done.cells : {}, staff, cal, ov) : 0;
+      const score = [capHours ? over : 0, weekend, usedGunAsiri(done.ok ? done.cells : {}, staff).length];
+      if (!kept || lower(score, kept.score)) kept = { result: done, score };
+      // Eşitlik kuralları tutuyorsa ya da gün aşırıyla denenecek bir şey kalmadıysa biter
+      if ((kept.score[0] === 0 && !weekendFirst) || !softGA || step === 'gunAsiri') return kept.result;
       break;
     }
     if (searched) tried.push(step);

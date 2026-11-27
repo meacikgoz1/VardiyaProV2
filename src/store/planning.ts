@@ -65,6 +65,7 @@ export function normalizeRules(settings: Settings): Settings {
     equalizeOvertime: s.equalizeOvertime ?? true,
     equalizeGaps: s.equalizeGaps ?? true,
     spreadMesai: s.spreadMesai ?? true,
+    maxMesaiBetween: s.maxMesaiBetween ?? 3,
     leaveWeekendTouch: 'adjacent',
     nobetBeforeLeaveWeekend: true,
     ...(fridayBeforeLeave === 'never' && s.fridayNobet === undefined ? { fridayNobet: false } : {}),

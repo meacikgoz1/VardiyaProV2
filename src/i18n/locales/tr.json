@@ -538,7 +538,7 @@
         "q": "Hafta sonu nöbetleri de eşit paylaşılsın mı?",
         "o_yes": "Evet",
         "o_no": "Hayır, toplam eşit olsun yeter",
-        "ex_yes": "Aydaki hafta sonu nöbetleri kişilere eşit dağıtılmaya çalışılır. Sayılar temsilidir.",
+        "ex_yes": "Hafta sonu nöbetleri olabildiğince eşit dağıtılır; tam bölünmüyorsa fazlalık birer birer paylaştırılır. Bunun için gerekiyorsa gün aşırı eklenir ve karnede yazar.",
         "ex_no": "Toplam nöbet eşit olur ama hafta sonları bir kişide birikebilir. Sayılar temsilidir."
       },
       "eqHoliday": {
@@ -635,6 +635,19 @@
         "o_no": "Fark etmez",
         "ex_yes": "Nöbet tutan kişilerde 4 gün üst üste mesai yazılmamaya çalışılır. Elle verdiğin günler ve yalnız mesai tutanlar bu kurala girmez.",
         "ex_no": "Ard arda mesai yazılabilir."
+      },
+      "maxMesai": {
+        "q": "İki nöbet arasında en fazla kaç mesai?",
+        "o_2": "En fazla 2",
+        "o_3": "En fazla 3",
+        "o_4": "En fazla 4",
+        "o_5": "En fazla 5",
+        "o_0": "Sınır yok",
+        "ex_2": "İki nöbet arasında 2 mesaiden fazlası yazılmamaya çalışılır. Daha azı olabilir. Yalnız mesai tutanlar bu kurala girmez.",
+        "ex_3": "Örneğin 3 mesai 1 nöbet, 2 mesai 1 nöbet. 3 en yüksek değerdir; daha azı olabilir. Yalnız mesai tutanlar bu kurala girmez.",
+        "ex_4": "İki nöbet arasında 4 mesaiden fazlası yazılmamaya çalışılır. Yalnız mesai tutanlar bu kurala girmez.",
+        "ex_5": "İki nöbet arasında 5 mesaiden fazlası yazılmamaya çalışılır. Yalnız mesai tutanlar bu kurala girmez.",
+        "ex_0": "İki nöbet arasındaki mesai sayısı sınırlanmaz."
       }
     },
     "short": {
@@ -865,7 +878,7 @@
       "noGap": "Hiç fazladan boşluk olmasın",
       "noGapSub": "Yasal dinlenme günleri boşluk sayılmaz",
       "eqWeekend": "Hafta sonu nöbetlerini de eşit dağıt",
-      "eqWeekendSub": "Genel nöbet eşitliği her zaman açıktır",
+      "eqWeekendSub": "Olabildiğince eşit; gerekirse gün aşırı eklenir",
       "t3": "Hazır",
       "month": "Ay",
       "team": "Ekip",
@@ -943,7 +956,10 @@
       "eqGaps": "Uzun boşluklar eşit dağılsın",
       "eqGapsSub": "Birine 4 gün üst üste boşluk düşerse diğerlerine de verilmeye çalışılır",
       "spreadMesai": "Mesai haftalara yayılsın",
-      "spreadMesaiSub": "4 gün üst üste mesai yazılmamaya çalışılır"
+      "spreadMesaiSub": "4 gün üst üste mesai yazılmamaya çalışılır",
+      "maxMesai": "İki nöbet arasında en fazla mesai",
+      "maxMesaiSub": "Bundan fazla mesai yazılmamaya çalışılır; daha azı olabilir",
+      "maxMesaiOff": "Sınır yok"
     },
     "balance": {
       "title": "Denge · {{month}}",
@@ -1358,16 +1374,19 @@
       "capChange_lock": "{{name}} için {{days}} kilidi kalkarsa mesai farkı {{from}} → {{to}} saat.",
       "capChange_pin": "{{name}} için {{days}} sabit günü kalkarsa mesai farkı {{from}} → {{to}} saat.",
       "noSingleCap": "Tek bir isteği, kilidi ya da sabit günü kaldırmak farkı düşürmüyor.",
-      "capWhy_one": "{{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
-      "capWhy_other": "{{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
-      "capWhyBase": "{{base}} tanesi kaçınılmaz; {{count}} tanesi mesai farkı {{cap}} saatte kalsın diye eklendi.",
       "askCap_one": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı gerekiyor (kanıtlandı).",
       "askCap_other": "Mesai farkı {{cap}} saatte kalsın diye {{count}} gün aşırı gerekiyor (kanıtlandı).",
       "askCapBase": "En az {{base}} gün aşırı kaçınılmaz; mesai farkı {{cap}} saatte kalsın diye toplam {{count}} gerekiyor (kanıtlandı).",
       "askCapLoose": "İzin vermezsen gün aşırısız listede fark {{hours}} saat olur.",
       "p_fewerGA": "Önce gün aşırı az olsun",
       "change_weekly": "{{name}} için her {{weekday}} geçerli haftalık kural kalkarsa gün aşırı {{from}} → {{to}}.",
-      "capChange_weekly": "{{name}} için her {{weekday}} geçerli haftalık kural kalkarsa mesai farkı {{from}} → {{to}} saat."
+      "capChange_weekly": "{{name}} için her {{weekday}} geçerli haftalık kural kalkarsa mesai farkı {{from}} → {{to}} saat.",
+      "weekendCost_one": "Hafta sonları eşit olsun diye {{count}} gün aşırı eklendi.",
+      "weekendCost_other": "Hafta sonları eşit olsun diye {{count}} gün aşırı eklendi.",
+      "baseWhy_one": "{{count}} tanesi kaçınılmaz.",
+      "baseWhy_other": "{{count}} tanesi kaçınılmaz.",
+      "askBalance": "Eşitlik kuralları için {{count}} gün aşırı gerekiyor; eşitlik aranmasa {{base}} yeterdi (kanıtlandı).",
+      "askBalanceLoose": "İzin vermezsen gün aşırısız listede mesai farkı {{hours}} saat olur ve hafta sonları eşit olmayabilir."
     },
     "quality": {
       "title": "Kalite karnesi",
@@ -1381,7 +1400,9 @@
       "short": "Eksik mesai günleri",
       "shortN_one": "{{count}} kişi eksik",
       "shortN_other": "{{count}} kişi eksik",
-      "none": "Yok"
+      "none": "Yok",
+      "weekend": "Hafta sonu nöbetleri",
+      "maxMesai": "İki nöbet arasında {{n}} mesaiyi aşan"
     },
     "solver": {
       "section": "Çözücü sunucusu",

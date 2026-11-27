@@ -27,10 +27,13 @@ export interface WireMetrics {
   gapExcess: number;
   /** nöbet tutanlar arasındaki farkın sınırı aşan kısmı */
   overtimeCapExcessMin: number;
+  /** nöbet tutabilen kişi başına hafta sonu nöbeti ve iki nöbet arası sınırı aşan mesai */
+  weekendCounts: number[];
+  mesaiMaxExcess: number;
 }
 
 export type SolveResponse =
-  | { ok: true; rows: string[]; stages: StageResult[]; order: StageKey[]; metrics: WireMetrics; ms: number; gunAsiriBase?: { value: number; proven: boolean } }
+  | { ok: true; rows: string[]; stages: StageResult[]; order: StageKey[]; metrics: WireMetrics; ms: number; gunAsiriBase?: { value: number; proven: boolean }; gunAsiriBeforeWeekend?: { value: number; proven: boolean } }
   | { ok: false; reason: 'infeasible' | 'timeout'; nobetShortDays?: { day: number; need: number; available: number }[]; proven?: boolean; ms: number };
 
 export interface Variant {
@@ -46,6 +49,7 @@ export interface VariantResult {
   metrics?: WireMetrics;
   stages?: StageResult[];
   gunAsiriBase?: { value: number; proven: boolean };
+  gunAsiriBeforeWeekend?: { value: number; proven: boolean };
 }
 
 export interface SolverService {
@@ -148,4 +152,4 @@ export function gunAsiriProven(stages: { key: StageKey; proven: boolean }[] | un
   return i >= 0 && stages[i].proven && stages.slice(0, i).every((s) => BEFORE_GUN_ASIRI.has(s.key));
 }
 
-const BEFORE_GUN_ASIRI: ReadonlySet<StageKey> = new Set(['short', 'shortAsk', 'gap', 'nobetCap', 'overtimeCap']);
+const BEFORE_GUN_ASIRI: ReadonlySet<StageKey> = new Set(['short', 'shortAsk', 'gap', 'nobetCap', 'overtimeCap', 'weekend']);

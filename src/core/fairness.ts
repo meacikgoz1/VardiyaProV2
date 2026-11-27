@@ -1,9 +1,9 @@
 /**
- * Adalet grupları — o ayın verisinden hesaplanır, kişi adı ya da gün içermez. Saf TypeScript.
+ * Adalet grubu — o ayın verisinden hesaplanır, kişi adı ya da gün içermez. Saf TypeScript.
  *
- * - Eşitlik grubu (nöbet sayısı, fazla mesai, uzun boşluk): nöbet tutan, o ay özel nöbet sayısı
- *   verilmemiş ve izin/istek/kurallar yüzünden ortalamanın belirgin altında kalmak zorunda OLMAYANLAR.
- * - Hafta sonu grubu: eşitlik grubundan, hafta sonu payını alabilecek kadar uygun hafta sonu günü olanlar.
+ * Eşitlik grubu (nöbet sayısı, fazla mesai, uzun boşluk, mesai üst sınırı): nöbet tutan, o ay özel nöbet
+ * sayısı verilmemiş ve izin/istek/kurallar yüzünden ortalamanın belirgin altında kalmak zorunda OLMAYANLAR.
+ * Hafta sonu eşitliği grup seçmez: nöbet tutabilen herkesi sayar (bkz. çözücüdeki kareler toplamı).
  */
 import { computeBlocks } from './calendar';
 import type { MonthCalendar, NobetOverrides, PrevMonthInfo, Settings, Staff, StaffBlocks } from './types';
@@ -37,7 +37,7 @@ export function fairGroups(
   settings: Settings,
   prev: PrevMonthInfo,
   overrides: NobetOverrides = {},
-): { eq: Set<string>; weekend: Set<string> } {
+): { eq: Set<string> } {
   const fixed = (id: string) => (typeof overrides[id]?.count === 'number' ? Math.max(0, overrides[id].count!) : -1);
   const base = staff.filter((s) => s.active && s.canNobet && fixed(s.id) < 0);
   const open = new Map(
@@ -50,9 +50,5 @@ export function fairGroups(
   const average = base.length ? Math.max(0, total) / base.length : 0;
   const eq = base.filter((s) => maxDuties(open.get(s.id)!) >= Math.floor(average) - 1);
 
-  const weekendDay = (d: number) => (cal.days[d - 1].dow === 0 || cal.days[d - 1].dow === 6) && cal.days[d - 1].demand.nobet > 0;
-  const weekendTotal = cal.days.reduce((n, d) => n + (weekendDay(d.day) ? d.demand.nobet : 0), 0);
-  const share = eq.length ? Math.ceil(weekendTotal / eq.length) : 0;
-  const weekend = eq.filter((s) => maxDuties(open.get(s.id)!.filter(weekendDay)) >= share);
-  return { eq: new Set(eq.map((s) => s.id)), weekend: new Set(weekend.map((s) => s.id)) };
+  return { eq: new Set(eq.map((s) => s.id)) };
 }

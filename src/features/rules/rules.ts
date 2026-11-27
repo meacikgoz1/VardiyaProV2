@@ -27,7 +27,7 @@ export interface Example {
 
 export type RuleId =
   | 'leaveWeekend' | 'leaveSide' | 'leaveDuty' | 'fridayNobet' | 'fridayMesai' | 'gunAsiri' | 'gap' | 'gapOver'
-  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqNobet' | 'eqOvertime' | 'eqGaps' | 'spreadMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
+  | 'extraMesai' | 'shortStaff' | 'autoMesai' | 'eqNobet' | 'eqOvertime' | 'eqGaps' | 'spreadMesai' | 'maxMesai' | 'eqWeekend' | 'eqHoliday' | 'attribution';
 
 export interface RuleDef {
   id: RuleId;
@@ -257,6 +257,20 @@ export const RULES: RuleDef[] = [
     }),
   },
   {
+    id: 'maxMesai',
+    section: 'advanced',
+    options: ['2', '3', '4', '5', '0'],
+    get: (s) => String(s.maxMesaiBetween ?? 3),
+    set: (_s, v) => ({ maxMesaiBetween: Number(v) }),
+    example: (s) => {
+      const n = s.maxMesaiBetween ?? 3;
+      const row = (k: number): ExCell[] => ['NOBET', 'DINLENME', ...range(1, k).map((): ExCell => 'MESAI'), 'NOBET'];
+      return n
+        ? { rows: [{ label: 'Ayşe', cells: row(n), verdict: 'yes' }, { label: 'Ayşe', cells: row(n + 1), verdict: 'maybe' }] }
+        : { rows: [{ label: 'Ayşe', cells: row(5), verdict: 'yes' }] };
+    },
+  },
+  {
     id: 'eqWeekend',
     section: 'advanced',
     options: ['yes', 'no'],
@@ -310,6 +324,6 @@ export function defaultRules(s: Settings): Settings {
     leaveWeekend: 'both', leaveWeekendDuty: 'both', fridayNobet: true, fridayMesai: true,
     gunAsiriRule: 'minimize', gunAsiriMode: 'soft', gapRule: { mode: 'max_days', maxDays: 4 }, maxGap: 4, gapMode: 'hard',
     extraMesai: false, shortStaff: 'small', autoMesai: true, equalizeNobet: true, equalizeOvertime: true,
-    equalizeGaps: true, spreadMesai: true, equalizeWeekend: false, equalizeHoliday: false,
+    equalizeGaps: true, spreadMesai: true, maxMesaiBetween: 3, equalizeWeekend: false, equalizeHoliday: false,
   };
 }

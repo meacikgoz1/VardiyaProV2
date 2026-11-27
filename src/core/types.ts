@@ -166,6 +166,11 @@ export interface Settings {
   equalizeGaps?: boolean;
   /** Ardışık 4+ gün mesai olmasın, mesai haftalara yayılsın */
   spreadMesai?: boolean;
+  /**
+   * Nöbet tutan kişide iki nöbet arasında (ve ay başı/sonu dilimlerinde) en fazla kaç mesai; yıllık izin
+   * sayacı sıfırlar. 0 = sınır yok. Uygulama varsayılanı 3.
+   */
+  maxMesaiBetween?: number;
   /** Bu ay için seçilen öncelik sırası (çatışan kurallarda kullanıcı seçimi) */
   priority?: StageKey[];
   /** Açıkken hafta sonu (Cmt/Paz) nöbet sayıları da kişiler arasında eşitlenir (genel eşitlikten sonraki öncelik). */
@@ -182,7 +187,7 @@ export interface Settings {
 /** Sözlüksel öncelik adımları (ortools-service/lexsolver.py ile aynı adlar) */
 export type StageKey =
   | 'short' | 'shortAsk' | 'gap' | 'nobetCap' | 'overtimeCap' | 'dayOnly' | 'gunAsiri' | 'gunAsiriPeak' | 'nobetRange' | 'overtime' | 'overtimeGroup'
-  | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
+  | 'mesaiMax' | 'weekend' | 'holiday' | 'gapBalance' | 'mesaiRuns' | 'tidy';
 
 export type CellType =
   | 'NOBET' // 24 saat nöbet başlangıcı
@@ -462,8 +467,10 @@ export interface EngineReport {
   offlineReason?: 'notConfigured' | 'unreachable' | 'timeout' | 'error';
   ms: number;
   stages?: { key: StageKey; value: number | null; proven: boolean }[];
-  /** Mesai farkı sınırı olmasaydı yetecek en az gün aşırı (bedeli hesaplamak için) */
+  /** Eşitlik kuralları (mesai farkı sınırı, hafta sonu) olmasaydı yetecek en az gün aşırı */
   gunAsiriBase?: { value: number; proven: boolean };
+  /** Yalnız hafta sonu eşitliği olmasaydı yetecek en az gün aşırı */
+  gunAsiriBeforeWeekend?: { value: number; proven: boolean };
   /** Çizelge kurulduğu andaki girdilerin özeti; girdiler değiştiyse kanıtlar geçersizdir */
   signature?: string;
 }
