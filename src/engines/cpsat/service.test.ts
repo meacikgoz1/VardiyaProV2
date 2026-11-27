@@ -1,0 +1,207 @@
+/**
+ * CP-SAT yolu: istemci, yedeğe düşme, gizlilik ve (Python + ortools varsa) gerçek çözücüyle uçtan uca
+ * denklik. Python yoksa uçtan uca bölüm atlanır.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { getHolidays } from '../../core/holidays';
+import { computeStats } from '../../core/hours';
+import type { Cells, Settings, Staff } from '../../core/types';
+import { validateSchedule } from '../../core/validate';
+import { scheduleQuality } from '../../features/schedule/quality';
+import { applyChange, candidates, compareAlternatives, suggestChanges } from '../../features/schedule/suggest';
+import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
+import { normalizeRules } from '../../store/planning';
+import { serviceInput } from '../../store/serviceBuild';
+import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
+import { decemberDemand, decemberOverrides, decemberSettings, decemberTeam, FORCED, type Requests } from './testCases';
+
+const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({
+  year: 2026, month: 12, staff: decemberTeam(requests), settings: normalizeRules({ ...decemberSettings, ...extra }), holidays: getHolidays(2026),
+  demand: decemberDemand, cells: null, overrides: decemberOverrides, prev: { nobetOnLastDay: [], nobetOnSecondLastDay: [] }, ...over,
+});
+function okOf(r: BuildResult) {
+  if (!r.ok) throw new Error(JSON.stringify(r.diagnoses));
+  return r;
+}
+const ctxOf = (a: BuildArgs) => {
+  const { input } = serviceInput(a);
+  return { calendar: input.calendar, staff: input.staff, settings: input.settings, prev: a.prev, overrides: input.nobetOverrides ?? {} };
+};
+const hardViolations = (a: BuildArgs, cells: Cells) => {
+  const c = ctxOf(a);
+  return validateSchedule(c.calendar, c.staff, cells, { ...c.settings, gunAsiriMode: 'soft' }, c.prev, c.overrides).filter((v) => v.severity === 'hard' && v.code !== 'DEMAND_MESAI');
+};
+
+describe('servis istemcisi', () => {
+  it('yalnız https (geliştirmede yerel http) adresi kabul edilir', () => {
+    expect(normalizeSolverUrl(' https://x.run.app/ ')).toBe('https://x.run.app');
+    expect(normalizeSolverUrl('http://localhost:8080')).toBe('http://localhost:8080');
+    for (const bad of ['', undefined, 'http://x.run.app', 'x.run.app', 'ftp://x', 'http://localhost.kotu.site']) expect(normalizeSolverUrl(bad)).toBe('');
+  });
+
+  it('gövdede ad ve kimlik yoktur; belirteç yalnız başlıkta gider', async () => {
+    const team: Staff[] = decemberTeam().map((s, i) => ({ ...s, id: `kimlik-${i}`, name: `Gizli Soyad ${i}`, note: 'özel not' }));
+    const seen: { body: string; headers: Record<string, string>; url: string }[] = [];
+    const service = createSolverService('https://solver.test', {
+      getToken: async () => 'kullanici-belirteci',
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        seen.push({ url, body: String(init.body), headers: init.headers as Record<string, string> });
+        return { ok: false } as Response;
+      }) as unknown as typeof fetch,
+    });
+    await runBuild(args({}, { unitName: 'GIZLI BIRIM', solverTimeMs: 300 }, { staff: team, overrides: {}, service }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe('https://solver.test/v3/solve');
+    expect(seen[0].body).not.toMatch(/Gizli|kimlik-|GIZLI|özel not|belirteci/);
+    expect(seen[0].headers.Authorization).toBe('Bearer kullanici-belirteci');
+  });
+
+  it('zaman aşımı, sunucu hatası ve bozuk yanıt "kullanılamıyor" sayılır', async () => {
+    const model = { v: 3, D: 31, persons: [{}] } as never;
+    const run = (fetchImpl: unknown) => createSolverService('https://s', { fetchImpl: fetchImpl as typeof fetch, graceMs: 0 }).solve({ model, timeMs: 30 });
+    const hang = (_u: string, init: RequestInit) => new Promise((_r, reject) => init.signal!.addEventListener('abort', () => reject(new Error('abort'))));
+    await expect(run(hang)).rejects.toMatchObject({ reason: 'timeout' });
+    await expect(run(async () => ({ ok: false }))).rejects.toMatchObject({ reason: 'error' });
+    await expect(run(async () => ({ ok: true, json: async () => ({ ok: true, rows: ['x'] }) }))).rejects.toMatchObject({ reason: 'error' });
+    await expect(run(async () => Promise.reject(new TypeError('network')))).rejects.toMatchObject({ reason: 'unreachable' });
+  });
+});
+
+describe('yedek motor', () => {
+  const dead: SolverService = {
+    solve: async () => { throw new SolverUnavailable('unreachable'); },
+    batch: async () => { throw new SolverUnavailable('unreachable'); },
+  };
+  it('servise ulaşılamazsa telefon motoru kurar ve sonuç çevrimdışı işaretlenir', async () => {
+    const r = okOf(await runBuild(args({}, {}, { service: dead })));
+    expect(r.engine).toMatchObject({ source: 'offline', offlineReason: 'unreachable' });
+    expect(r.engine!.stages).toBeUndefined();
+  });
+  it('servis tanımlı değilse neden "yapılandırılmamış"', async () => {
+    expect((await runBuild(args())).engine).toMatchObject({ source: 'offline', offlineReason: 'notConfigured' });
+  });
+  for (const [name, min, requests] of FORCED)
+    it(`telefon motoru gün aşırıyı önce azaltır (${name}: kanıtlı en az ${min})`, async () => {
+      const a = args(requests, {}, { acceptClamp: true });
+      const r = okOf(await runBuild(a));
+      const q = scheduleQuality(ctxOf(a), r.cells);
+      expect(hardViolations(a, r.cells)).toEqual([]);
+      expect(q.gunAsiri).toBeGreaterThanOrEqual(min);
+      expect(q.gunAsiri).toBeLessThanOrEqual(min + 1);
+      expect(q.nobetRange).toBeLessThanOrEqual(1);
+    });
+  it('"serbest" düzende tek denemede kurar', async () => {
+    const r = okOf(await runBuild(args(FORCED[0][2], { gunAsiriRule: 'free' }, { acceptClamp: true })));
+    expect(r.gunAsiriHardApplied).toBe(false);
+  });
+});
+
+const python = ['python', 'python3'].find((p) => spawnSync(p, ['-c', 'import ortools'], { encoding: 'utf8' }).status === 0);
+
+function runPython(body: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(python!, ['ortools-service/lexsolver.py'], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('close', (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(err))));
+    p.stdin.end(JSON.stringify(body));
+  });
+}
+/** HTTP yerine aynı çözücü modülünü çalıştırır; istemci doğrulaması da devrededir */
+const real = () =>
+  createSolverService('https://yerel.test', {
+    graceMs: 20000,
+    fetchImpl: (async (_url: string, init: RequestInit) => {
+      const json = await runPython(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => json } as Response;
+    }) as unknown as typeof fetch,
+  });
+
+describe.skipIf(!python)('gerçek CP-SAT ile uçtan uca', () => {
+  it('Aralık 2026: gün aşırı 0 (kanıtlı), nöbet farkı ≤ 1, nöbetçiler arasında fazla mesai farkı 0', async () => {
+    const a = args({}, {}, { service: real() });
+    const r = okOf(await runBuild(a));
+    expect(r.engine!.source).toBe('cpsat');
+    expect(gunAsiriProven(r.engine!.stages)).toBe(true);
+    expect(hardViolations(a, r.cells)).toEqual([]);
+    expect(r.notes).toEqual([]);
+    const q = scheduleQuality(ctxOf(a), r.cells);
+    expect(q.gunAsiri).toBe(0);
+    expect(q.nobetRange).toBeLessThanOrEqual(1);
+    expect(q.overtimeRange).toBe(0);
+    expect(q.shortDays).toEqual([]);
+    expect(q.longestGap).toBeLessThanOrEqual(4);
+    // Sunucunun saat hesabı telefonunkiyle aynı
+    const nets = computeStats(ctxOf(a).calendar, ctxOf(a).staff, r.cells, ctxOf(a).settings, a.prev, a.overrides).persons.map((p) => p.net);
+    const all = r.engine!.stages!.find((s) => s.key === 'overtime')!;
+    expect((Math.max(...nets) - Math.min(...nets)) * 60).toBe(all.value);
+    expect(Object.values(r.cells).flatMap((x) => Object.values(x)).filter((c) => c.locked)).toHaveLength(0);
+  });
+
+  for (const [name, min, requests] of FORCED)
+    it(`${name}: gün aşırı kanıtlı en az sayıda (${min}), doğrulayıcıdan geçer`, async () => {
+      const a = args(requests, {}, { service: real(), acceptClamp: true });
+      const r = okOf(await runBuild(a));
+      const q = scheduleQuality(ctxOf(a), r.cells);
+      expect(r.engine!.source).toBe('cpsat');
+      expect(gunAsiriProven(r.engine!.stages)).toBe(true);
+      expect(q.gunAsiri).toBe(min);
+      expect(q.nobetRange).toBeLessThanOrEqual(1);
+      expect(hardViolations(a, r.cells)).toEqual([]);
+    });
+
+  it('"olmasın" iken yazmaz, en az sayıyı ve kanıtı söyleyip izin ister', async () => {
+    const [, min, requests] = FORCED[0];
+    const r = await runBuild(args(requests, { gunAsiriRule: 'forbid' }, { service: real(), acceptClamp: true }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.diagnoses).toEqual([expect.objectContaining({ code: 'GUN_ASIRI_INFEASIBLE', min, proven: true, relax: ['gunAsiriSoft'] })]);
+  });
+
+  it('2 kişiden fazla eksik kalan günde önce izin ister (telefon motoruyla aynı günler); izinle kurar', async () => {
+    const staff = decemberTeam().map((s) => (s.id === 'p7' ? { ...s, leaves: [[7, 11], [14, 18], [21, 25], [28, 31]].map(([x, y]) => ({ start: `2026-12-${String(x).padStart(2, '0')}`, end: `2026-12-${String(y).padStart(2, '0')}` })) } : s));
+    const weekdays = [1, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 28, 29, 30, 31];
+    const over = { staff, demand: {}, overrides: { p7: { days: [2, 5], mesaiDays: weekdays } } };
+    const phone = await runBuild(args({}, {}, over));
+    const ask = await runBuild(args({}, {}, { ...over, service: real() }));
+    expect(ask.ok).toBe(false);
+    if (!ask.ok && !phone.ok) {
+      expect(ask.diagnoses.map((d) => d.day)).toEqual(phone.diagnoses.map((d) => d.day));
+      for (const d of ask.diagnoses) expect(d.need! - d.available!).toBeGreaterThan(0);
+    }
+    const done = okOf(await runBuild(args({}, {}, { ...over, service: real(), acceptClamp: true })));
+    expect(done.engine!.source).toBe('cpsat');
+    if (!ask.ok)
+      for (const d of ask.diagnoses) {
+        const n = done.notes.find((x) => x.kind === 'clamp' && x.day === d.day);
+        expect(n && n.kind === 'clamp' && n.want - n.got).toBe(d.need! - d.available!);
+      }
+    expect(done.notes).toContainEqual({ kind: 'pinDropped', staffId: 'p7', days: weekdays.slice(2) });
+  });
+
+  it('öneri: kaldırılınca gün aşırıyı kanıtlı düşüren istek bulunur ve uygulanınca sayı gerçekten düşer', async () => {
+    const [, min, requests] = FORCED[0];
+    const a = args(requests, {}, { service: real(), acceptClamp: true });
+    const first = okOf(await runBuild(a));
+    const near = first.notes.flatMap((n) => (n.kind === 'gunAsiri' ? [n.day] : []));
+    expect(candidates(a, near).length).toBeGreaterThan(2);
+    const short = first.notes.reduce((n, x) => n + (x.kind === 'clamp' ? x.want - x.got : 0), 0);
+    const list = await suggestChanges(a.service!, a, { gunAsiri: min, shortTotal: short }, near);
+    expect(list.length).toBeGreaterThan(0);
+    expect(list[0].gunAsiri).toBeLessThan(min);
+    const next = { ...a, ...applyChange(a, list[0].change) };
+    const r = okOf(await runBuild(next));
+    expect(scheduleQuality(ctxOf(next), r.cells).gunAsiri).toBe(list[0].gunAsiri);
+  });
+
+  it('karşılaştırma: her önceliğin bedeli ayrı satır; "gün aşırı olmasın" satırı daha az gün aşırı gösterir', async () => {
+    const [, min, requests] = FORCED[0];
+    const a = args(requests, {}, { service: real() });
+    const rows = await compareAlternatives(a.service!, a);
+    expect(rows[0]).toMatchObject({ id: 'default', metrics: { gunAsiri: min } });
+    const none = rows.find((r) => r.id === 'noGunAsiri');
+    if (none) expect(none.metrics.gunAsiri).toBeLessThanOrEqual(min);
+  });
+});

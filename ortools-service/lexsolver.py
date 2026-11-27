@@ -471,7 +471,8 @@ def _infeasible(model: Dict[str, Any], workers: int, seed: int, t0: float) -> Di
 def batch(request: Dict[str, Any]) -> Dict[str, Any]:
     """Aynı modelin küçük değişiklikleri: öneri ("şu istek kalkarsa") ve öncelik karşılaştırması.
 
-    request: { model, variants: [{ id, persons?: [{ index, person }], order?, stopAfter? }], timeMs? }
+    request: { model, variants: [{ id, model?, persons?: [{ index, person }], order?, stopAfter? }], timeMs? }
+    `model` verilen değişken kendi modeliyle, `persons` verilen yalnız o kişileri değiştirerek çözülür.
     """
     model = request.get("model")
     validate(model)
@@ -483,14 +484,16 @@ def batch(request: Dict[str, Any]) -> Dict[str, Any]:
     workers = max(1, cpu // threads)
 
     def one(v: Dict[str, Any]) -> Dict[str, Any]:
-        persons = list(model["persons"])
+        base = v.get("model") or model
+        validate(base)
+        persons = list(base["persons"])
         for change in v.get("persons") or []:
             i = change.get("index")
             if not isinstance(i, int) or not 0 <= i < len(persons):
                 raise BadRequest("variant person index out of range")
             persons[i] = change.get("person")
         res = solve({
-            "model": {**model, "persons": persons},
+            "model": {**base, "persons": persons},
             "timeMs": request.get("timeMs") or 1500,
             "order": v.get("order"),
             "stopAfter": v.get("stopAfter"),

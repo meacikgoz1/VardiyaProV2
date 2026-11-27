@@ -134,6 +134,12 @@ export function wirePrecheck(input: SolveInput): Diagnosis[] {
   return precheck(m, input.settings.mesaiDemandMode, false).fatal.filter((x) => !x.code || !SOLVED_BY_SERVICE.has(x.code));
 }
 
+/** Kişi yetmeyen günlerin nedeni (kim neden uygun değil): izin isteme ekranında gösterilir. */
+export function capacityDiagnoses(input: SolveInput): Diagnosis[] {
+  const m = buildModel(input, input.staff.filter((s) => s.active));
+  return precheck(m, input.settings.mesaiDemandMode, false).fatal.filter((x) => !!x.code && SOLVED_BY_SERVICE.has(x.code));
+}
+
 /** Servisin satırlarından ("N", "M", ".") çizelge sonucu. */
 export function resultFromRows(input: SolveInput, rows: string[]): Extract<SolveResult, { ok: true }> {
   const { calendar: cal, settings, prev } = input;

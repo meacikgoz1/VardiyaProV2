@@ -380,6 +380,9 @@ export interface Diagnosis {
   /** Gün bazlı kapasite sorunlarında: gereken ve uygun kişi sayısı. */
   need?: number;
   available?: number;
+  /** Gün aşırı izni sorulurken: en az kaç tane gerektiği ve bunun kanıtlanıp kanıtlanmadığı */
+  min?: number;
+  proven?: boolean;
   /** O gün kullanılamayan personel ve nedenleri (Sorunlar ekranı için). */
   unavailable?: UnavailableStaff[];
 }
@@ -436,6 +439,17 @@ export type BuildNote =
   | { kind: 'longGap' }
   | { kind: 'tried'; steps: ('rules' | 'gap' | 'gunAsiri')[] };
 
+/** Çizelgeyi hangi motorun kurduğu ve neyin kanıtlandığı (yalnız bu cihazda) */
+export interface EngineReport {
+  /** 'cpsat': sunucudaki OR-Tools; 'offline': telefondaki yedek motor (en iyilik garanti değil) */
+  source: 'cpsat' | 'offline';
+  offlineReason?: 'notConfigured' | 'unreachable' | 'timeout' | 'error';
+  ms: number;
+  stages?: { key: StageKey; value: number | null; proven: boolean }[];
+  /** Çizelge kurulduğu andaki girdilerin özeti; girdiler değiştiyse kanıtlar geçersizdir */
+  signature?: string;
+}
+
 export interface MonthPlan {
   id: string; // 'YYYY-MM'
   year: number;
@@ -458,6 +472,9 @@ export interface MonthPlan {
   diagnoses: Diagnosis[];
   /** Son oluşturmanın notları (yalnız bu cihazda) */
   buildNotes?: BuildNote[];
+  engine?: EngineReport;
+  /** Çatışan kurallarda kullanıcının bu ay için seçtiği öncelik sırası (yalnız bu cihazda) */
+  priority?: StageKey[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

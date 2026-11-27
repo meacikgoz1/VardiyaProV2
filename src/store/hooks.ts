@@ -28,7 +28,7 @@ export function usePlanContext(): PlanContext {
   const prev = useMemo(() => prevInfoFromPlan(prevPlan), [prevPlan]);
   const eff = useMemo(
     () => effectiveSettings(settings, plan),
-    [settings, plan.allowGunAsiri, plan.allowLongGap], // eslint-disable-line react-hooks/exhaustive-deps
+    [settings, plan.allowGunAsiri, plan.allowLongGap, plan.priority], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Çizelge varsa onun kadrosu (silinen personel satırı kaybolmasın), yoksa aktif personel
   const planStaff = useMemo(() => {

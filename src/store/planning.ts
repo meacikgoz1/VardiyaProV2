@@ -74,10 +74,11 @@ export function normalizeRules(settings: Settings): Settings {
 /**
  * Bu ay için onaylanan gevşetmeler (gün aşırı / uzun boşluk) uygulanmış ayarlar.
  */
-export function effectiveSettings(settings: Settings, plan: Pick<MonthPlan, 'allowGunAsiri' | 'allowLongGap'>): Settings {
+export function effectiveSettings(settings: Settings, plan: Pick<MonthPlan, 'allowGunAsiri' | 'allowLongGap' | 'priority'>): Settings {
   let s: Settings = normalizeRules(settings);
   if (plan.allowGunAsiri) s = { ...s, gunAsiriMode: 'soft' };
   if (plan.allowLongGap) s = { ...s, gapMode: 'soft' };
+  if (plan.priority) s = { ...s, priority: plan.priority };
   return s;
 }
 
