@@ -8,7 +8,9 @@ export function gunAsiriQuestion(d: Diagnosis, capHours: number, weekend: boolea
   if (d.base === undefined || d.base >= count || (!capHours && !weekend)) return tr('v3.engine.askProven', { count });
   if (weekend) {
     const why = tr('v3.engine.askBalance', { count, base: d.base });
-    return d.looseHours === undefined ? why : `${why} ${tr('v3.engine.askBalanceLoose', { hours: d.looseHours })}`;
+    if (d.looseHours === undefined) return why;
+    // Mesai farkı sınırı kapalıysa saat bedeli anlamsızdır
+    return `${why} ${capHours ? tr('v3.engine.askBalanceLoose', { hours: d.looseHours }) : tr('v3.engine.askWeekendLoose')}`;
   }
   const why = d.base === 0 ? tr('v3.engine.askCap', { count, cap: capHours }) : tr('v3.engine.askCapBase', { count, base: d.base, cap: capHours });
   return d.looseHours === undefined ? why : `${why} ${tr('v3.engine.askCapLoose', { hours: d.looseHours })}`;

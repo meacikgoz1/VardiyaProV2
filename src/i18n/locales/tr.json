@@ -1064,7 +1064,7 @@
         "removeLock": "{{name}} · {{date}} kilidini kaldır",
         "team": "Ekipte düzenle",
         "addStaff": "Personel ekle",
-        "overtimeLoose": "Gün aşırısız kur; mesai farkı {{hours}} saat olsun (bu ay)"
+        "overtimeLoose": "Gün aşırısız kur; eşitlikten ödün ver (bu ay)"
       },
       "reason": {
         "IZIN": "Yıllık izinde",
@@ -1381,7 +1381,11 @@
       "baseWhy_one": "{{count}} tanesi kaçınılmaz.",
       "baseWhy_other": "{{count}} tanesi kaçınılmaz.",
       "askBalance": "Eşitlik kuralları için {{count}} gün aşırı gerekiyor; mesai farkı ve hafta sonu eşitliği aranmasa {{base}} yeterdi (kanıtlandı).",
-      "askBalanceLoose": "İzin vermezsen gün aşırısız listede mesai farkı {{hours}} saat olur ve hafta sonları eşit olmayabilir."
+      "askBalanceLoose": "İzin vermezsen gün aşırısız listede mesai farkı {{hours}} saat olur ve hafta sonları eşit olmayabilir.",
+      "balanceCost_one": "Eşitlik kuralları için {{count}} gün aşırı eklendi.",
+      "balanceCost_other": "Eşitlik kuralları için {{count}} gün aşırı eklendi.",
+      "unavoidableRules": "İstenen kişi sayıları korunarak, bu izin, istek, kilit ve eşitlik kurallarıyla daha azı olamıyor (çözücü kanıtladı).",
+      "askWeekendLoose": "İzin vermezsen hafta sonları eşit olmayabilir."
     },
     "quality": {
       "title": "Kalite karnesi",

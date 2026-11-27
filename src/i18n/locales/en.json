@@ -1075,7 +1075,7 @@
         "removeLock": "Remove lock: {{name}} · {{date}}",
         "team": "Edit in Team",
         "addStaff": "Add staff",
-        "overtimeLoose": "Build without them; accept a {{hours}} hour gap (this month)"
+        "overtimeLoose": "Build without them; give up some equality (this month)"
       },
       "reason": {
         "IZIN": "On annual leave",
@@ -1396,7 +1396,11 @@
       "baseWhy_one": "{{count}} is unavoidable.",
       "baseWhy_other": "{{count}} are unavoidable.",
       "askBalance": "The equality rules need {{count}} every-other-day duties; without the overtime and weekend rules {{base}} would do (proven).",
-      "askBalanceLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap and weekends may be uneven."
+      "askBalanceLoose": "If you do not allow it, the schedule without them has a {{hours}} hour gap and weekends may be uneven.",
+      "balanceCost_one": "{{count}} every-other-day duty added for the equality rules.",
+      "balanceCost_other": "{{count}} every-other-day duties added for the equality rules.",
+      "unavoidableRules": "Keeping the requested numbers, with this leave, requests, locks and equality rules there cannot be fewer (proven by the solver).",
+      "askWeekendLoose": "If you do not allow it, weekends may be uneven."
     },
     "quality": {
       "title": "Quality report",

@@ -1410,7 +1410,8 @@ class Engine {
     }
     for (const p of m.nobetIdx) spr += this.spread[p];
     const NP = NI.length;
-    const eqW = m.equalizeWeekend && NP > 0;
+    // Yeni sırada hafta sonu eşitliği eşitlik grubuna değil, nöbet tutabilen herkese bakar
+    const eqW = m.equalizeWeekend && (m.lex ? m.nobetIdx.length > 1 : NP > 0);
     const eqH = m.equalizeHoliday && NP > 0;
     if (m.lex) {
       let gaPeak = 0, gEx = 0, gMaxAll = 0, gSqAll = 0, runT = 0, wkT = 0, owed = 0, without = 0, heavyT = 0, heavySq = 0, loadT = 0;

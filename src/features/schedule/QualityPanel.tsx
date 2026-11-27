@@ -152,10 +152,15 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
   const added = proven && base !== undefined ? Math.max(0, quality.gunAsiri - base) : 0;
   // Eklenenin ne kadarı hafta sonu eşitliği için, ne kadarı mesai farkı sınırı için
   const beforeWeekend = fresh && engine!.gunAsiriBeforeWeekend?.proven ? engine!.gunAsiriBeforeWeekend.value : undefined;
+  const weekendRule = ctx.settings.equalizeWeekend && (!priority || capApplies(priority));
+  // Hafta sonu yoklaması kanıtlanmadıysa eklenen sayı iki kurala paylaştırılamaz
+  const unsplit = weekendRule && beforeWeekend === undefined;
   const forWeekend = proven && beforeWeekend !== undefined ? Math.min(added, Math.max(0, quality.gunAsiri - beforeWeekend)) : 0;
-  const forCap = added - forWeekend;
+  const forCap = unsplit ? 0 : added - forWeekend;
   const capNote = forCap > 0 && cap > 0 ? tr(over ? 'v3.engine.capCostPartial' : 'v3.engine.capCost', { count: forCap, cap }) : null;
-  const weekendNote = forWeekend > 0 ? tr('v3.engine.weekendCost', { count: forWeekend }) : null;
+  const weekendNote = forWeekend > 0 ? tr('v3.engine.weekendCost', { count: forWeekend }) : unsplit && added > 0 ? tr('v3.engine.balanceCost', { count: added }) : null;
+  // Kuralsız sayı ölçülemediyse "kaçınılmaz" eşitlik kuralları koşuluyla söylenir
+  const underRules = base === undefined && (!priority || capApplies(priority)) && (cap > 0 || ctx.settings.equalizeWeekend);
 
   const engineLine = !engine
     ? null
@@ -171,7 +176,7 @@ export function QualityPanel({ ctx, cells, readOnly }: { ctx: PlanContext; cells
         <CapCard key={`o${engine?.signature ?? ''}`} ctx={ctx} cells={cells} cap={cap} range={quality.overtimeRange!} shortTotal={shortTotal} fresh={fresh} offline={engine?.source === 'offline'} service={solverService} />
       ) : null}
       {!readOnly && countsGA && fresh && quality.gunAsiri > 0 ? (
-        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={shortTotal} proven={proven} base={base} added={added} why={[capNote, weekendNote].filter(Boolean).join(' ')} service={solverService} />
+        <WhyCard key={engine!.signature} ctx={ctx} count={quality.gunAsiri} shortTotal={shortTotal} proven={proven} base={base} added={added} underRules={underRules} why={[capNote, weekendNote].filter(Boolean).join(' ')} service={solverService} />
       ) : null}
       {!readOnly && fresh && solverService && (quality.gunAsiri > 0 || (quality.nobetRange ?? 0) > 1 || (quality.overtimeRange ?? 0) > 0 || priority) ? (
         <Compare key={`c${engine!.signature}`} service={solverService} disabled={running} />
@@ -273,7 +278,7 @@ function CapCard({ ctx, cells, cap, range, shortTotal, fresh, offline, service }
 }
 
 /** Gün aşırı neden var: kaçı sınır yüzünden, kaçı kaçınılmaz; hangi istek/kilit kalkarsa azalır. */
-function WhyCard({ ctx, count, shortTotal, proven, base, added, why, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; base: number | undefined; added: number; why: string; service: SolverService | undefined }) {
+function WhyCard({ ctx, count, shortTotal, proven, base, added, underRules, why, service }: { ctx: PlanContext; count: number; shortTotal: number; proven: boolean; base: number | undefined; added: number; underRules: boolean; why: string; service: SolverService | undefined }) {
   const { t: tr } = useI18n();
   const chosen = useApp((s) => !!s.plan.priority);
   const title = !proven || added > 0 ? 'v3.engine.notProven' : 'v3.engine.unavoidable';
@@ -281,7 +286,7 @@ function WhyCard({ ctx, count, shortTotal, proven, base, added, why, service }: 
     ? tr(chosen ? 'v3.engine.priorityWhy' : 'v3.engine.notProvenWhy')
     : added > 0
       ? [base ? tr('v3.engine.baseWhy', { count: base }) : '', why].filter(Boolean).join(' ')
-      : tr('v3.engine.unavoidableWhy');
+      : tr(underRules ? 'v3.engine.unavoidableRules' : 'v3.engine.unavoidableWhy');
   return (
     <Card title={tr(title, { count })} text={text}>
       {proven && service ? <Suggestions ctx={ctx} goal="gunAsiri" current={count} shortTotal={shortTotal} service={service} /> : null}

@@ -210,12 +210,17 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       const nets = computeStats(cal, staff, done.ok ? done.cells : {}, settings, a.prev, ov).persons.filter((p) => group.has(p.staffId)).map((p) => p.net);
       const over = Math.max(0, (nets.length > 1 ? Math.max(...nets) - Math.min(...nets) : 0) - capHours);
       const weekend = weekendFirst ? weekendSquares(done.ok ? done.cells : {}, staff, cal, ov) : 0;
-      const score = [capHours ? over : 0, weekend, usedGunAsiri(done.ok ? done.cells : {}, staff).length];
+      const cells = done.ok ? done.cells : {};
+      // Sunucudaki sıra: nöbet farkı en çok 1 → mesai farkı sınırı → hafta sonu → gün aşırı
+      const counts = [...group].map((id) => cal.days.filter((d) => cells[id]?.[d.day]?.t === 'NOBET').length);
+      const nobetOver = a.settings.equalizeNobet !== false && counts.length > 1 ? Math.max(0, Math.max(...counts) - Math.min(...counts) - 1) : 0;
+      const score = [nobetOver, capHours ? over : 0, weekend, usedGunAsiri(cells, staff).length];
       if (!kept || lower(score, kept.score)) kept = { result: done, score };
       // Eşitlik kuralları tutuyorsa (hafta sonu: olabilecek en eşit dağılım) ya da gün aşırıyla denenecek bir
       // şey kalmadıysa biter
-      const even = !weekendFirst || kept.score[1] <= evenest(staff, cal, ov);
-      if ((kept.score[0] === 0 && even) || !softGA || step === 'gunAsiri') return kept.result;
+      const [nb, cap, we] = kept.score;
+      const even = !weekendFirst || we <= evenest(staff, cal, ov);
+      if ((nb === 0 && cap === 0 && even) || !softGA || step === 'gunAsiri') return kept.result;
       break;
     }
     if (searched) tried.push(step);
