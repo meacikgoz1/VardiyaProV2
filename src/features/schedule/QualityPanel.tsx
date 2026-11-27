@@ -138,6 +138,7 @@ function WhyCard({ ctx, count, shortTotal, proven, service }: { ctx: PlanContext
   const th = useTheme();
   const { t: tr, locale } = useI18n();
   const running = useApp((s) => s.generation.running);
+  const chosen = useApp((s) => !!s.plan.priority);
   const [list, setList] = useState<Suggestion[] | 'failed' | null>(null);
   const nameOf = (id: string) => shortName(ctx.staff.find((s) => s.id === id)?.name ?? '');
   const month = fmtMonth(ctx.calendar.year, ctx.calendar.month, locale);
@@ -158,7 +159,7 @@ function WhyCard({ ctx, count, shortTotal, proven, service }: { ctx: PlanContext
       <T size={15} weight="700">
         {tr(proven ? 'v3.engine.unavoidable' : 'v3.engine.notProven', { count })}
       </T>
-      <Muted style={{ marginTop: 4 }}>{tr(proven ? 'v3.engine.unavoidableWhy' : 'v3.engine.notProvenWhy')}</Muted>
+      <Muted style={{ marginTop: 4 }}>{tr(proven ? 'v3.engine.unavoidableWhy' : chosen ? 'v3.engine.priorityWhy' : 'v3.engine.notProvenWhy')}</Muted>
       {!proven ? null : list === null ? (
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10 }}>
           <ActivityIndicator color={th.textMuted} />
@@ -208,7 +209,7 @@ function Compare({ service, disabled }: { service: SolverService; disabled: bool
       <Muted style={{ marginTop: -4, marginBottom: 8 }}>{tr('v3.engine.compareLead')}</Muted>
       <List>
         {rows.map((r) => (
-          <View key={r.id} style={{ paddingVertical: 10, paddingHorizontal: 14 }}>
+          <View key={r.id} style={{ paddingVertical: 12 }}>
             <T size={15} weight="600" style={{ marginBottom: 6 }}>
               {tr(`v3.engine.p_${r.id}`)}
             </T>

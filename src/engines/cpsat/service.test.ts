@@ -12,7 +12,7 @@ import { applyChange, candidates, compareAlternatives, suggestChanges } from '..
 import { runBuild, type BuildArgs, type BuildResult } from '../../store/buildRun';
 import { serviceInput } from '../../store/serviceBuild';
 import { createSolverService, gunAsiriProven, normalizeSolverUrl, SolverUnavailable, type SolverService } from './client';
-import { decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
+import { CONFLICT, decemberArgs, decemberTeam, FORCED, type Requests } from './testCases';
 
 const args = (requests: Requests = {}, extra: Partial<Settings> = {}, over: Partial<BuildArgs> = {}): BuildArgs => ({ ...decemberArgs(requests, extra), ...over });
 function okOf(r: BuildResult) {
@@ -86,6 +86,15 @@ describe('yedek motor', () => {
       expect(q.gunAsiri).toBeLessThanOrEqual(min + 1);
       expect(q.nobetRange).toBeLessThanOrEqual(1);
     });
+  it('"olmasın" iken eksik mesai günleri gün aşırı sorusunu gölgelemez', async () => {
+    const r = await runBuild(args(CONFLICT, { gunAsiriRule: 'forbid', shortStaff: 'reduce' }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.diagnoses.map((d) => d.code)).not.toContain('CAP_AFTER_REST');
+      expect(r.diagnoses[0].relax).toContain('gunAsiriSoft');
+    }
+  });
+
   it('"serbest" düzende tek denemede kurar', async () => {
     const r = okOf(await runBuild(args(FORCED[0][2], { gunAsiriRule: 'free' }, { acceptClamp: true })));
     expect(r.gunAsiriHardApplied).toBe(false);
@@ -191,7 +200,26 @@ describe.skipIf(!python)('gerçek CP-SAT ile uçtan uca', () => {
     expect(scheduleQuality(ctxOf(next), r.cells).gunAsiri).toBe(list[0].gunAsiri);
   });
 
-  it('karşılaştırma: her önceliğin bedeli ayrı satır; "gün aşırı olmasın" satırı daha az gün aşırı gösterir', async () => {
+  it('çatışan iki kural ayrı satır olur; seçilen satırın öncelik sırası listeyi o bedelle kurar', async () => {
+    const a = args(CONFLICT, {}, { service: real(), acceptClamp: true });
+    const rows = await compareAlternatives(a.service!, a);
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    const base = rows[0];
+    const other = rows.find((r) => r.id === 'overtime')!;
+    expect(base.id).toBe('default');
+    expect(other.metrics.overtimeGroupRangeMin).toBeLessThan(base.metrics.overtimeGroupRangeMin);
+    expect(other.metrics.gunAsiri).toBeGreaterThan(base.metrics.gunAsiri);
+    for (const row of [base, other]) {
+      const b = { ...a, settings: { ...a.settings, priority: row.order } };
+      const r = okOf(await runBuild(b));
+      const q = scheduleQuality(ctxOf(b), r.cells);
+      expect([q.gunAsiri, q.overtimeRange! * 60]).toEqual([row.metrics.gunAsiri, row.metrics.overtimeGroupRangeMin]);
+      // Öncelik değiştiyse "kaçınılmaz" denmez
+      expect(gunAsiriProven(r.engine!.stages)).toBe(row.id === 'default');
+    }
+  });
+
+  it('karşılaştırma: aynı sonucu veren öncelikler tek satırda kalır', async () => {
     const [, min, requests] = FORCED[0];
     const a = args(requests, {}, { service: real() });
     const rows = await compareAlternatives(a.service!, a);

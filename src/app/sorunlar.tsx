@@ -242,7 +242,7 @@ export default function IssuesScreen() {
     <Screen>
         {header}
       <Title size={26} style={{ marginBottom: 6 }}>
-        {days > 0 ? tr('v3.issues.title', { count: days }) : tr('v3.issues.titleGeneric')}
+        {days > 0 && list.some((d) => typeof d.day === 'number') ? tr('v3.issues.title', { count: days }) : tr('v3.issues.titleGeneric')}
       </Title>
       <Muted style={{ marginBottom: 20 }}>{tr(capDays.length ? 'v3.issues.permLead' : 'v3.issues.lead')}</Muted>
       {tried.length ? (

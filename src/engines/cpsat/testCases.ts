@@ -37,6 +37,9 @@ export const FORCED: [string, number, Requests][] = [
   ['istek-B', 3, { p4: [[15, 16], [12, 14]], p3: [[28, 30], [21, 23], [26, 26]], p5: [[7, 9]] }],
 ];
 
+/** İki kuralın çatıştığı örnek: gün aşırı 2'de kalırsa fazla mesai farkı 16 saat, 3 olursa 8 saat */
+export const CONFLICT: Requests = { p1: [[27, 29], [24, 26], [23, 25], [5, 7]], p2: [[16, 18]], p5: [[26, 26]] };
+
 export function decemberCases(): { name: string; input: SolveInput; args: BuildArgs }[] {
   const on: Partial<Settings> = { equalizeGaps: true, spreadMesai: true, gunAsiriMode: 'soft', gunAsiriRule: 'minimize' };
   const one = (name: string, requests: Requests, extra: Partial<Settings>) => ({ name, input: decemberInput(requests, extra), args: decemberArgs(requests, extra) });

@@ -25,10 +25,14 @@ import { runServiceBuild } from './serviceBuild';
 
 export { manualLocks, solveOverrides, withPinnedWeekends } from './buildPrep';
 
-/** İzin/dinlenme nedeniyle karşılanamayan günlerde yalnız mesai sayısını açık kadar indirir. */
+/**
+ * İzin/dinlenme nedeniyle karşılanamayan günlerde yalnız mesai sayısını açık kadar indirir. Yanında gün aşırı
+ * kapasite sorunu da varsa önce bu açıklar giderilir; kalan sorun (izin sorusu) ardından tek başına görünür.
+ */
 function clampMesai(cal: MonthCalendar, diagnoses: Diagnosis[]): Record<number, DayDemand> | null {
   const out: Record<number, DayDemand> = {};
   for (const x of diagnoses) {
+    if (x.code === 'CAP_GUN_ASIRI') continue;
     if ((x.code !== 'CAP_WORK' && x.code !== 'CAP_AFTER_REST') || typeof x.day !== 'number') return null;
     const cur = cal.days[x.day - 1].demand;
     const gap = Math.max(1, (x.need ?? 0) - (x.available ?? 0));
@@ -124,7 +128,7 @@ async function runPhoneBuild(a: BuildArgs): Promise<BuildResult> {
       if (!result.ok) {
         const patch = clampMesai(cal, result.diagnoses);
         if (patch) {
-          for (const x of result.diagnoses) lastCap.set(x.day!, x);
+          for (const x of result.diagnoses) if (patch[x.day!]) lastCap.set(x.day!, x);
           demand = { ...demand, ...patch };
           continue;
         }

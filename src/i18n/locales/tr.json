@@ -1300,7 +1300,7 @@
       "lineEdited": "Liste ya da bilgiler sonradan değişti; kanıtlar için yeniden oluştur.",
       "unavoidable_one": "{{count}} gün aşırı kaçınılmaz",
       "unavoidable_other": "{{count}} gün aşırı kaçınılmaz",
-      "unavoidableWhy": "Bu izin, istek, kilit ve kişi sayılarıyla daha azı olamıyor (çözücü kanıtladı).",
+      "unavoidableWhy": "İstenen kişi sayıları korunarak, bu izin, istek ve kilitlerle daha azı olamıyor (çözücü kanıtladı).",
       "notProven_one": "{{count}} gün aşırı yazıldı",
       "notProven_other": "{{count}} gün aşırı yazıldı",
       "notProvenWhy": "Daha azının mümkün olup olmadığı kanıtlanamadı.",
@@ -1329,10 +1329,11 @@
       "choose": "Bunu seç",
       "current": "Şu anki liste",
       "priorityReset": "Varsayılan öncelik sırasına dön",
-      "askProven_one": "Gün aşırısız liste kurulamıyor: en az {{count}} gün aşırı kaçınılmaz (kanıtlandı).",
-      "askProven_other": "Gün aşırısız liste kurulamıyor: en az {{count}} gün aşırı kaçınılmaz (kanıtlandı).",
+      "askProven_one": "Gün aşırısız liste kurulamıyor: istenen sayılar korunarak en az {{count}} gün aşırı gerekiyor (kanıtlandı).",
+      "askProven_other": "Gün aşırısız liste kurulamıyor: istenen sayılar korunarak en az {{count}} gün aşırı gerekiyor (kanıtlandı).",
       "askUnproven_one": "Gün aşırısız liste bulunamadı ({{count}} gün aşırılı bir liste var). Kaçınılmaz olduğu kanıtlanmadı.",
-      "askUnproven_other": "Gün aşırısız liste bulunamadı ({{count}} gün aşırılı bir liste var). Kaçınılmaz olduğu kanıtlanmadı."
+      "askUnproven_other": "Gün aşırısız liste bulunamadı ({{count}} gün aşırılı bir liste var). Kaçınılmaz olduğu kanıtlanmadı.",
+      "priorityWhy": "Seçtiğin öncelik sırasıyla kuruldu; varsayılan sırada sayı farklı olabilir."
     },
     "quality": {
       "title": "Kalite karnesi",

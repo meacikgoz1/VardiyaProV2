@@ -1315,7 +1315,7 @@
       "lineEdited": "The schedule or its inputs changed; rebuild to get proofs again.",
       "unavoidable_one": "{{count}} every-other-day duty is unavoidable",
       "unavoidable_other": "{{count}} every-other-day duties are unavoidable",
-      "unavoidableWhy": "With this leave, these requests, locks and numbers there cannot be fewer (proven by the solver).",
+      "unavoidableWhy": "Keeping the requested numbers, with this leave, these requests and locks there cannot be fewer (proven by the solver).",
       "notProven_one": "{{count}} every-other-day duty written",
       "notProven_other": "{{count}} every-other-day duties written",
       "notProvenWhy": "It could not be proven whether fewer are possible.",
@@ -1344,10 +1344,11 @@
       "choose": "Choose this",
       "current": "Current schedule",
       "priorityReset": "Back to the default priority order",
-      "askProven_one": "No schedule without every-other-day duty: at least {{count}} is unavoidable (proven).",
-      "askProven_other": "No schedule without every-other-day duty: at least {{count}} are unavoidable (proven).",
+      "askProven_one": "No schedule without every-other-day duty: keeping the requested numbers, at least {{count}} is needed (proven).",
+      "askProven_other": "No schedule without every-other-day duty: keeping the requested numbers, at least {{count}} are needed (proven).",
       "askUnproven_one": "No schedule without every-other-day duty was found (one with {{count}} exists). Not proven unavoidable.",
-      "askUnproven_other": "No schedule without every-other-day duty was found (one with {{count}} exists). Not proven unavoidable."
+      "askUnproven_other": "No schedule without every-other-day duty was found (one with {{count}} exists). Not proven unavoidable.",
+      "priorityWhy": "Built with the priority order you chose; the default order may give a different number."
     },
     "quality": {
       "title": "Quality report",
