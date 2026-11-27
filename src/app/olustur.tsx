@@ -325,7 +325,7 @@ export default function BuildScreen() {
         </List>
         <SectionLabel>{tr('v3.build.prefs')}</SectionLabel>
         <List>
-          <View style={{ padding: 14 }}>
+          <View style={{ paddingVertical: 14 }}>
             <T size={15} weight="500" style={{ marginBottom: 8 }}>
               {tr('v3.rules.gunAsiri.q')}
             </T>

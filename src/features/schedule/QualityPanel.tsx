@@ -153,7 +153,7 @@ function WhyCard({ ctx, count, shortTotal, proven, service }: { ctx: PlanContext
   }, [proven, service, count, shortTotal]);
 
   return (
-    <View style={{ marginTop: 12, padding: 14, borderRadius: 12, backgroundColor: th.surfaceAlt }}>
+    <View style={{ marginTop: 12, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: th.border, backgroundColor: th.surface }}>
       <T size={15} weight="700">
         {tr(proven ? 'v3.engine.unavoidable' : 'v3.engine.notProven', { count })}
       </T>

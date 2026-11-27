@@ -1,7 +1,14 @@
 """VardiyaPro Google OR-Tools CP-SAT Microservice (Google Cloud Run, scale-to-zero).
 
 Endpoints:
-  GET  /health -> {"status": "ok", "service": "vardiyapro-ortools"}
+  GET  /health   -> {"status": "ok", "service": "vardiyapro-ortools"}
+  POST /v3/solve -> uygulamanın kullandığı sözlüksel öncelikli çözücü (lexsolver.py)
+  POST /v3/batch -> aynı modelin küçük değişiklikleri (öneri ve öncelik karşılaştırması)
+
+Ortam değişkenleri (hepsi isteğe bağlı):
+  ALLOWED_ORIGINS    web istemcisi için izinli kökenler (virgülle; varsayılan "*")
+  REQUIRE_AUTH=1     istekler Supabase oturumu ister (SUPABASE_URL ve SUPABASE_ANON_KEY gerekir;
+                     ikisi de herkese açık değerdir, service_role KULLANILMAZ)
   POST /solve  -> Solves shift schedule with:
                   A) Unbreakable Legal Hard Constraints:
                      - 24h duty next-day mandatory rest: S24[p, d] == 1 => W[p, d+1] == 0
@@ -15,13 +22,44 @@ Endpoints:
                        100% preserving R24 and L, returning diagnostics.
 """
 import os
-from typing import Any, Dict, List, Literal, Optional
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from ortools.sat.python import cp_model
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="VardiyaPro OR-Tools Solver", version="2.0.0")
+import lexsolver
+
+app = FastAPI(title="VardiyaPro OR-Tools Solver", version="3.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+def require_user(authorization: Optional[str] = Header(default=None)) -> None:
+    """REQUIRE_AUTH=1 ise belirteci Supabase'e doğrulatır (auth.getUser karşılığı)."""
+    if os.environ.get("REQUIRE_AUTH") != "1":
+        return
+    url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    anon = os.environ.get("SUPABASE_ANON_KEY", "")
+    if not url or not anon:
+        raise HTTPException(status_code=500, detail="Auth is required but not configured.")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    request = urllib.request.Request(f"{url}/auth/v1/user", headers={"Authorization": authorization, "apikey": anon})
+    try:
+        with urllib.request.urlopen(request, timeout=5):
+            return
+    except urllib.error.HTTPError as e:
+        raise HTTPException(status_code=401, detail="Invalid session.") from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise HTTPException(status_code=503, detail="Auth service unreachable.") from e
 
 
 class GapRuleInput(BaseModel):
@@ -294,6 +332,23 @@ def solve_schedule_model(req: SolveRequest) -> Dict[str, Any]:
     }
 
 
-@app.post("/solve")
+@app.post("/solve", dependencies=[Depends(require_user)])
 def solve(req: SolveRequest) -> Dict[str, Any]:
     return solve_schedule_model(req)
+
+
+def _run(fn: Callable[[Dict[str, Any]], Dict[str, Any]], body: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        return fn(body)
+    except (lexsolver.BadRequest, KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        raise HTTPException(status_code=422, detail="Invalid request.") from e
+
+
+@app.post("/v3/solve", dependencies=[Depends(require_user)])
+def solve_v3(body: Dict[str, Any]) -> Dict[str, Any]:
+    return _run(lexsolver.solve, body)
+
+
+@app.post("/v3/batch", dependencies=[Depends(require_user)])
+def batch_v3(body: Dict[str, Any]) -> Dict[str, Any]:
+    return _run(lexsolver.batch, body)
