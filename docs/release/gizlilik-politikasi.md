@@ -6,7 +6,8 @@ Son güncelleme: [tarih]
 Veri sorumlusu: [Şirket/kişi adı], [adres] · İletişim: [e-posta]
 
 ## 1. Kısaca
-- VardiyaPro'yu **giriş yapmadan** kullanabilirsin. Bu durumda tüm veriler yalnızca telefonunda durur; bize hiçbir şey gelmez.
+- VardiyaPro'yu **giriş yapmadan** kullanabilirsin. Bu durumda verilerin telefonunda saklanır.
+- Çizelge oluştururken [çözücü sunucusu açıksa] yalnızca **adsız** çizelge kısıtları sunucumuza gönderilir: gün başına kaç kişi gerektiği, sıra numarasıyla kişilerin hangi günlerde görev alabildiği, elle verilen günler ve saat hesabı. Ad, birim adı, personel kimliği ve izin nedeni gönderilmez; sunucu bu veriyi saklamaz.
 - Reklam göstermiyoruz, reklam veya izleme amaçlı veri toplamıyor ve satmıyoruz.
 - Girdiğin **saatlik ücret** ve hesaplanan **tahmini kazanç** yalnızca telefonunda saklanır; sunucuya, yedeğe veya paylaşım bağlantısına gitmez.
 
@@ -18,6 +19,7 @@ Veri sorumlusu: [Şirket/kişi adı], [adres] · İletişim: [e-posta]
 | E-posta adresi ve hesap kimliği | Google ile giriş yaparsan | Supabase Auth (EU) |
 | Satın alma ve abonelik durumu | Abone olursan | Google Play / App Store ve RevenueCat |
 | Saatlik ücret, tahmini kazanç | Girersen | **Yalnızca telefonunda** |
+| Adsız çizelge kısıtları | Çizelge oluştururken (sunucu açıksa) | Çözücü sunucusu [bölge]; saklanmaz |
 
 Sağlık verisi veya özel nitelikli kişisel veri toplamayız. Uygulama izin için **neden** (ör. hastalık ayrıntısı) sormaz; yalnızca tarih ve tür ("izin/rapor" veya "boş gün isteği") tutulur.
 
@@ -29,6 +31,7 @@ Sağlık verisi veya özel nitelikli kişisel veri toplamayız. Uygulama izin i�
 ## 4. Kimlerle paylaşıyoruz
 - **Supabase** (veritabanı ve kimlik doğrulama, AB bölgesi) — yalnızca giriş yaparsan.
 - **RevenueCat** ve **Google Play / Apple** — yalnızca abonelik işlemleri için.
+- **Çözücü sunucusu** ([Google Cloud Run, bölge]) — yalnızca adsız çizelge kısıtları, çizelgeyi hesaplamak için.
 - **Paylaşım bağlantısı:** Bir çizelge için bağlantı oluşturursan, bağlantıya sahip herkes o çizelgedeki görünen adları ve görev/izin günlerini görebilir. Bağlantıyı istediğin an iptal edebilirsin. Personeli kısa ad veya sicil koduyla eklemek bu görünürlüğü azaltır.
 - Yasal zorunluluk dışında başka kimseyle paylaşmayız.
 
@@ -54,7 +57,8 @@ Bu politikayı güncellersek uygulamada ve bu sayfada bildiririz.
 
 Last updated: [date] · Controller: [company/person], [address] · Contact: [email]
 
-- You can use VardiyaPro **without signing in**; your data then stays only on your phone.
+- You can use VardiyaPro **without signing in**; your data is then stored on your phone.
+- When building a rota [if the solver server is enabled], only **anonymous** scheduling constraints are sent to our server: how many people each day needs, which days each numbered person can work, fixed days and hour values. No names, unit name, staff IDs or leave reasons are sent, and the server does not store the data.
 - No ads, no tracking, no sale of data.
 - **Hourly rates** and **estimated pay** you enter stay only on your phone; they are never sent to servers, backups or share links.
 

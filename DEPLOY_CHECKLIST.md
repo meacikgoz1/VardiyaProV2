@@ -39,23 +39,54 @@ Adımlar:
 4. (İsteğe bağlı, kurumsal yetki için) RevenueCat webhook → Supabase Edge Function; sırrı `npx supabase secrets set` ile tanımla.
 - [ ] Play "lisans testi" hesabıyla: 2. ayın çizelgesinde paywall → satın alma → çizelge oluşur; "Satın alımları geri yükle"; iptal edilen abonelikte paywall geri gelir.
 
-## 4. Derleme ve sürüm
+## 4. CP-SAT çözücü servisi (`ortools-service`) — [Sen]
+**Durum (2026-11-27): yayında değil.** Depoda ve ortamda adres yok; bu yüzden APK her oluşturmada telefon motorunu kullanır ve listede "Çevrimdışı — en iyi liste garanti değil" yazar. Aşağıdakiler bir Google Cloud hesabı (faturalandırma açık) gerektirir.
+
+1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) kur, giriş yap ve proje seç:
+   ```powershell
+   gcloud auth login
+   gcloud config set project <PROJE_ID>
+   gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
+   ```
+2. Yayınla (depo kökünden; sıfıra ölçeklenir, `--max-instances` maliyet tavanıdır):
+   ```powershell
+   gcloud run deploy vardiyapro-solver --source ortools-service --region europe-west1 --allow-unauthenticated --cpu 4 --memory 1Gi --concurrency 2 --max-instances 3 --timeout 30
+   ```
+3. **Karar ver: kim kullanabilsin?**
+   - Varsayılan: adresi bilen herkes istek atabilir (veri adsızdır, risk hesaplama maliyetidir).
+   - Yalnız giriş yapanlar: komuta `--set-env-vars REQUIRE_AUTH=1,SUPABASE_URL=<url>,SUPABASE_ANON_KEY=<anon>` ekle. İkisi de herkese açık değerdir; `service_role` **kullanılmaz**. Giriş yapmayan kullanıcılar telefon motoruna düşer.
+   - Web sürümü için isteğe bağlı: `ALLOWED_ORIGINS=https://<site>`.
+4. Kontrol: `<adres>/health` → `{"status":"ok",...}`.
+5. Adresi EAS ortamına ekle (herkese açık değerdir, gizli değil) ve yeni derleme al:
+   ```powershell
+   npx eas-cli env:create --environment preview --name EXPO_PUBLIC_SOLVER_URL --value https://<adres> --visibility plaintext
+   npx eas-cli env:create --environment production --name EXPO_PUBLIC_SOLVER_URL --value https://<adres> --visibility plaintext
+   ```
+6. Gizlilik politikasındaki [bölge] alanlarını doldur; Play **Veri güvenliği** formunda adsız çizelge verisinin sunucuda işlendiğini (saklanmadığını) belirt.
+
+Yerelde deneme (yalnız `ortools` gerekir): `python ortools-service/dev_server.py 8090`, `.env.local` içine `EXPO_PUBLIC_SOLVER_URL=http://localhost:8090`.
+Testler: `cd ortools-service` → `python -m unittest test_lexsolver` (ortools) ve `python -m unittest test_solver` (`requirements.txt` gerekir).
+
+- [ ] Telefonda internet açıkken karnede "OR-Tools ile … sn" yazıyor; uçak modunda "Çevrimdışı" etiketi çıkıyor.
+- [ ] Soğuk başlangıç ve çözüm süresi Cloud Run'da ölçüldü (geliştirme bilgisayarındaki süreler Cloud Run için geçerli değildir).
+
+## 5. Derleme ve sürüm
 - Sürüm: `app.json` → `expo.version` (kullanıcıya görünen, ör. `1.0.0`), `android.versionCode` (her mağaza yüklemesinde +1), `ios.buildNumber`.
 - Test APK: `npx eas-cli build --platform android --profile preview` (aynı imza; önceki APK'nın üzerine kurulur, veri korunur).
 - Mağaza: `npx eas-cli build --platform android --profile production` (AAB) → `npx eas-cli submit --platform android`.
 - [ ] Production derlemesinde RevenueCat ve Supabase değişkenleri tanımlı (test modu uyarısı görünmüyor).
 
-## 5. Mağaza kaydı — [Sen]
+## 6. Mağaza kaydı — [Sen]
 - Metinler: `docs/release/magaza-metinleri.md` (TR/EN).
 - Gizlilik politikası: `docs/release/gizlilik-politikasi.md` taslağı → şirket bilgileri doldurulup herkese açık bir adreste yayınlanmalı; adres Play Console'a girilir.
 - Play **Veri güvenliği** formu: ad (personel listesi), e-posta (Google girişi, isteğe bağlı), satın alma geçmişi (RevenueCat); reklam ve takip yok; veriler şifreli aktarılır; silme talebi desteklenir.
 - Ekran görüntüleri: Bugün, Çizelge, Oluştur (4 adım), Sorunlar, Paylaş (QR), Denge. Açık ve koyu tema.
 
-## 6. Son kalite kapısı
+## 7. Son kalite kapısı
 - [ ] `npm run typecheck` — 0 hata
 - [ ] `npm test` — tümü yeşil (çekirdek, RLS, bulut akışları, gizlilik, ücretlendirme, senaryolar)
 - [ ] `npm run build` — web paketi hatasız
-- [ ] Uçak modu: uygulama girişsiz açılır, çizelge oluşturulur ve düzenlenir; bağlantı gelince eşitlenir.
+- [ ] Uçak modu: uygulama girişsiz açılır, çizelge (telefon motoruyla, "Çevrimdışı" etiketiyle) oluşturulur ve düzenlenir; bağlantı gelince eşitlenir.
 - [ ] TR/EN dil geçişi, açık/koyu tema, azaltılmış hareket.
 - [ ] `/share/:token` gizli sekmede girişsiz açılır; iptal edilen link açılmaz.
 - [ ] Personel cihazında ücret/kazanç yalnızca kişinin kendisine görünür; paylaşılan çizelgede ücret yok.
