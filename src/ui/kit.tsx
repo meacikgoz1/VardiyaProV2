@@ -272,14 +272,22 @@ export function Header({ left, right, center }: { left?: React.ReactNode; right?
 // Liste
 // ---------------------------------------------------------------------------
 
+/** Kart gölgesi: iki yumuşak katman (yakın + geniş); koyu temada gölge yok, yüzey farkı yeter */
+export function softShadow(dark: boolean): ViewStyle {
+  if (dark) return {};
+  if (Platform.OS === 'web') return { boxShadow: '0 1px 2px rgba(0,0,0,0.04), 0 6px 18px rgba(0,0,0,0.05)' } as ViewStyle;
+  return { shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 1 };
+}
+
 export function List({ children, padded, style }: { children: React.ReactNode; padded?: boolean; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
   return (
     <View
       style={[
-        { backgroundColor: t.surface, borderRadius: 14, borderWidth: 1, borderColor: t.border, paddingHorizontal: 16 },
-        padded ? { paddingVertical: 16 } : null,
+        { backgroundColor: t.surface, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: t.border, paddingHorizontal: 20 },
+        softShadow(t.dark),
+        padded ? { paddingVertical: 20 } : null,
         style,
       ]}
     >
@@ -291,6 +299,42 @@ export function List({ children, padded, style }: { children: React.ReactNode; p
             </View>
           ))}
     </View>
+  );
+}
+
+/** İskelet blok: içerik gelmeden önce sayfanın şeklini gösterir (yalnızca opacity, azaltılmış harekette sabit) */
+export function Skeleton({ w, h = 14, r = 6, style }: { w?: number | `${number}%`; h?: number; r?: number; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const o = useRef(new Animated.Value(0.55)).current;
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(o, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: useNative }),
+        Animated.timing(o, { toValue: 0.55, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: useNative }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [o, reduced]);
+  return <Animated.View accessible={false} style={[{ width: w ?? '100%', height: h, borderRadius: r, backgroundColor: t.surfaceAlt, opacity: reduced ? 0.8 : o }, style]} />;
+}
+
+/** Liste şeklinde iskelet: avatar + iki satır, n kez */
+export function SkeletonList({ rows = 4, label }: { rows?: number; label?: string }) {
+  return (
+    <List>
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} accessibilityLabel={i === 0 ? label : undefined} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12 }}>
+          <Skeleton w={36} h={36} r={18} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <Skeleton w={i % 2 ? '55%' : '70%'} h={13} />
+            <Skeleton w="35%" h={10} />
+          </View>
+        </View>
+      ))}
+    </List>
   );
 }
 

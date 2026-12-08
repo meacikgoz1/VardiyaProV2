@@ -3,7 +3,7 @@
  * "Kaçınılmaz" yalnız CP-SAT kanıtladıysa ve girdiler o günden beri değişmediyse yazılır.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import type { Cells, EngineReport } from '../../core/types';
 import { computeBlocks } from '../../core/calendar';
 import { overtimeCapMinutes } from '../../core/hours';
@@ -14,7 +14,7 @@ import { shortName, type PlanContext } from '../../store/planning';
 import { scheduleSignature } from '../../store/serviceBuild';
 import { useSolverService } from '../../store/solver';
 import { fmtMonth } from '../../ui/format';
-import { Button, LinkButton, List, Muted, Pill, Row, SectionLabel, T, type Tone } from '../../ui/kit';
+import { Button, LinkButton, List, Muted, Pill, Row, SectionLabel, SkeletonList, T, type Tone } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
 import { compactDays } from '../build/LeaveStep';
 import { fairState } from './explainDay';
@@ -220,9 +220,9 @@ function Suggestions({ ctx, goal, current, shortTotal, service }: { ctx: PlanCon
 
   if (list === null)
     return (
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 10 }}>
-        <ActivityIndicator color={th.textMuted} />
+      <View style={{ marginTop: 10, gap: 8 }}>
         <Muted>{tr('v3.engine.searching')}</Muted>
+        <SkeletonList rows={2} />
       </View>
     );
   if (list === 'failed') return <Muted style={{ marginTop: 10 }}>{tr('v3.engine.searchFailed')}</Muted>;

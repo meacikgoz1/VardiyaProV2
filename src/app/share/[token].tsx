@@ -6,13 +6,13 @@
 import { useLocalSearchParams } from 'expo-router';
 import { Lock } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { daysInMonth } from '../../core/dates';
 import type { CellType, Cells } from '../../core/types';
 import { useI18n } from '../../i18n';
 import { getSupabaseClient } from '../../lib/supabase';
 import { fmtMonthYear, fmtWeekdayShort } from '../../ui/format';
-import { Alert, ICON, List, LogoMark, Muted, Pill, Screen, T, Title } from '../../ui/kit';
+import { Alert, ICON, List, LogoMark, Muted, Pill, Screen, SkeletonList, T, Title } from '../../ui/kit';
 import { useTheme } from '../../ui/theme';
 
 interface Shared {
@@ -64,7 +64,7 @@ export default function SharedScheduleScreen() {
         </T>
       </View>
       {state.kind === 'loading' ? (
-        <ActivityIndicator color={th.textMuted} />
+        <SkeletonList rows={5} />
       ) : state.kind === 'invalid' ? (
         <>
           <Title size={24}>{tr('v3.shared.invalidTitle')}</Title>
