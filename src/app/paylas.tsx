@@ -1,14 +1,14 @@
 import { useRouter } from 'expo-router';
 import { ChevronLeft, Link2, LogIn, Share2 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Share, View } from 'react-native';
+import { Platform, Share, View } from 'react-native';
 import { monthId } from '../core/dates';
 import { useI18n } from '../i18n';
 import { useApp } from '../store/appStore';
 import { shareUrl, useCloud, type ShareLink } from '../store/cloudStore';
 import { fmtMonth } from '../ui/format';
 import { QrCode } from '../ui/QrCode';
-import { Alert, Button, Header, ICON, IconButton, LinkButton, List, Muted, Pill, Screen, SectionLabel, T, Title } from '../ui/kit';
+import { Alert, Button, Header, ICON, IconButton, LinkButton, List, Muted, Pill, Screen, SectionLabel, SkeletonList, T, Title } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 
 export default function ShareScreen() {
@@ -138,8 +138,8 @@ export default function ShareScreen() {
     );
   } else if (!link) {
     body = (
-      <View style={{ paddingVertical: 32, alignItems: 'center', gap: 12 }}>
-        <ActivityIndicator color={th.textMuted} />
+      <View style={{ gap: 12 }}>
+        <SkeletonList rows={2} label={tr('v3.share.syncing')} />
         <Muted>{tr('v3.share.syncing')}</Muted>
       </View>
     );
@@ -173,7 +173,7 @@ export default function ShareScreen() {
         {!published ? (
           <Muted>{tr('v3.share.needPublish')}</Muted>
         ) : links === null ? (
-          <ActivityIndicator color={th.textMuted} />
+          <SkeletonList rows={2} />
         ) : (
           <>
             {links.length === 0 ? <Muted style={{ marginBottom: 12 }}>{tr('v3.share.noLinks')}</Muted> : null}

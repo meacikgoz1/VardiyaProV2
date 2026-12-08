@@ -125,7 +125,8 @@ export function T({
         {
           color: color ?? (muted ? t.textMuted : t.text),
           fontSize: size,
-          fontWeight: weight,
+          // Üç ağırlık yeter: 400 / 600 / 700 (500 → 600)
+          fontWeight: weight === '500' ? '600' : weight,
           ...(fontSans ? { fontFamily: fontSans } : {}),
           ...(tabular ? { fontVariant: ['tabular-nums'] as 'tabular-nums'[] } : {}),
           ...(center ? { textAlign: 'center' as const } : {}),
@@ -147,12 +148,11 @@ export function Title({ children, size = 30, style }: { children: React.ReactNod
   );
 }
 
-/** Küçük büyük harf bölüm etiketi */
+/** Küçük bölüm etiketi — büyük harf yerine sakin cümle düzeni */
 export function SectionLabel({ children, first }: { children: React.ReactNode; first?: boolean }) {
   return (
-    <T size={13} weight="600" muted style={{ letterSpacing: 0.5, marginTop: first ? 0 : 24, marginBottom: 8 }}>
-      {/* CSS büyük harfe çevirme Türkçede i → I yapar; dile göre çevrilir */}
-      {typeof children === 'string' ? children.toLocaleUpperCase(getLocale() === 'en' ? 'en-US' : 'tr-TR') : children}
+    <T size={13} weight="600" muted style={{ marginTop: first ? 0 : 28, marginBottom: 10 }}>
+      {children}
     </T>
   );
 }
@@ -272,14 +272,21 @@ export function Header({ left, right, center }: { left?: React.ReactNode; right?
 // Liste
 // ---------------------------------------------------------------------------
 
+/** İki yumuşak katman (tek sert gölge yerine): çok düşük opaklık, küçük yarıçap */
+const SOFT_SHADOW: ViewStyle =
+  Platform.OS === 'web'
+    ? ({ boxShadow: '0 1px 2px rgba(17,17,19,0.04), 0 4px 12px rgba(17,17,19,0.04)' } as ViewStyle)
+    : { shadowColor: '#111113', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 1 };
+
 export function List({ children, padded, style }: { children: React.ReactNode; padded?: boolean; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
   return (
     <View
       style={[
-        { backgroundColor: t.surface, borderRadius: 14, borderWidth: 1, borderColor: t.border, paddingHorizontal: 16 },
-        padded ? { paddingVertical: 16 } : null,
+        { backgroundColor: t.surface, borderRadius: 16, borderWidth: 1, borderColor: t.border, paddingHorizontal: 20 },
+        t.dark ? null : SOFT_SHADOW,
+        padded ? { paddingVertical: 20 } : null,
         style,
       ]}
     >
@@ -1141,6 +1148,60 @@ export function OptionGrid<V extends string>({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Skeleton: spinner yerine ekranın gri iskeleti (aynı süre, daha hızlı hissettirir)
+// ---------------------------------------------------------------------------
+
+/** Tek gri blok. Yalnızca opacity animasyonu; azaltılmış harekette sabit. */
+export function Skeleton({ w, h = 14, r = 8, style }: { w?: number | `${number}%`; h?: number; r?: number; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  const reduced = useReduceMotion();
+  const o = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduced) {
+      o.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(o, { toValue: 0.5, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+        Animated.timing(o, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: useNative }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduced, o]);
+  return <Animated.View style={[{ width: w ?? '100%', height: h, borderRadius: r, backgroundColor: t.surfaceAlt, opacity: o }, style]} />;
+}
+
+/** Liste şeklinde iskelet: avatar + iki satır, `rows` kez */
+export function SkeletonList({ rows = 3, label }: { rows?: number; label?: string }) {
+  const t = useTheme();
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      style={{ backgroundColor: t.surface, borderRadius: 16, borderWidth: 1, borderColor: t.border, paddingHorizontal: 20 }}
+    >
+      {Array.from({ length: rows }, (_, i) => (
+        <View
+          key={i}
+          style={[
+            { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12 },
+            i < rows - 1 ? { borderBottomWidth: 1, borderBottomColor: t.border } : null,
+          ]}
+        >
+          <Skeleton w={40} h={40} r={20} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <Skeleton w="55%" h={14} />
+            <Skeleton w="35%" h={11} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
