@@ -3,14 +3,14 @@ import { Slot, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { CalendarDays, House, Inbox, Users } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Animated, View } from 'react-native';
+import { Animated, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { useCloudPendingCount } from '../features/requests/CloudRequests';
 import { useApp } from '../store/appStore';
 import { useCloud } from '../store/cloudStore';
 import { triggerHaptic } from '../lib/haptics';
-import { APressable, DUR_CLOSE, DUR_OPEN, EASE_SHEET, ICON, RouteTransition, T, usePressScale, useNative, useReduceMotion } from '../ui/kit';
+import { APressable, DUR_CLOSE, DUR_OPEN, EASE_SHEET, ICON, RouteTransition, SkeletonList, Skeleton, T, usePressScale, useNative, useReduceMotion } from '../ui/kit';
 import { ThemeProvider, useTheme, useThemeControl } from '../ui/theme';
 import { ToastHost } from '../ui/Toast';
 import { PaywallHost } from '../features/billing/Paywall';
@@ -150,8 +150,9 @@ function Shell() {
             <Slot />
           </RouteTransition>
         ) : (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            <ActivityIndicator color={t.textMuted} />
+          <View style={{ flex: 1, padding: 20, gap: 20 }}>
+            <Skeleton w="45%" h={30} r={10} style={{ marginTop: 8 }} />
+            <SkeletonList rows={4} />
           </View>
         )}
       </View>
