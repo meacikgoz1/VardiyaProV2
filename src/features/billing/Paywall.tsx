@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { Alert, Button, ICON, LinkButton, Muted, Pill, Row, RowText, Segmented, Sheet, T } from '../../ui/kit';
 import { fmtMonth } from '../../ui/format';
+import { Collapsible } from '../../ui/Collapsible';
 import { useTheme } from '../../ui/theme';
 import { useBilling } from './billingStore';
 import { recommendedTier, SEAT_LIMIT, type Period, type Tier } from './policy';
@@ -110,6 +111,17 @@ export function PaywallHost() {
           })}
         </View>
         <Muted style={{ marginTop: 8 }}>{tr('v3.paywall.limits')}</Muted>
+        <View style={{ marginTop: 14, gap: 6 }}>
+          <T size={13} weight="600" color={th.textMuted}>
+            {tr('v3.paywall.includesTitle')}
+          </T>
+          {(['inc1', 'inc2', 'inc3'] as const).map((k) => (
+            <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Check size={16} strokeWidth={ICON} color={th.success} />
+              <T size={14}>{tr(`v3.paywall.${k}`)}</T>
+            </View>
+          ))}
+        </View>
         {mode === 'sandbox' ? (
           <View style={{ marginTop: 12 }}>
             <Alert tone="info">{tr('v3.paywall.sandbox')}</Alert>
@@ -129,6 +141,16 @@ export function PaywallHost() {
           <Button title={tr('v3.paywall.notNow')} variant="ghost" onPress={close} />
         </View>
         {mode === 'store' ? <LinkButton title={tr('v3.paywall.restore')} onPress={() => void useBilling.getState().restore()} /> : null}
+        <Collapsible title={tr('v3.paywall.faqTitle')}>
+          {(['faq1', 'faq2', 'faq3'] as const).map((k) => (
+            <View key={k} style={{ marginBottom: 10 }}>
+              <T size={14} weight="600">
+                {tr(`v3.paywall.${k}q`)}
+              </T>
+              <Muted style={{ marginTop: 2 }}>{tr(`v3.paywall.${k}a`)}</Muted>
+            </View>
+          ))}
+        </Collapsible>
         <Muted style={{ marginTop: 8 }}>{tr('v3.paywall.footer')}</Muted>
       </>
     );
